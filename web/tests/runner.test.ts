@@ -81,17 +81,30 @@ describe('SimulationRunner', () => {
     expect(h.of('ERROR').map((e) => e.command)).toEqual(['STEP', 'STEP', 'STEP']);
   });
 
-  it('applies backpressure: no second frame until the first is acknowledged', () => {
+  it('applies backpressure: no second streaming frame until the first is acknowledged', () => {
     const { h, runner } = setup({ maxMcs: 50 });
-    // Drain the frames of the initialisation phase (an ack may release one pending frame).
-    runner.handle({ type: 'FRAME_ACK' });
     runner.handle({ type: 'FRAME_ACK' });
     h.clear();
     runner.handle({ type: 'PLAY' });
-    h.run(500, 50);
+    h.run(6, 50); // several ticks, well before completion
+    expect(runner.currentStatus()).toBe('running');
     expect(h.of('FRAME')).toHaveLength(1);
     runner.handle({ type: 'FRAME_ACK' });
+    h.run(1, 50);
     expect(h.of('FRAME')).toHaveLength(2);
+  });
+
+  it('sends the final frame of a transition before its status message', () => {
+    const { h, runner, ackAll } = setup();
+    h.clear();
+    runner.handle({ type: 'STEP', mcs: 5 });
+    // Do not acknowledge anything: the transition frame must still be delivered.
+    h.run(200, 5);
+    const lastFrame = h.messages.map((m, i) => ({ m, i })).filter(({ m }) => m.type === 'FRAME').at(-1)!;
+    const paused = h.messages.findIndex((m) => m.type === 'STATUS' && m.status === 'paused');
+    expect(lastFrame.i).toBeLessThan(paused);
+    expect((lastFrame.m as { mcs: number }).mcs).toBe(5);
+    ackAll();
   });
 
   it('reports completion and refuses to play past the maximum', () => {

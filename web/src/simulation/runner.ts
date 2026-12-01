@@ -72,7 +72,6 @@ export class SimulationRunner {
   private generation = 0;
 
   private awaitingAck = false;
-  private framePending = false;
   private lastFrameAt = -Infinity;
   private lastFrameMeasurementAt = -Infinity;
 
@@ -117,9 +116,11 @@ export class SimulationRunner {
         this.play();
         return;
       case 'PAUSE':
-        if (this.status === 'running') this.setStatus('paused');
         this.stopAtMcs = null;
-        this.requestFrame(true);
+        if (this.status === 'running') {
+          this.requestFrame(true);
+          this.setStatus('paused');
+        }
         return;
       case 'STEP':
         this.step(command.mcs);
@@ -135,7 +136,6 @@ export class SimulationRunner {
         return;
       case 'FRAME_ACK':
         this.awaitingAck = false;
-        if (this.framePending) this.requestFrame(true);
         return;
       case 'DISPOSE':
         this.generation++;
@@ -160,7 +160,6 @@ export class SimulationRunner {
     this.elapsedMs = 0;
     this.rateWindow = [];
     this.awaitingAck = false;
-    this.framePending = false;
     this.computeSampleTimes();
     this.setStatus('initializing');
     this.post({ type: 'PROGRESS', phase: 'equilibrating', fraction: engine.initializationProgress() });
@@ -342,8 +341,8 @@ export class SimulationRunner {
       columns: this.factory.columns,
     });
     this.takeDueSamples();
-    this.setStatus('paused');
     this.requestFrame(true);
+    this.setStatus('paused');
   }
 
   private runningTick(): void {
@@ -380,17 +379,19 @@ export class SimulationRunner {
 
     this.takeDueSamples();
     const mcs = engine.mcs();
+    // Transitions post their final frame *before* the status message, so the UI never
+    // shows a new status next to an older frame (messages are delivered in order).
     if (mcs >= settings.maxMcs) {
       this.stopAtMcs = null;
+      this.requestFrame(true);
       this.setStatus('completed');
       this.post({ type: 'COMPLETED', mcs });
-      this.requestFrame(true);
       return;
     }
     if (this.stopAtMcs !== null && mcs >= this.stopAtMcs) {
       this.stopAtMcs = null;
-      this.setStatus('paused');
       this.requestFrame(true);
+      this.setStatus('paused');
       return;
     }
     this.requestFrame(false);
@@ -412,16 +413,17 @@ export class SimulationRunner {
     }
   }
 
+  /**
+   * Streaming frames (`force = false`) are rate-limited and wait for FRAME_ACK, so at most
+   * one is in flight. Forced frames mark state transitions (ready, pause, step end,
+   * completion, reset); they are rare and always sent, so the last frame the UI receives
+   * matches the state it is told about.
+   */
   private requestFrame(force: boolean): void {
     const engine = this.engine;
     if (!engine) return;
     const now = this.clock();
-    if (this.awaitingAck) {
-      if (force) this.framePending = true;
-      return;
-    }
-    if (!force && now - this.lastFrameAt < FRAME_INTERVAL_MS) return;
-    this.framePending = false;
+    if (!force && (this.awaitingAck || now - this.lastFrameAt < FRAME_INTERVAL_MS)) return;
     this.awaitingAck = true;
     this.lastFrameAt = now;
     const lattice = engine.getLattice();
