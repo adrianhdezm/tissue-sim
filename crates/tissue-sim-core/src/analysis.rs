@@ -22,12 +22,13 @@ pub struct LogFit {
 /// Fits `y = a + b log10(t)` to the points with `t_min ≤ t ≤ t_max` (and t > 0).
 /// Returns `None` with fewer than three points or zero variance in log t.
 pub fn fit_log10(times: &[f64], values: &[f64], t_min: f64, t_max: f64) -> Option<LogFit> {
-    let points: Vec<(f64, f64)> = times
+    let selected: Vec<(f64, f64)> = times
         .iter()
         .zip(values)
         .filter(|(t, _)| **t > 0.0 && **t >= t_min && **t <= t_max)
-        .map(|(t, y)| (t.log10(), *y))
+        .map(|(t, y)| (*t, *y))
         .collect();
+    let points: Vec<(f64, f64)> = selected.iter().map(|&(t, y)| (t.log10(), y)).collect();
     let n = points.len();
     if n < 3 {
         return None;
@@ -53,11 +54,8 @@ pub fn fit_log10(times: &[f64], values: &[f64], t_min: f64, t_max: f64) -> Optio
         slope,
         r_squared,
         observations: n,
-        t_min: points
-            .iter()
-            .map(|p| 10f64.powf(p.0))
-            .fold(f64::INFINITY, f64::min),
-        t_max: points.iter().map(|p| 10f64.powf(p.0)).fold(0.0, f64::max),
+        t_min: selected.iter().map(|p| p.0).fold(f64::INFINITY, f64::min),
+        t_max: selected.iter().map(|p| p.0).fold(0.0, f64::max),
     })
 }
 

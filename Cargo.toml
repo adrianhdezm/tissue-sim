@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/tissue-sim-core",
+    "crates/tissue-sim-cli",
+    "crates/tissue-sim-wasm",
 ]
 
 [workspace.package]

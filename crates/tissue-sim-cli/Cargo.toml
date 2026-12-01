@@ -1,0 +1,22 @@
+[package]
+name = "tissue-sim-cli"
+description = "Command-line interface for TissueSim Cellular Potts experiments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tissue-sim"
+path = "src/main.rs"
+
+[dependencies]
+tissue-sim-core.workspace = true
+clap.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
