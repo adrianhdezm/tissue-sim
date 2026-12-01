@@ -1,13 +1,27 @@
-//! Prints the digests recorded in `tests/fixtures/determinism_expected.json`.
+//! Prints state digests of a simulation configuration.
 //!
-//! `cargo run -p tissue-sim-core --example fixture_digest`
+//! * No arguments: the digests recorded in `tests/fixtures/determinism_expected.json`.
+//! * `fixture_digest <experiment.json> <mcs>`: digests of an experiment configuration after
+//!   initialisation and after `<mcs>` MCS (to compare with the web app's "State digest").
+//!
+//! `cargo run --release -p tissue-sim-core --example fixture_digest`
 
-use tissue_sim_core::{Simulation, SimulationConfig};
+use tissue_sim_core::{ExperimentConfig, Simulation, SimulationConfig};
 
 fn main() {
-    let config: SimulationConfig =
-        serde_json::from_str(include_str!("../tests/fixtures/determinism_config.json")).unwrap();
-    let run_mcs = 20;
+    let args: Vec<String> = std::env::args().collect();
+    let (config, run_mcs): (SimulationConfig, u64) = match args.as_slice() {
+        [_, path, mcs] => {
+            let text = std::fs::read_to_string(path).expect("readable configuration");
+            let exp = ExperimentConfig::from_json(&text).expect("valid experiment");
+            (exp.simulation, mcs.parse().expect("integer MCS"))
+        }
+        _ => (
+            serde_json::from_str(include_str!("../tests/fixtures/determinism_config.json"))
+                .unwrap(),
+            20,
+        ),
+    };
     let mut sim = Simulation::new(config).unwrap();
     let init = sim.state_hash();
     sim.run(run_mcs);

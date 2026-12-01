@@ -168,10 +168,23 @@ pub fn adhesion_delta(
     old: CellId,
     new: CellId,
 ) -> f64 {
+    adhesion_delta_over(lattice, cells, neighbors.of(site), adhesion, old, new)
+}
+
+/// [`adhesion_delta`] over an already computed neighbour list of the site.
+#[inline]
+pub(crate) fn adhesion_delta_over(
+    lattice: &Lattice,
+    cells: &Cells,
+    neighbor_sites: &[u32],
+    adhesion: &AdhesionMatrix,
+    old: CellId,
+    new: CellId,
+) -> f64 {
     let sites = lattice.sites();
     let (t_old, t_new) = (cells.cell_type(old), cells.cell_type(new));
     let mut delta = 0.0;
-    for &n in neighbors.of(site) {
+    for &n in neighbor_sites {
         if n == NO_NEIGHBOR {
             continue;
         }

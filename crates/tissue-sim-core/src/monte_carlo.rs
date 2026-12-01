@@ -35,7 +35,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 
 use crate::cell::{CellId, Cells};
-use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, area_delta};
+use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, adhesion_delta_over, area_delta};
 use crate::lattice::Lattice;
 use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
 
@@ -155,7 +155,8 @@ impl State {
     pub fn attempt(&mut self, params: &Parameters, rng: &mut SimRng) -> AttemptOutcome {
         let target = uniform_below(rng, self.lattice.len() as u32) as usize;
         let direction = uniform_below(rng, self.neighbors.size() as u32) as usize;
-        let source = self.neighbors.get(target, direction);
+        let around = self.neighbors.of(target);
+        let source = around[direction];
         if source == NO_NEIGHBOR {
             return AttemptOutcome::NoNeighbor;
         }
@@ -164,7 +165,14 @@ impl State {
         if old == new {
             return AttemptOutcome::SameCell;
         }
-        let delta = self.delta_energy(params, target, old, new);
+        let delta = adhesion_delta_over(
+            &self.lattice,
+            &self.cells,
+            around,
+            &params.adhesion,
+            old,
+            new,
+        ) + area_delta(&self.cells, params.lambda_area, old, new);
         if accept(delta, params.temperature, rng) {
             self.apply_copy(target, new);
             AttemptOutcome::Accepted
