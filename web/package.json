@@ -5,6 +5,7 @@
   "description": "Interactive dashboard for TissueSim Cellular Potts simulations (Rust/WebAssembly in a Web Worker)",
   "license": "MIT",
   "type": "module",
+  "packageManager": "pnpm@12.9.1",
   "scripts": {
     "wasm": "wasm-pack build ../crates/tissue-sim-wasm --release --target web --out-dir ../../web/wasm --out-name tissue_sim_wasm --no-pack",
     "dev": "vite",
