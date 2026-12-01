@@ -1,0 +1,67 @@
+//! Runs under Node via `wasm-pack test --node crates/tissue-sim-wasm`.
+//!
+//! The determinism fixture is shared with the native integration tests, so a pass here
+//! means the WebAssembly build follows bit-for-bit the same trajectory as the native one.
+
+#![cfg(target_arch = "wasm32")]
+
+use tissue_sim_wasm::TissueSimulation;
+use wasm_bindgen_test::*;
+
+const CONFIG: &str = include_str!("../../tissue-sim-core/tests/fixtures/determinism_config.json");
+const EXPECTED: &str =
+    include_str!("../../tissue-sim-core/tests/fixtures/determinism_expected.json");
+
+fn expected(key: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(EXPECTED).unwrap();
+    v[key].to_string().trim_matches('"').to_owned()
+}
+
+#[wasm_bindgen_test]
+fn matches_native_determinism_fixture() {
+    let mut sim = TissueSimulation::new(CONFIG).unwrap();
+    assert!(!sim.is_ready());
+    // Equilibrate in small batches, as the Web Worker does.
+    while !sim.advance_initialization(10_000.0).unwrap() {}
+    assert!(sim.is_ready());
+    assert_eq!(sim.state_hash(), expected("hash_after_init"));
+    let run_mcs: f64 = expected("run_mcs").parse().unwrap();
+    // Split the run into uneven batches: the trajectory must not depend on batching.
+    sim.run_attempts(12_345.0).unwrap();
+    sim.run_until_mcs(run_mcs).unwrap();
+    assert_eq!(sim.state_hash(), expected("hash_after_run"));
+    assert_eq!(sim.accepted().to_string(), expected("accepted_after_run"));
+}
+
+#[wasm_bindgen_test]
+fn lattice_and_types_have_expected_shape() {
+    let mut sim = TissueSimulation::new(CONFIG).unwrap();
+    while !sim.advance_initialization(1e7).unwrap() {}
+    let lattice = sim.get_lattice();
+    assert_eq!(lattice.length(), 60 * 60);
+    let types = sim.get_cell_types();
+    assert_eq!(types.len(), 50);
+    assert_eq!(types[0], 0);
+    assert!(types[1..].iter().all(|&t| t == 1 || t == 2));
+    sim.step(1.0).unwrap();
+    assert_eq!(sim.mcs(), 1.0);
+    assert_eq!(sim.attempts(), 16.0 * 3600.0);
+}
+
+#[wasm_bindgen_test]
+fn rejects_invalid_arguments() {
+    assert!(TissueSimulation::new("{}").is_err());
+    let mut sim = TissueSimulation::new(CONFIG).unwrap();
+    // Not ready yet.
+    assert!(sim.run_attempts(10.0).is_err());
+    while !sim.advance_initialization(1e7).unwrap() {}
+    assert!(sim.run_attempts(-1.0).is_err());
+    assert!(sim.run_attempts(1.5).is_err());
+    assert!(sim.run_attempts(f64::NAN).is_err());
+    assert!(sim.run_attempts(1e300).is_err());
+    assert!(sim.set_temperature(-2.0).is_err());
+    assert!(sim.set_area_constraint(f64::INFINITY).is_err());
+    let hash = sim.state_hash();
+    assert!(sim.reset("{\"width\": 2}").is_err());
+    assert_eq!(sim.state_hash(), hash);
+}
