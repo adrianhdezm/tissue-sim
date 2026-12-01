@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="TissueSim — Cellular Potts Model simulations of biological cell sorting, running in your browser via WebAssembly." />
+    <title>TissueSim — Cellular Potts cell-sorting simulator</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='8' height='8' fill='%23253e80'/%3E%3Crect x='8' y='8' width='8' height='8' fill='%23253e80'/%3E%3Crect x='8' width='8' height='8' fill='%23eeb240'/%3E%3Crect y='8' width='8' height='8' fill='%23eeb240'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="logo" aria-hidden="true"></span>
+        <h1>TissueSim</h1>
+        <span class="version" id="app-version" title="Application / engine version"></span>
+      </div>
+      <span class="mode-badge" id="mode-badge" data-mode="reproduction">Reproduction · Graner &amp; Glazier 1992</span>
+      <nav class="links">
+        <a href="https://github.com/adrianhdezm/tissue-sim/tree/main/docs" target="_blank" rel="noopener">Documentation</a>
+        <a href="https://github.com/adrianhdezm/tissue-sim" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <span class="status" id="status" data-status="loading" role="status" aria-live="polite">Loading engine…</span>
+    </header>
+
+    <main class="layout">
+      <aside class="sidebar sidebar-left" aria-label="Simulation configuration">
+        <div class="sidebar-head">
+          <h2>Configuration</h2>
+          <button id="btn-apply" class="primary" type="button" disabled title="Re-initialise with the parameters marked “reset”">Apply &amp; reset</button>
+        </div>
+        <p class="legend-badges"><span class="badge badge-live">live</span> applies while running · <span class="badge badge-reset">reset</span> needs re-initialisation · <span class="badge badge-paper">paper</span> published value</p>
+        <form id="parameters" novalidate></form>
+      </aside>
+
+      <section class="viewport" aria-label="Simulation lattice">
+        <div class="toolbar" role="toolbar" aria-label="Simulation controls">
+          <div class="group">
+            <button id="btn-play" type="button" disabled title="Play (Space)">▶ Play</button>
+            <button id="btn-pause" type="button" disabled title="Pause (Space)">❚❚ Pause</button>
+            <button id="btn-step" type="button" disabled title="Advance by the given number of MCS">Step</button>
+            <input id="step-size" type="number" min="1" step="1" value="1" aria-label="MCS per step" disabled />
+            <span class="unit">MCS</span>
+            <button id="btn-reset" type="button" disabled title="Re-initialise with the current configuration and seed">↺ Reset</button>
+          </div>
+          <div class="group">
+            <button id="btn-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+            <button id="btn-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+            <button id="btn-fit" type="button" title="Fit lattice (double-click canvas)">Fit</button>
+            <button id="btn-fullscreen" type="button" title="Fullscreen">⛶</button>
+          </div>
+          <div class="group">
+            <label class="inline"><input id="toggle-outlines" type="checkbox" checked /> Cell boundaries</label>
+            <label class="inline">Colour
+              <select id="color-mode" aria-label="Colour mode">
+                <option value="paper">Paper (grayscale)</option>
+                <option value="type">Cell type</option>
+                <option value="cell">Individual cells</option>
+              </select>
+            </label>
+          </div>
+          <div class="group">
+            <button id="btn-export-png" type="button" disabled title="Download the current lattice as PNG">PNG</button>
+            <button id="btn-export-snapshot" type="button" disabled title="Download the lattice state (annealed copy) as JSON">Snapshot</button>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="lattice" aria-label="Cellular Potts lattice" role="img"></canvas>
+          <div class="clock" id="clock">—</div>
+          <ul class="legend" id="legend"></ul>
+          <div class="overlay" id="overlay">
+            <div class="overlay-card">
+              <p id="overlay-text">Loading the WebAssembly engine…</p>
+              <progress id="overlay-progress" max="1" value="0"></progress>
+            </div>
+          </div>
+        </div>
+        <div class="error-banner" id="error-banner" role="alert" hidden>
+          <strong>Error</strong> <span id="error-text"></span>
+          <button type="button" id="error-dismiss" aria-label="Dismiss error">×</button>
+        </div>
+      </section>
+
+      <aside class="sidebar sidebar-right" id="statistics" aria-label="Live statistics"></aside>
+
+      <section class="plots-panel" aria-label="Scientific plots">
+        <div class="plots-head">
+          <h2>Measurements</h2>
+          <span class="muted" id="sample-count">0 samples</span>
+          <div class="group">
+            <span class="segmented" role="radiogroup" aria-label="Time axis">
+              <label><input type="radio" name="axis" value="log" checked /> log t</label>
+              <label><input type="radio" name="axis" value="linear" /> linear t</label>
+            </span>
+            <button id="btn-export-csv" type="button" disabled>Export CSV</button>
+            <button id="btn-export-meta" type="button" disabled>Export metadata</button>
+          </div>
+        </div>
+        <div class="plot-grid" id="plots"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,476 @@
+/**
+ * Worker-side driver of the WebAssembly engine.
+ *
+ * All Monte Carlo work happens in the Rust engine; this class only decides *how much* of it
+ * to run per scheduler tick so that the worker stays responsive to PAUSE / RESET /
+ * UPDATE_PARAMETERS messages, takes measurements exactly at the protocol sample times, and
+ * never floods the main thread with frames (one frame in flight until FRAME_ACK).
+ */
+
+import type {
+  ExperimentConfig,
+  Measurements,
+  ProtocolConfig,
+  RunSettings,
+  SimulationConfig,
+  SimulationStatus,
+  WorkerCommand,
+  WorkerResponse,
+} from './protocol';
+
+/** Subset of the wasm `TissueSimulation` class used by the runner. */
+export interface Engine {
+  advanceInitialization(maxAttempts: number): boolean;
+  initializationProgress(): number;
+  isReady(): boolean;
+  runAttempts(attempts: number): void;
+  runUntilMcs(mcs: number): void;
+  getLattice(): Uint32Array;
+  getCellTypes(): Uint8Array;
+  getMeasurements(): Measurements;
+  annealedState(mcs: number): { lattice: Uint32Array; cellTypes: Uint8Array; measurements: Measurements };
+  setTemperature(value: number): void;
+  setAreaConstraint(value: number): void;
+  width(): number;
+  height(): number;
+  mcs(): number;
+  attempts(): number;
+  accepted(): number;
+  attemptsPerMcs(): number;
+  stateHash(): string;
+  free(): void;
+}
+
+/** Creates engines and exposes engine-level helpers (all backed by Rust in production). */
+export interface EngineFactory {
+  create(config: SimulationConfig): Engine;
+  sampleTimes(protocol: ProtocolConfig): number[];
+  readonly version: string;
+  readonly columns: string[];
+}
+
+export type Post = (message: WorkerResponse, transfer?: Transferable[]) => void;
+export type Scheduler = (callback: () => void, delayMs: number) => void;
+
+/** Target wall-clock duration of one batch of engine work. */
+export const TICK_MS = 24;
+/** Minimum interval between frames. */
+export const FRAME_INTERVAL_MS = 33;
+/** Minimum interval between raw measurements attached to frames. */
+export const FRAME_MEASUREMENT_INTERVAL_MS = 250;
+
+export class SimulationRunner {
+  private engine: Engine | null = null;
+  private experiment: ExperimentConfig | null = null;
+  private settings: RunSettings | null = null;
+  private status: SimulationStatus = 'loading';
+  private sampleTimes: number[] = [];
+  private nextSample = 0;
+  private history: Measurements[] = [];
+  private stopAtMcs: number | null = null;
+  private tickScheduled = false;
+  private generation = 0;
+
+  private awaitingAck = false;
+  private framePending = false;
+  private lastFrameAt = -Infinity;
+  private lastFrameMeasurementAt = -Infinity;
+
+  private attemptsPerMs = 2000;
+  private elapsedMs = 0;
+  private runStartClock = 0;
+  private runStartAttempts = 0;
+  private rateWindow: { t: number; attempts: number }[] = [];
+
+  constructor(
+    private readonly factory: EngineFactory,
+    private readonly post: Post,
+    private readonly clock: () => number = () => performance.now(),
+    private readonly schedule: Scheduler = (cb, ms) => setTimeout(cb, ms),
+  ) {}
+
+  /** Processes one command; failures are reported as ERROR responses. */
+  handle(command: WorkerCommand): void {
+    try {
+      this.dispatch(command);
+    } catch (error) {
+      this.post({ type: 'ERROR', message: errorMessage(error), command: command.type });
+    }
+  }
+
+  /** Measurement history (for tests and export). */
+  samples(): readonly Measurements[] {
+    return this.history;
+  }
+
+  currentStatus(): SimulationStatus {
+    return this.status;
+  }
+
+  private dispatch(command: WorkerCommand): void {
+    switch (command.type) {
+      case 'INITIALIZE':
+      case 'RESET':
+        this.start(command.experiment, command.settings);
+        return;
+      case 'PLAY':
+        this.play();
+        return;
+      case 'PAUSE':
+        if (this.status === 'running') this.setStatus('paused');
+        this.stopAtMcs = null;
+        this.requestFrame(true);
+        return;
+      case 'STEP':
+        this.step(command.mcs);
+        return;
+      case 'UPDATE_PARAMETERS':
+        this.updateParameters(command);
+        return;
+      case 'REQUEST_SNAPSHOT':
+        this.snapshot(command.requestId, command.annealed);
+        return;
+      case 'EXPORT_DATA':
+        this.exportData(command.requestId);
+        return;
+      case 'FRAME_ACK':
+        this.awaitingAck = false;
+        if (this.framePending) this.requestFrame(true);
+        return;
+      case 'DISPOSE':
+        this.generation++;
+        this.engine?.free();
+        this.engine = null;
+        this.status = 'loading';
+        return;
+    }
+  }
+
+  private start(experiment: ExperimentConfig, settings: RunSettings): void {
+    validateSettings(settings);
+    // Build the new engine first so that a configuration error leaves the old one intact.
+    const engine = this.factory.create(experiment.simulation);
+    this.engine?.free();
+    this.engine = engine;
+    this.generation++;
+    this.experiment = structuredClone(experiment);
+    this.settings = { ...settings };
+    this.history = [];
+    this.stopAtMcs = null;
+    this.elapsedMs = 0;
+    this.rateWindow = [];
+    this.awaitingAck = false;
+    this.framePending = false;
+    this.computeSampleTimes();
+    this.setStatus('initializing');
+    this.post({ type: 'PROGRESS', phase: 'equilibrating', fraction: engine.initializationProgress() });
+    this.requestFrame(true);
+    this.scheduleTick(0);
+  }
+
+  private computeSampleTimes(): void {
+    if (!this.experiment || !this.settings) return;
+    const protocol: ProtocolConfig = {
+      ...this.experiment.protocol,
+      simulation_mcs: this.settings.maxMcs,
+      snapshot_mcs: this.experiment.protocol.snapshot_mcs.filter((t) => t <= this.settings!.maxMcs),
+    };
+    this.sampleTimes = this.factory.sampleTimes(protocol);
+    const now = this.engine?.isReady() ? this.engine.mcs() : 0;
+    const taken = new Set(this.history.map((m) => m.mcs));
+    this.nextSample = this.sampleTimes.findIndex((t) => t > now || (t === now && !taken.has(t)));
+    if (this.nextSample < 0) this.nextSample = this.sampleTimes.length;
+  }
+
+  private play(): void {
+    const engine = this.requireReady();
+    if (engine.mcs() >= this.settings!.maxMcs) {
+      throw new Error(`Reached the maximum of ${this.settings!.maxMcs} MCS; raise “Max MCS” or reset.`);
+    }
+    this.stopAtMcs = null;
+    this.beginRunning();
+  }
+
+  private step(mcs: number): void {
+    if (!Number.isInteger(mcs) || mcs < 1) throw new Error('Step size must be a positive integer number of MCS.');
+    const engine = this.requireReady();
+    const target = Math.floor(engine.mcs() + 1e-9) + mcs;
+    if (target > this.settings!.maxMcs) {
+      throw new Error(`Stepping to ${target} MCS would exceed the maximum of ${this.settings!.maxMcs} MCS.`);
+    }
+    this.stopAtMcs = target;
+    this.beginRunning();
+  }
+
+  private beginRunning(): void {
+    const engine = this.requireReady();
+    this.runStartClock = this.clock();
+    this.runStartAttempts = engine.attempts();
+    this.setStatus('running');
+    this.scheduleTick(0);
+  }
+
+  private updateParameters(command: Extract<WorkerCommand, { type: 'UPDATE_PARAMETERS' }>): void {
+    const engine = this.engine;
+    if (command.temperature !== undefined) {
+      this.requireReady().setTemperature(command.temperature);
+      this.experiment!.simulation.temperature = command.temperature;
+    }
+    if (command.lambdaArea !== undefined) {
+      this.requireReady().setAreaConstraint(command.lambdaArea);
+      this.experiment!.simulation.lambda_area = command.lambdaArea;
+    }
+    if (command.settings && this.settings) {
+      const next = { ...this.settings, ...command.settings };
+      validateSettings(next);
+      const maxChanged = next.maxMcs !== this.settings.maxMcs;
+      this.settings = next;
+      if (maxChanged) this.computeSampleTimes();
+      if (this.status === 'completed' && engine && engine.mcs() < next.maxMcs) this.setStatus('paused');
+      // Restart the speed throttle window.
+      if (engine?.isReady()) {
+        this.runStartClock = this.clock();
+        this.runStartAttempts = engine.attempts();
+      }
+    }
+  }
+
+  private snapshot(requestId: number, annealed: boolean): void {
+    const engine = this.requireReady();
+    const annealingMcs = annealed ? this.experiment!.protocol.annealing_mcs : 0;
+    const state = annealed
+      ? engine.annealedState(annealingMcs)
+      : { lattice: engine.getLattice(), cellTypes: engine.getCellTypes(), measurements: engine.getMeasurements() };
+    this.post(
+      {
+        type: 'SNAPSHOT',
+        requestId,
+        annealed,
+        annealingMcs,
+        lattice: state.lattice,
+        cellTypes: state.cellTypes,
+        width: engine.width(),
+        height: engine.height(),
+        mcs: engine.mcs(),
+        seed: this.experiment!.simulation.seed,
+        measurements: state.measurements,
+      },
+      [state.lattice.buffer, state.cellTypes.buffer],
+    );
+  }
+
+  private exportData(requestId: number): void {
+    if (!this.experiment || !this.settings) throw new Error('Nothing to export yet.');
+    this.post({
+      type: 'EXPORT',
+      requestId,
+      columns: this.factory.columns,
+      samples: [...this.history],
+      experiment: structuredClone(this.experiment),
+      settings: { ...this.settings },
+      engineVersion: this.factory.version,
+      annealingMcs: this.settings.annealedStatistics ? this.experiment.protocol.annealing_mcs : 0,
+    });
+  }
+
+  private requireReady(): Engine {
+    if (!this.engine) throw new Error('No simulation has been initialised.');
+    if (!this.engine.isReady()) throw new Error('The simulation is still being initialised.');
+    return this.engine;
+  }
+
+  private setStatus(status: SimulationStatus): void {
+    this.status = status;
+    this.post({ type: 'STATUS', status, mcs: this.engine?.isReady() ? this.engine.mcs() : 0 });
+  }
+
+  private scheduleTick(delayMs: number): void {
+    if (this.tickScheduled) return;
+    this.tickScheduled = true;
+    const generation = this.generation;
+    this.schedule(() => {
+      this.tickScheduled = false;
+      if (generation !== this.generation) {
+        // A reset happened while this tick was queued; the new run schedules its own.
+        if (this.status === 'initializing' || this.status === 'running') this.scheduleTick(0);
+        return;
+      }
+      try {
+        this.tick();
+      } catch (error) {
+        this.status = 'error';
+        this.post({ type: 'ERROR', message: errorMessage(error), command: null });
+      }
+    }, delayMs);
+  }
+
+  private tick(): void {
+    if (this.status === 'initializing') this.initializationTick();
+    else if (this.status === 'running') this.runningTick();
+  }
+
+  private budget(): number {
+    return Math.max(10_000, Math.round(this.attemptsPerMs * TICK_MS));
+  }
+
+  private learnThroughput(attempts: number, ms: number): void {
+    if (attempts >= 10_000 && ms > 0.5) {
+      const measured = attempts / ms;
+      this.attemptsPerMs = 0.7 * this.attemptsPerMs + 0.3 * measured;
+    }
+  }
+
+  private initializationTick(): void {
+    const engine = this.engine!;
+    const batch = this.budget();
+    const t0 = this.clock();
+    const done = engine.advanceInitialization(batch);
+    this.learnThroughput(batch, this.clock() - t0);
+    this.post({ type: 'PROGRESS', phase: 'equilibrating', fraction: engine.initializationProgress() });
+    if (!done) {
+      this.requestFrame(false);
+      this.scheduleTick(0);
+      return;
+    }
+    this.post({
+      type: 'READY',
+      engineVersion: this.factory.version,
+      width: engine.width(),
+      height: engine.height(),
+      attemptsPerMcs: engine.attemptsPerMcs(),
+      experiment: structuredClone(this.experiment!),
+      columns: this.factory.columns,
+    });
+    this.takeDueSamples();
+    this.setStatus('paused');
+    this.requestFrame(true);
+  }
+
+  private runningTick(): void {
+    const engine = this.engine!;
+    const settings = this.settings!;
+    const apm = engine.attemptsPerMcs();
+    const now = this.clock();
+    let budget = this.budget();
+    if (settings.speedMcsPerSecond > 0 && this.stopAtMcs === null) {
+      const allowed =
+        (settings.speedMcsPerSecond * apm * (now - this.runStartClock)) / 1000 -
+        (engine.attempts() - this.runStartAttempts);
+      if (allowed < 1) {
+        this.requestFrame(false);
+        this.scheduleTick(8);
+        return;
+      }
+      budget = Math.min(budget, Math.floor(allowed));
+    }
+    const boundaryMcs = Math.min(
+      this.sampleTimes[this.nextSample] ?? Infinity,
+      this.stopAtMcs ?? Infinity,
+      settings.maxMcs,
+    );
+    const remaining = boundaryMcs * apm - engine.attempts();
+    const n = Math.max(0, Math.min(budget, remaining));
+    const t0 = this.clock();
+    if (n > 0) engine.runAttempts(n);
+    const dt = this.clock() - t0;
+    this.learnThroughput(n, dt);
+    this.elapsedMs += dt;
+    this.rateWindow.push({ t: this.clock(), attempts: engine.attempts() });
+    while (this.rateWindow.length > 2 && this.rateWindow[0]!.t < this.clock() - 1000) this.rateWindow.shift();
+
+    this.takeDueSamples();
+    const mcs = engine.mcs();
+    if (mcs >= settings.maxMcs) {
+      this.stopAtMcs = null;
+      this.setStatus('completed');
+      this.post({ type: 'COMPLETED', mcs });
+      this.requestFrame(true);
+      return;
+    }
+    if (this.stopAtMcs !== null && mcs >= this.stopAtMcs) {
+      this.stopAtMcs = null;
+      this.setStatus('paused');
+      this.requestFrame(true);
+      return;
+    }
+    this.requestFrame(false);
+    this.scheduleTick(0);
+  }
+
+  /** Records every sample time the clock has reached. */
+  private takeDueSamples(): void {
+    const engine = this.engine!;
+    const mcs = engine.mcs();
+    while (this.nextSample < this.sampleTimes.length && this.sampleTimes[this.nextSample]! <= mcs + 1e-9) {
+      const annealed = this.settings!.annealedStatistics;
+      const sample = annealed
+        ? engine.annealedState(this.experiment!.protocol.annealing_mcs).measurements
+        : engine.getMeasurements();
+      this.history.push(sample);
+      this.post({ type: 'MEASUREMENTS', sample, annealed });
+      this.nextSample++;
+    }
+  }
+
+  private requestFrame(force: boolean): void {
+    const engine = this.engine;
+    if (!engine) return;
+    const now = this.clock();
+    if (this.awaitingAck) {
+      if (force) this.framePending = true;
+      return;
+    }
+    if (!force && now - this.lastFrameAt < FRAME_INTERVAL_MS) return;
+    this.framePending = false;
+    this.awaitingAck = true;
+    this.lastFrameAt = now;
+    const lattice = engine.getLattice();
+    const cellTypes = engine.getCellTypes();
+    const ready = engine.isReady();
+    let measurements: Measurements | null = null;
+    if (ready && (force || now - this.lastFrameMeasurementAt >= FRAME_MEASUREMENT_INTERVAL_MS)) {
+      measurements = engine.getMeasurements();
+      this.lastFrameMeasurementAt = now;
+    }
+    const window = this.rateWindow;
+    const first = window[0];
+    const last = window[window.length - 1];
+    const rate =
+      this.status === 'running' && first && last && last.t > first.t
+        ? ((last.attempts - first.attempts) / (last.t - first.t)) * 1000
+        : 0;
+    this.post(
+      {
+        type: 'FRAME',
+        lattice,
+        cellTypes,
+        width: engine.width(),
+        height: engine.height(),
+        mcs: ready ? engine.mcs() : 0,
+        attempts: ready ? engine.attempts() : 0,
+        accepted: ready ? engine.accepted() : 0,
+        attemptsPerSecond: rate,
+        elapsedSeconds: this.elapsedMs / 1000,
+        measurements,
+        initializing: !ready,
+        stateHash: engine.stateHash(),
+      },
+      [lattice.buffer, cellTypes.buffer],
+    );
+  }
+}
+
+export function validateSettings(settings: RunSettings): void {
+  if (!Number.isInteger(settings.maxMcs) || settings.maxMcs < 1 || settings.maxMcs > 1e9) {
+    throw new Error('Max MCS must be an integer between 1 and 10⁹.');
+  }
+  if (!Number.isFinite(settings.speedMcsPerSecond) || settings.speedMcsPerSecond < 0) {
+    throw new Error('Speed must be a non-negative number of MCS per second (0 = unlimited).');
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  return 'Unknown error';
+}

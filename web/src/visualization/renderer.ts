@@ -1,0 +1,193 @@
+/**
+ * Canvas renderer of lattice frames: nearest-neighbour scaling, optional cell outlines,
+ * zoom and pan. Draws exactly the ids and types received from the worker.
+ */
+
+import { type ColorMode, OUTLINE, OUTLINE_PAPER, cellColor, typeColor } from './palette';
+
+export interface LatticeFrame {
+  lattice: Uint32Array;
+  cellTypes: Uint8Array;
+  width: number;
+  height: number;
+}
+
+/**
+ * Rasterises a frame into RGBA pixels. Each site becomes a `scale × scale` block; with
+ * `outlines` (and `scale ≥ 2`) the last pixel column/row of a block is drawn in the outline
+ * colour where the right/lower neighbour belongs to a different cell.
+ */
+export function rasterize(frame: LatticeFrame, mode: ColorMode, outlines: boolean, scale: number): ImageData {
+  const { lattice, cellTypes, width, height } = frame;
+  const pw = width * scale;
+  const ph = height * scale;
+  const data = new Uint8ClampedArray(pw * ph * 4);
+  const outline = mode === 'paper' ? OUTLINE_PAPER : OUTLINE;
+  const drawOutlines = outlines && scale >= 2;
+  // Per-id colour cache (ids are dense).
+  const cache = new Map<number, readonly [number, number, number]>();
+  const colorOf = (id: number): readonly [number, number, number] => {
+    let c = cache.get(id);
+    if (!c) {
+      const t = cellTypes[id] ?? 0;
+      c = mode === 'cell' ? cellColor(id, t) : typeColor(mode, t);
+      cache.set(id, c);
+    }
+    return c;
+  };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const id = lattice[y * width + x]!;
+      const base = colorOf(id);
+      const differsRight = drawOutlines && x + 1 < width && lattice[y * width + x + 1] !== id;
+      const differsDown = drawOutlines && y + 1 < height && lattice[(y + 1) * width + x] !== id;
+      for (let dy = 0; dy < scale; dy++) {
+        let offset = ((y * scale + dy) * pw + x * scale) * 4;
+        for (let dx = 0; dx < scale; dx++) {
+          const edge = (differsRight && dx === scale - 1) || (differsDown && dy === scale - 1);
+          const c = edge ? outline : base;
+          data[offset] = c[0];
+          data[offset + 1] = c[1];
+          data[offset + 2] = c[2];
+          data[offset + 3] = 255;
+          offset += 4;
+        }
+      }
+    }
+  }
+  return new ImageData(data, pw, ph);
+}
+
+/** Interactive canvas view with zoom (wheel, buttons) and pan (drag). */
+export class LatticeRenderer {
+  private frame: LatticeFrame | null = null;
+  private mode: ColorMode = 'type';
+  private outlines = true;
+  private zoom = 1;
+  private panX = 0;
+  private panY = 0;
+  private readonly buffer: HTMLCanvasElement;
+  private bufferDirty = true;
+  private drag: { x: number; y: number; panX: number; panY: number } | null = null;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.buffer = document.createElement('canvas');
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      this.zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rect.left, e.clientY - rect.top);
+    }, { passive: false });
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      this.drag = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.drag) return;
+      this.panX = this.drag.panX + e.clientX - this.drag.x;
+      this.panY = this.drag.panY + e.clientY - this.drag.y;
+      this.draw();
+    });
+    const endDrag = (): void => {
+      this.drag = null;
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('dblclick', () => {
+      this.resetView();
+    });
+    new ResizeObserver(() => {
+      this.draw();
+    }).observe(canvas);
+  }
+
+  setFrame(frame: LatticeFrame): void {
+    this.frame = frame;
+    this.bufferDirty = true;
+    this.draw();
+  }
+
+  currentFrame(): LatticeFrame | null {
+    return this.frame;
+  }
+
+  setMode(mode: ColorMode): void {
+    this.mode = mode;
+    this.bufferDirty = true;
+    this.draw();
+  }
+
+  setOutlines(on: boolean): void {
+    this.outlines = on;
+    this.bufferDirty = true;
+    this.draw();
+  }
+
+  zoomAt(factor: number, cx?: number, cy?: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = cx ?? rect.width / 2;
+    const y = cy ?? rect.height / 2;
+    const next = Math.min(40, Math.max(0.25, this.zoom * factor));
+    const k = next / this.zoom;
+    // Keep the point under the cursor fixed.
+    this.panX = x - rect.width / 2 - (x - rect.width / 2 - this.panX) * k;
+    this.panY = y - rect.height / 2 - (y - rect.height / 2 - this.panY) * k;
+    this.zoom = next;
+    this.draw();
+  }
+
+  resetView(): void {
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
+    this.draw();
+  }
+
+  /** Current frame rendered at 3 px per site, as a PNG blob (for export). */
+  async exportPng(): Promise<Blob> {
+    if (!this.frame) throw new Error('No frame to export yet.');
+    const image = rasterize(this.frame, this.mode, this.outlines, 3);
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    canvas.getContext('2d')!.putImageData(image, 0, 0);
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Could not encode PNG.'));
+      }, 'image/png');
+    });
+  }
+
+  draw(): void {
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = this.canvas.clientWidth;
+    const cssH = this.canvas.clientHeight;
+    if (this.canvas.width !== Math.round(cssW * dpr) || this.canvas.height !== Math.round(cssH * dpr)) {
+      this.canvas.width = Math.round(cssW * dpr);
+      this.canvas.height = Math.round(cssH * dpr);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.frame || cssW === 0 || cssH === 0) return;
+    const { width, height } = this.frame;
+    // Outlines need sub-site resolution; scale the buffer when zoomed in enough.
+    const fit = Math.min(cssW / width, cssH / height) * 0.96;
+    const pxPerSite = fit * this.zoom * dpr;
+    const scale = this.outlines ? Math.max(1, Math.min(6, Math.floor(pxPerSite / 2))) : 1;
+    if (this.bufferDirty || this.buffer.width !== width * scale) {
+      const image = rasterize(this.frame, this.mode, this.outlines, scale);
+      this.buffer.width = image.width;
+      this.buffer.height = image.height;
+      this.buffer.getContext('2d')!.putImageData(image, 0, 0);
+      this.bufferDirty = false;
+    }
+    ctx.imageSmoothingEnabled = false;
+    const drawW = width * fit * this.zoom * dpr;
+    const drawH = height * fit * this.zoom * dpr;
+    const x = (cssW * dpr - drawW) / 2 + this.panX * dpr;
+    const y = (cssH * dpr - drawH) / 2 + this.panY * dpr;
+    ctx.drawImage(this.buffer, x, y, drawW, drawH);
+  }
+}
