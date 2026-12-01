@@ -1,0 +1,560 @@
+//! The public simulation object.
+//!
+//! # Time
+//!
+//! * **attempts** — copy attempts since t = 0 (including null moves);
+//! * **accepted** — attempts that changed the lattice;
+//! * **MCS** — `attempts / attempts_per_mcs`, with
+//!   `attempts_per_mcs = attempts_per_site_per_mcs × width × height` (16 × sites in the paper).
+//!
+//! Wall-clock time and rendering frames are the caller's concern and never enter the
+//! dynamics.
+
+use rand_chacha::rand_core::SeedableRng;
+
+use crate::cell::{CellId, CellType, Cells};
+use crate::config::{SimulationConfig, validate_lambda, validate_temperature};
+use crate::error::Result;
+use crate::hamiltonian::{EnergyBreakdown, total_energy};
+use crate::initialization::{Initializer, assign_types};
+use crate::lattice::Lattice;
+use crate::measurements::Measurements;
+use crate::monte_carlo::{AttemptOutcome, Parameters, SimRng, State};
+use crate::snapshot::SimulationSnapshot;
+
+/// A Cellular Potts simulation. Fields are private so the lattice can only change through
+/// the Monte Carlo dynamics, which keep cell areas and counters consistent.
+#[derive(Clone, Debug)]
+pub struct Simulation {
+    config: SimulationConfig,
+    state: State,
+    params: Parameters,
+    rng: SimRng,
+    attempts: u64,
+    accepted: u64,
+    attempts_per_mcs: u64,
+    equilibration_attempts: u64,
+    annealing_mcs: u32,
+}
+
+impl Simulation {
+    /// Builds the reference initial condition (tiling, homotypic equilibration, random
+    /// typing) and returns a simulation at t = 0. This runs the full equilibration
+    /// synchronously; use [`Initializer`] to spread it over several calls.
+    pub fn new(config: SimulationConfig) -> Result<Self> {
+        Ok(Initializer::new(config)?.finish())
+    }
+
+    pub(crate) fn from_parts(config: SimulationConfig, state: State, rng: SimRng) -> Self {
+        let params = Parameters {
+            temperature: config.temperature,
+            lambda_area: config.lambda_area,
+            adhesion: config.adhesion_matrix,
+        };
+        Self {
+            attempts_per_mcs: config.attempts_per_mcs(),
+            config,
+            state,
+            params,
+            rng,
+            attempts: 0,
+            accepted: 0,
+            equilibration_attempts: 0,
+            annealing_mcs: 0,
+        }
+    }
+
+    /// Ends equilibration: assigns cell types and restarts the clock.
+    pub(crate) fn begin_sorting(&mut self) {
+        assign_types(
+            &mut self.state.cells,
+            self.config.initialization.dark_fraction,
+            &mut self.rng,
+        );
+        self.equilibration_attempts = self.attempts;
+        self.attempts = 0;
+        self.accepted = 0;
+    }
+
+    /// Replaces this simulation with a freshly initialised one. On error the current
+    /// state is left untouched.
+    pub fn reset(&mut self, config: SimulationConfig) -> Result<()> {
+        *self = Self::new(config)?;
+        Ok(())
+    }
+
+    /// One copy attempt.
+    pub fn attempt_update(&mut self) -> AttemptOutcome {
+        let outcome = self.state.attempt(&self.params, &mut self.rng);
+        self.attempts += 1;
+        if outcome == AttemptOutcome::Accepted {
+            self.accepted += 1;
+        }
+        outcome
+    }
+
+    /// Runs `attempts` copy attempts.
+    pub fn run_attempts(&mut self, attempts: u64) {
+        self.accepted += self.state.run(&self.params, &mut self.rng, attempts);
+        self.attempts += attempts;
+    }
+
+    /// Runs exactly one MCS worth of attempts.
+    pub fn step(&mut self) {
+        self.run_attempts(self.attempts_per_mcs);
+    }
+
+    /// Runs `mcs` MCS worth of attempts.
+    pub fn run(&mut self, mcs: u64) {
+        self.run_attempts(mcs * self.attempts_per_mcs);
+    }
+
+    /// Advances until the attempt counter reaches `mcs × attempts_per_mcs` (no-op if
+    /// already past). Keeps MCS boundaries exact after fractional `run_attempts` calls.
+    pub fn run_until_mcs(&mut self, mcs: u64) {
+        let target = mcs * self.attempts_per_mcs;
+        if target > self.attempts {
+            self.run_attempts(target - self.attempts);
+        }
+    }
+
+    /// Changes the temperature (protocol change in reproduction mode).
+    pub fn set_temperature(&mut self, temperature: f64) -> Result<()> {
+        validate_temperature(temperature)?;
+        self.params.temperature = temperature;
+        self.config.temperature = temperature;
+        Ok(())
+    }
+
+    /// Changes the area-constraint strength λ (protocol change in reproduction mode).
+    pub fn set_lambda_area(&mut self, lambda: f64) -> Result<()> {
+        validate_lambda(lambda)?;
+        self.params.lambda_area = lambda;
+        self.config.lambda_area = lambda;
+        Ok(())
+    }
+
+    /// Returns a copy annealed for `mcs` MCS at T = 0, as the paper does before every
+    /// displayed pattern and statistic.
+    ///
+    /// The copy uses its own generator, seeded deterministically from the run seed and the
+    /// current attempt count, so the primary simulation's state and random stream are not
+    /// touched. The copy's counters are reset to the primary's values so it reports the
+    /// same time; [`Simulation::annealing_mcs`] records the annealing.
+    pub fn annealed(&self, mcs: u32) -> Simulation {
+        let mut copy = self.clone();
+        copy.params.temperature = 0.0;
+        copy.rng = SimRng::seed_from_u64(annealing_seed(self.config.seed, self.attempts));
+        copy.run_attempts(mcs as u64 * self.attempts_per_mcs);
+        copy.attempts = self.attempts;
+        copy.accepted = self.accepted;
+        copy.annealing_mcs = self.annealing_mcs + mcs;
+        copy
+    }
+
+    /// Scientific observables of the current state.
+    pub fn measurements(&self) -> Measurements {
+        Measurements::compute(self)
+    }
+
+    /// Full lattice snapshot.
+    pub fn snapshot(&self) -> SimulationSnapshot {
+        SimulationSnapshot::capture(self)
+    }
+
+    /// Full Hamiltonian, recomputed from scratch.
+    pub fn energy(&self) -> EnergyBreakdown {
+        total_energy(
+            &self.state.lattice,
+            &self.state.cells,
+            &self.state.neighbors,
+            &self.params.adhesion,
+            self.params.lambda_area,
+        )
+    }
+
+    /// Local energy change of copying the spin `new` into `site` (no state change).
+    /// Returns 0 if `site` already carries `new`.
+    pub fn delta_energy(&self, site: usize, new: CellId) -> f64 {
+        let old = self.state.lattice.get(site);
+        if old == new {
+            return 0.0;
+        }
+        self.state.delta_energy(&self.params, site, old, new)
+    }
+
+    /// Configuration in effect (reflects runtime temperature/λ changes).
+    pub fn config(&self) -> &SimulationConfig {
+        &self.config
+    }
+
+    /// Read-only lattice.
+    pub fn lattice(&self) -> &Lattice {
+        &self.state.lattice
+    }
+
+    /// Read-only cell metadata.
+    pub fn cells(&self) -> &Cells {
+        &self.state.cells
+    }
+
+    /// Current temperature.
+    pub fn temperature(&self) -> f64 {
+        self.params.temperature
+    }
+
+    /// Current λ.
+    pub fn lambda_area(&self) -> f64 {
+        self.params.lambda_area
+    }
+
+    /// Copy attempts since t = 0.
+    pub fn attempts(&self) -> u64 {
+        self.attempts
+    }
+
+    /// Accepted copies since t = 0.
+    pub fn accepted(&self) -> u64 {
+        self.accepted
+    }
+
+    /// Attempts per MCS.
+    pub fn attempts_per_mcs(&self) -> u64 {
+        self.attempts_per_mcs
+    }
+
+    /// Attempts spent on homotypic equilibration before t = 0.
+    pub fn equilibration_attempts(&self) -> u64 {
+        self.equilibration_attempts
+    }
+
+    /// Zero-temperature annealing MCS applied to this copy (0 for a primary simulation).
+    pub fn annealing_mcs(&self) -> u32 {
+        self.annealing_mcs
+    }
+
+    /// Monte Carlo time (fractional).
+    pub fn mcs(&self) -> f64 {
+        self.attempts as f64 / self.attempts_per_mcs as f64
+    }
+
+    /// Completed whole MCS.
+    pub fn completed_mcs(&self) -> u64 {
+        self.attempts / self.attempts_per_mcs
+    }
+
+    /// Copies the lattice as raw `u32` ids into `out` (length must equal the site count).
+    pub fn copy_lattice_into(&self, out: &mut [u32]) {
+        for (o, id) in out.iter_mut().zip(self.state.lattice.sites()) {
+            *o = id.get();
+        }
+    }
+
+    /// Cell types as `u8` codes ([`CellType::index`]), indexed by cell id.
+    pub fn cell_type_codes(&self) -> Vec<u8> {
+        self.state.cells.types().iter().map(|t| *t as u8).collect()
+    }
+
+    /// 64-bit FNV-1a digest of the lattice, cell types and counters; used to compare
+    /// trajectories across runs and platforms.
+    pub fn state_hash(&self) -> u64 {
+        let mut hash = Fnv1a::new();
+        for id in self.state.lattice.sites() {
+            hash.write(&id.get().to_le_bytes());
+        }
+        for t in self.state.cells.types() {
+            hash.write(&[*t as u8]);
+        }
+        hash.write(&self.attempts.to_le_bytes());
+        hash.write(&self.accepted.to_le_bytes());
+        hash.finish()
+    }
+
+    /// Checks every structural invariant; returns a description of the first violation.
+    pub fn verify_invariants(&self) -> std::result::Result<(), String> {
+        let cells = &self.state.cells;
+        let sites = self.state.lattice.sites();
+        if sites.len() != self.config.width as usize * self.config.height as usize {
+            return Err("site count changed".into());
+        }
+        if let Some(id) = sites.iter().find(|id| id.index() >= cells.len()) {
+            return Err(format!("site holds unknown cell id {}", id.get()));
+        }
+        let recount = cells.recount_areas(sites);
+        if recount != cells.areas() {
+            let bad = (0..recount.len())
+                .find(|&i| recount[i] != cells.areas()[i])
+                .unwrap_or(0);
+            return Err(format!(
+                "cell {bad}: stored area {} but lattice has {}",
+                cells.areas()[bad],
+                recount[bad]
+            ));
+        }
+        for (i, t) in cells.types().iter().enumerate() {
+            if (i == 0) != (*t == CellType::Medium) {
+                return Err(format!("cell {i} has type {t:?}"));
+            }
+        }
+        let e = self.energy();
+        if !e.adhesion.is_finite() || !e.area.is_finite() {
+            return Err("non-finite energy".into());
+        }
+        if self.accepted > self.attempts {
+            return Err("more accepted than attempted updates".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn state_mut(&mut self) -> &mut State {
+        &mut self.state
+    }
+}
+
+/// Seed of the annealing generator for a copy taken at `attempts`.
+fn annealing_seed(seed: u64, attempts: u64) -> u64 {
+    splitmix64(seed ^ splitmix64(attempts ^ 0xA11E_A11E_A11E_A11E))
+}
+
+fn splitmix64(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+struct Fnv1a(u64);
+
+impl Fnv1a {
+    fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 ^= b as u64;
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ExperimentConfig;
+    use crate::monte_carlo::uniform_below;
+    use crate::neighborhood::{BoundaryCondition, Neighborhood};
+
+    /// Small, fast configuration (36 cells on 48×48) with a short equilibration.
+    pub(crate) fn small_config(seed: u64) -> SimulationConfig {
+        let mut c = ExperimentConfig::graner_glazier_1992().simulation;
+        c.width = 48;
+        c.height = 48;
+        c.seed = seed;
+        c.initialization.cell_count = 36;
+        c.initialization.equilibration_mcs = 5;
+        c
+    }
+
+    fn assert_local_matches_global(sim: &Simulation, site: usize, new: CellId) {
+        let local = sim.delta_energy(site, new);
+        let before = sim.energy().total();
+        let mut copy = sim.clone();
+        copy.state_mut().apply_copy(site, new);
+        let after = copy.energy().total();
+        let global = after - before;
+        let scale = 1.0 + before.abs();
+        assert!(
+            (local - global).abs() <= 1e-9 * scale,
+            "site {site} → {}: local {local} vs global {global}",
+            new.get()
+        );
+    }
+
+    #[test]
+    fn local_delta_matches_full_recomputation_on_random_states() {
+        let variants = [
+            (Neighborhood::Moore, BoundaryCondition::Periodic, 10.0, 1.0),
+            (
+                Neighborhood::Moore,
+                BoundaryCondition::NonPeriodic,
+                4.0,
+                0.3,
+            ),
+            (
+                Neighborhood::VonNeumann,
+                BoundaryCondition::Periodic,
+                10.0,
+                2.5,
+            ),
+            (
+                Neighborhood::VonNeumann,
+                BoundaryCondition::NonPeriodic,
+                1.0,
+                1.0,
+            ),
+        ];
+        for (seed, &(nb, bc, t, lambda)) in variants.iter().enumerate() {
+            let mut config = small_config(seed as u64 + 100);
+            config.neighborhood = nb;
+            config.boundary_condition = bc;
+            config.temperature = t;
+            config.lambda_area = lambda;
+            // Non-integer, asymmetric-looking (but symmetric) matrix exercises rounding.
+            config.adhesion_matrix = crate::hamiltonian::AdhesionMatrix::new([
+                [0.0, 15.5, 16.25],
+                [15.5, 2.0, 10.75],
+                [16.25, 10.75, 13.5],
+            ]);
+            let mut sim = Simulation::new(config).unwrap();
+            let mut rng = SimRng::seed_from_u64(seed as u64);
+            for round in 0..20 {
+                sim.run_attempts(5_000);
+                let n_sites = sim.lattice().len() as u32;
+                let n_cells = sim.cells().len() as u32;
+                for _ in 0..50 {
+                    let site = uniform_below(&mut rng, n_sites) as usize;
+                    // Neighbour copy (the proposals the dynamics makes) …
+                    let dir = uniform_below(&mut rng, sim.state.neighbors.size() as u32);
+                    let src = sim.state.neighbors.get(site, dir as usize);
+                    if src != crate::neighborhood::NO_NEIGHBOR {
+                        let new = sim.lattice().get(src as usize);
+                        assert_local_matches_global(&sim, site, new);
+                    }
+                    // … and arbitrary relabelling, including the medium.
+                    let new = CellId::new(uniform_below(&mut rng, n_cells));
+                    assert_local_matches_global(&sim, site, new);
+                }
+                assert!(sim.verify_invariants().is_ok(), "round {round}");
+            }
+        }
+    }
+
+    #[test]
+    fn local_delta_handles_cell_disappearance() {
+        let mut sim = Simulation::new(small_config(1)).unwrap();
+        // Shrink cell 1 to a single site by relabelling all but one of its sites to medium.
+        let sites: Vec<usize> = (0..sim.lattice().len())
+            .filter(|&s| sim.lattice().get(s) == CellId::new(1))
+            .collect();
+        for &s in &sites[1..] {
+            sim.state_mut().apply_copy(s, CellId::MEDIUM);
+        }
+        assert_eq!(sim.cells().area(CellId::new(1)), 1);
+        assert_local_matches_global(&sim, sites[0], CellId::MEDIUM);
+        sim.state_mut().apply_copy(sites[0], CellId::MEDIUM);
+        assert!(!sim.cells().is_active(CellId::new(1)));
+        sim.verify_invariants().unwrap();
+    }
+
+    #[test]
+    fn energy_tracks_accepted_moves_exactly() {
+        // Sum of local ΔH over accepted moves equals the change in full H.
+        let mut sim = Simulation::new(small_config(2)).unwrap();
+        let start = sim.energy().total();
+        let mut sum = 0.0;
+        for _ in 0..20_000 {
+            let snapshot_site_ids = sim.lattice().sites().to_vec();
+            let before = sim.clone();
+            if sim.attempt_update() == AttemptOutcome::Accepted {
+                let site = (0..snapshot_site_ids.len())
+                    .find(|&s| snapshot_site_ids[s] != sim.lattice().get(s))
+                    .unwrap();
+                sum += before.delta_energy(site, sim.lattice().get(site));
+            }
+        }
+        let end = sim.energy().total();
+        assert!((end - start - sum).abs() < 1e-6, "{} vs {sum}", end - start);
+    }
+
+    #[test]
+    fn same_seed_same_trajectory() {
+        let mut a = Simulation::new(small_config(42)).unwrap();
+        let mut b = Simulation::new(small_config(42)).unwrap();
+        assert_eq!(a.state_hash(), b.state_hash());
+        a.run(3);
+        b.run_attempts(b.attempts_per_mcs());
+        b.run_attempts(2 * b.attempts_per_mcs());
+        assert_eq!(a.state_hash(), b.state_hash());
+        let c = Simulation::new(small_config(43)).unwrap();
+        assert_ne!(a.state_hash(), c.state_hash());
+    }
+
+    #[test]
+    fn annealing_does_not_touch_the_primary() {
+        let mut sim = Simulation::new(small_config(5)).unwrap();
+        sim.run(2);
+        let hash = sim.state_hash();
+        let rng = sim.rng.clone();
+        let annealed = sim.annealed(2);
+        assert_eq!(sim.state_hash(), hash);
+        assert_eq!(sim.rng, rng);
+        assert_eq!(sim.temperature(), 10.0);
+        assert_eq!(annealed.annealing_mcs(), 2);
+        assert_eq!(annealed.attempts(), sim.attempts());
+        assert_eq!(annealed.temperature(), 0.0);
+        annealed.verify_invariants().unwrap();
+        // Annealing is deterministic.
+        assert_eq!(annealed.state_hash(), sim.annealed(2).state_hash());
+        // Continuing the primary is unaffected by having annealed.
+        let mut twin = Simulation::new(small_config(5)).unwrap();
+        twin.run(2);
+        sim.run(1);
+        twin.run(1);
+        assert_eq!(sim.state_hash(), twin.state_hash());
+    }
+
+    #[test]
+    fn zero_temperature_annealing_never_raises_energy() {
+        let mut sim = Simulation::new(small_config(6)).unwrap();
+        sim.run(3);
+        let annealed = sim.annealed(2);
+        assert!(annealed.energy().total() <= sim.energy().total());
+    }
+
+    #[test]
+    fn clock_counts_attempts_in_units_of_sixteen_per_site() {
+        let mut sim = Simulation::new(small_config(7)).unwrap();
+        assert_eq!(sim.attempts(), 0);
+        assert_eq!(sim.attempts_per_mcs(), 16 * 48 * 48);
+        assert_eq!(sim.equilibration_attempts(), 5 * 16 * 48 * 48);
+        sim.run_attempts(100);
+        sim.run_until_mcs(1);
+        assert_eq!(sim.attempts(), sim.attempts_per_mcs());
+        assert_eq!(sim.completed_mcs(), 1);
+        sim.run_until_mcs(1);
+        assert_eq!(sim.completed_mcs(), 1);
+        assert!(sim.accepted() > 0 && sim.accepted() < sim.attempts());
+    }
+
+    #[test]
+    fn runtime_parameter_validation() {
+        let mut sim = Simulation::new(small_config(8)).unwrap();
+        assert!(sim.set_temperature(-1.0).is_err());
+        assert!(sim.set_temperature(f64::NAN).is_err());
+        assert!(sim.set_lambda_area(-0.1).is_err());
+        sim.set_temperature(0.0).unwrap();
+        sim.set_lambda_area(2.0).unwrap();
+        assert_eq!(sim.config().lambda_area, 2.0);
+        let hash = sim.state_hash();
+        let mut bad = small_config(8);
+        bad.width = 1;
+        assert!(sim.reset(bad).is_err());
+        assert_eq!(sim.state_hash(), hash);
+    }
+
+    #[test]
+    fn typing_follows_equilibration() {
+        let sim = Simulation::new(small_config(9)).unwrap();
+        let dark = sim
+            .cells()
+            .ids()
+            .filter(|&id| sim.cells().cell_type(id) == CellType::Dark)
+            .count();
+        assert_eq!(dark, 18);
+        sim.verify_invariants().unwrap();
+    }
+}

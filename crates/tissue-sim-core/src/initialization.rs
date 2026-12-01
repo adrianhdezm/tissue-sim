@@ -1,0 +1,260 @@
+//! Initial condition of the reference experiment.
+//!
+//! Protocol (paper: "rounding of a square homotypic aggregate of rectangular cells of
+//! various sizes (A = 40). After 400 MCS … the aggregate has become round. … We use this
+//! equilibrated rounded aggregate, with random assignment of cell types, as the initial
+//! condition"):
+//!
+//! 1. **Tiling [assumption].** A square aggregate of side `S = round(√(N·A))` is centred in
+//!    the lattice and cut into `R = round(√N)` horizontal bands; band `r` is cut into
+//!    `⌊N/R⌋` or `⌈N/R⌉` rectangles so that exactly N cells exist. Every interior cut
+//!    position is displaced from its regular position by a uniform random fraction in
+//!    `[−j, +j]` of the nominal spacing (`j = size_jitter`), producing rectangles of
+//!    various sizes with mean area ≈ A. Ids are assigned row-major from 1.
+//! 2. **Homotypic equilibration [paper: 400 MCS].** All cells carry
+//!    `equilibration_cell_type` (dark by default **[assumption]**) and evolve with the
+//!    configured T, λ and J.
+//! 3. **Random typing [assumption: exact count].** A Fisher–Yates shuffle of all cell ids
+//!    selects exactly `round(dark_fraction · N)` dark cells; the rest are light.
+//! 4. **Clock reset [paper].** Attempt and acceptance counters restart at zero; the sorting
+//!    experiment begins at t = 0 MCS.
+//!
+//! All random numbers come from the simulation's single seeded stream, in the order above.
+
+use rand_chacha::rand_core::{Rng, SeedableRng};
+
+use crate::cell::{CellId, CellType, Cells};
+use crate::config::SimulationConfig;
+use crate::error::Result;
+use crate::lattice::Lattice;
+use crate::monte_carlo::{SimRng, State, uniform_unit};
+use crate::neighborhood::NeighborTable;
+use crate::simulation::Simulation;
+
+/// Number of horizontal bands used to tile `cell_count` cells.
+pub(crate) fn row_count(cell_count: u32) -> u32 {
+    ((cell_count as f64).sqrt().round() as u32).clamp(1, cell_count.max(1))
+}
+
+/// Cut positions `0 = c_0 < c_1 < … < c_parts = length` with jittered interior cuts.
+/// Requires `parts ≤ length`. Draws exactly `parts − 1` uniforms.
+fn partition(length: u32, parts: u32, jitter: f64, rng: &mut impl Rng) -> Vec<u32> {
+    debug_assert!(parts >= 1 && parts <= length);
+    let step = length as f64 / parts as f64;
+    let mut cuts = Vec::with_capacity(parts as usize + 1);
+    cuts.push(0u32);
+    for i in 1..parts {
+        let offset = (2.0 * uniform_unit(rng) - 1.0) * jitter * step;
+        let nominal = (i as f64 * step + offset).round() as i64;
+        let low = cuts[i as usize - 1] as i64 + 1;
+        let high = (length - (parts - i)) as i64;
+        cuts.push(nominal.clamp(low, high) as u32);
+    }
+    cuts.push(length);
+    cuts
+}
+
+/// Builds the tiled square aggregate (step 1) with every cell of the equilibration type.
+pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rng) -> State {
+    let init = &config.initialization;
+    let n = init.cell_count;
+    let side = config.aggregate_side();
+    let rows = row_count(n);
+    let (base, extra) = (n / rows, n % rows);
+    let x0 = (config.width - side) / 2;
+    let y0 = (config.height - side) / 2;
+
+    let mut lattice = Lattice::new(config.width, config.height);
+    let row_cuts = partition(side, rows, init.size_jitter, rng);
+    let mut next_id = 1u32;
+    for r in 0..rows {
+        let columns = base + u32::from(r < extra);
+        let col_cuts = partition(side, columns, init.size_jitter, rng);
+        for c in 0..columns as usize {
+            let id = CellId::new(next_id);
+            for y in row_cuts[r as usize]..row_cuts[r as usize + 1] {
+                for x in col_cuts[c]..col_cuts[c + 1] {
+                    let index = lattice.index(x0 + x, y0 + y);
+                    lattice.set(index, id);
+                }
+            }
+            next_id += 1;
+        }
+    }
+
+    let mut cells = Cells::new(n, init.equilibration_cell_type, config.target_cell_area);
+    for &id in lattice.sites() {
+        cells.add_site(id);
+    }
+    let neighbors = NeighborTable::new(
+        config.width,
+        config.height,
+        config.neighborhood,
+        config.boundary_condition,
+    );
+    State {
+        lattice,
+        cells,
+        neighbors,
+    }
+}
+
+/// Step 3: assigns exactly `round(dark_fraction · N)` dark cells via a Fisher–Yates shuffle.
+pub(crate) fn assign_types(cells: &mut Cells, dark_fraction: f64, rng: &mut impl Rng) {
+    let mut ids: Vec<CellId> = cells.ids().collect();
+    for i in (1..ids.len()).rev() {
+        let j = crate::monte_carlo::uniform_below(rng, i as u32 + 1) as usize;
+        ids.swap(i, j);
+    }
+    let dark = (dark_fraction * ids.len() as f64).round() as usize;
+    for (k, &id) in ids.iter().enumerate() {
+        let t = if k < dark {
+            CellType::Dark
+        } else {
+            CellType::Light
+        };
+        cells.set_type(id, t);
+    }
+}
+
+/// Incremental builder for the reference initial condition, so that the 400 MCS
+/// equilibration can be spread over many short calls (e.g. in a Web Worker).
+///
+/// [`Simulation::new`] is equivalent to `Initializer::new(config)?.finish()`.
+#[derive(Clone, Debug)]
+pub struct Initializer {
+    simulation: Simulation,
+    total: u64,
+    remaining: u64,
+}
+
+impl Initializer {
+    /// Validates the configuration and builds the tiled homotypic aggregate.
+    pub fn new(config: SimulationConfig) -> Result<Self> {
+        config.validate()?;
+        let mut rng = SimRng::seed_from_u64(config.seed);
+        let state = tile_square_aggregate(&config, &mut rng);
+        let total = config.initialization.equilibration_mcs as u64 * config.attempts_per_mcs();
+        Ok(Self {
+            simulation: Simulation::from_parts(config, state, rng),
+            total,
+            remaining: total,
+        })
+    }
+
+    /// Runs at most `max_attempts` equilibration attempts. Returns `true` when done.
+    pub fn advance(&mut self, max_attempts: u64) -> bool {
+        let n = max_attempts.min(self.remaining);
+        self.simulation.run_attempts(n);
+        self.remaining -= n;
+        self.remaining == 0
+    }
+
+    /// Fraction of equilibration completed, in `[0, 1]`.
+    pub fn progress(&self) -> f64 {
+        if self.total == 0 {
+            1.0
+        } else {
+            1.0 - self.remaining as f64 / self.total as f64
+        }
+    }
+
+    /// Whether equilibration has finished.
+    pub fn is_done(&self) -> bool {
+        self.remaining == 0
+    }
+
+    /// The homotypic aggregate in its current state (for progress display).
+    pub fn simulation(&self) -> &Simulation {
+        &self.simulation
+    }
+
+    /// Completes equilibration, assigns cell types and resets the clock to t = 0.
+    pub fn finish(mut self) -> Simulation {
+        self.advance(self.remaining);
+        self.simulation.begin_sorting();
+        self.simulation
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ExperimentConfig;
+
+    #[test]
+    fn partition_is_strictly_increasing_and_complete() {
+        let mut rng = SimRng::seed_from_u64(1);
+        for (length, parts) in [(202, 32), (126, 20), (10, 10), (7, 1), (100, 3)] {
+            for jitter in [0.0, 0.25, 0.5] {
+                let cuts = partition(length, parts, jitter, &mut rng);
+                assert_eq!(cuts.len(), parts as usize + 1);
+                assert_eq!((cuts[0], *cuts.last().unwrap()), (0, length));
+                assert!(cuts.windows(2).all(|w| w[0] < w[1]), "{cuts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn tiling_creates_requested_cells_with_mean_target_area() {
+        for name in crate::config::PRESET_NAMES {
+            let config = ExperimentConfig::preset(name).unwrap().simulation;
+            let mut rng = SimRng::seed_from_u64(config.seed);
+            let state = tile_square_aggregate(&config, &mut rng);
+            let n = config.initialization.cell_count;
+            assert_eq!(state.cells.cell_count(), n as usize);
+            let areas: Vec<u32> = state.cells.ids().map(|id| state.cells.area(id)).collect();
+            assert!(areas.iter().all(|&a| a > 0));
+            let side = config.aggregate_side() as u64;
+            assert_eq!(areas.iter().map(|&a| a as u64).sum::<u64>(), side * side);
+            let mean = areas.iter().sum::<u32>() as f64 / n as f64;
+            assert!((mean - 40.0).abs() < 0.5, "{name}: mean area {mean}");
+            // "Various sizes": jitter produces more than one distinct area.
+            let distinct: std::collections::BTreeSet<_> = areas.iter().collect();
+            assert!(distinct.len() > 5);
+            // Medium margin on every side.
+            let (w, h) = (config.width, config.height);
+            for x in 0..w {
+                assert!(state.lattice.at(x, 0).is_medium());
+                assert!(state.lattice.at(x, h - 1).is_medium());
+            }
+        }
+    }
+
+    #[test]
+    fn cells_are_rectangles() {
+        let config = ExperimentConfig::graner_glazier_1992_small().simulation;
+        let mut rng = SimRng::seed_from_u64(3);
+        let state = tile_square_aggregate(&config, &mut rng);
+        let n = state.cells.len();
+        let (mut min_x, mut min_y) = (vec![u32::MAX; n], vec![u32::MAX; n]);
+        let (mut max_x, mut max_y) = (vec![0; n], vec![0; n]);
+        for (i, id) in state.lattice.sites().iter().enumerate() {
+            let (x, y) = state.lattice.coords(i);
+            let k = id.index();
+            min_x[k] = min_x[k].min(x);
+            min_y[k] = min_y[k].min(y);
+            max_x[k] = max_x[k].max(x);
+            max_y[k] = max_y[k].max(y);
+        }
+        for id in state.cells.ids() {
+            let k = id.index();
+            let bbox = (max_x[k] - min_x[k] + 1) * (max_y[k] - min_y[k] + 1);
+            assert_eq!(bbox, state.cells.area(id));
+        }
+    }
+
+    #[test]
+    fn typing_assigns_exact_fraction() {
+        let mut cells = Cells::new(1024, CellType::Dark, 40);
+        let mut rng = SimRng::seed_from_u64(5);
+        assign_types(&mut cells, 0.5, &mut rng);
+        let dark = cells
+            .ids()
+            .filter(|&id| cells.cell_type(id) == CellType::Dark)
+            .count();
+        assert_eq!(dark, 512);
+        assign_types(&mut cells, 0.0, &mut rng);
+        assert!(cells.ids().all(|id| cells.cell_type(id) == CellType::Light));
+    }
+}

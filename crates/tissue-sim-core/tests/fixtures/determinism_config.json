@@ -1,0 +1,19 @@
+{
+  "width": 60,
+  "height": 60,
+  "boundary_condition": "periodic",
+  "neighborhood": "moore",
+  "seed": 20250101,
+  "temperature": 10.0,
+  "lambda_area": 1.0,
+  "target_cell_area": 40,
+  "adhesion_matrix": [[0.0, 16.0, 16.0], [16.0, 2.0, 11.0], [16.0, 11.0, 14.0]],
+  "attempts_per_site_per_mcs": 16,
+  "initialization": {
+    "cell_count": 49,
+    "dark_fraction": 0.5,
+    "equilibration_mcs": 10,
+    "equilibration_cell_type": "dark",
+    "size_jitter": 0.25
+  }
+}

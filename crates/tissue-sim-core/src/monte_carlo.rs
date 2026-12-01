@@ -1,0 +1,271 @@
+//! Metropolis copy-attempt dynamics and the random-number conventions behind it.
+//!
+//! # One attempt
+//!
+//! 1. Draw a target site `s` uniformly from all lattice sites.
+//! 2. Draw a direction `d` uniformly from the neighbourhood offsets; the source site is
+//!    `s + d` (**[assumption]**: uniform proposal over neighbour directions; the paper only
+//!    states that a site may flip "only to a spin belonging to one of its neighbors").
+//! 3. If the source does not exist (non-periodic edge) or carries the same spin, the
+//!    attempt is a null move.
+//! 4. Otherwise compute ΔH = ΔH_adhesion + ΔH_area locally and accept with the
+//!    probability below; if accepted, copy the source spin into `s` and update the two
+//!    affected cell areas.
+//!
+//! Every attempt — including null moves — counts towards Monte Carlo time.
+//!
+//! # Acceptance (paper, k_B = 1)
+//!
+//! * `T > 0`: P = 1 if ΔH ≤ 0, else exp(−ΔH / T).
+//! * `T = 0`: P = 1 if ΔH < 0, ½ if ΔH = 0, 0 if ΔH > 0.
+//!
+//! At T = 0, |ΔH| ≤ [`ZERO_ENERGY_TOLERANCE`] counts as ΔH = 0, so that non-integer
+//! energies that cancel only up to rounding still receive the paper's ½.
+//!
+//! # Random-number consumption (reproducibility contract)
+//!
+//! The generator is ChaCha8 (`rand_chacha`), seeded with `SeedableRng::seed_from_u64`.
+//! Each attempt draws, in order: one `u32` stream value (or more, on Lemire rejection)
+//! for the target site, one for the direction, and — only if 0 < P < 1 — one `u64` for
+//! the acceptance test. All arithmetic is integer except the acceptance test, whose
+//! `exp` comes from the pure-Rust `libm` crate so native and WebAssembly builds evaluate
+//! it identically.
+
+use rand_chacha::ChaCha8Rng;
+use rand_chacha::rand_core::Rng;
+
+use crate::cell::{CellId, Cells};
+use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, area_delta};
+use crate::lattice::Lattice;
+use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
+
+/// Random-number generator used by every simulation.
+pub type SimRng = ChaCha8Rng;
+
+/// |ΔH| at or below this value is treated as zero by the T = 0 rule.
+pub const ZERO_ENERGY_TOLERANCE: f64 = 1e-9;
+
+/// Uniform integer in `0..n` (Lemire's nearly-divisionless method; exact, no bias).
+#[inline]
+pub fn uniform_below(rng: &mut impl Rng, n: u32) -> u32 {
+    debug_assert!(n > 0);
+    let mut product = rng.next_u32() as u64 * n as u64;
+    let mut low = product as u32;
+    if low < n {
+        let threshold = n.wrapping_neg() % n;
+        while low < threshold {
+            product = rng.next_u32() as u64 * n as u64;
+            low = product as u32;
+        }
+    }
+    (product >> 32) as u32
+}
+
+/// Uniform `f64` in `[0, 1)` with 53 random bits.
+#[inline]
+pub fn uniform_unit(rng: &mut impl Rng) -> f64 {
+    (rng.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+}
+
+/// Acceptance probability of a move with energy change `delta` at `temperature`.
+#[inline]
+pub fn acceptance_probability(delta: f64, temperature: f64) -> f64 {
+    if temperature > 0.0 {
+        if delta <= 0.0 {
+            1.0
+        } else {
+            libm::exp(-delta / temperature)
+        }
+    } else if delta < -ZERO_ENERGY_TOLERANCE {
+        1.0
+    } else if delta > ZERO_ENERGY_TOLERANCE {
+        0.0
+    } else {
+        0.5
+    }
+}
+
+/// Draws the acceptance decision. Consumes a random number only when 0 < P < 1.
+#[inline]
+pub fn accept(delta: f64, temperature: f64, rng: &mut impl Rng) -> bool {
+    let p = acceptance_probability(delta, temperature);
+    if p >= 1.0 {
+        true
+    } else if p <= 0.0 {
+        false
+    } else {
+        uniform_unit(rng) < p
+    }
+}
+
+/// Physical parameters that may change during a run.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Parameters {
+    pub temperature: f64,
+    pub lambda_area: f64,
+    pub adhesion: AdhesionMatrix,
+}
+
+/// Lattice, cell metadata and neighbour table: everything the dynamics mutates or reads.
+#[derive(Clone, Debug)]
+pub(crate) struct State {
+    pub lattice: Lattice,
+    pub cells: Cells,
+    pub neighbors: NeighborTable,
+}
+
+/// Result of one copy attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttemptOutcome {
+    /// Proposed source lies outside a non-periodic lattice.
+    NoNeighbor,
+    /// Source and target already belong to the same cell.
+    SameCell,
+    /// Move evaluated and rejected.
+    Rejected,
+    /// Move evaluated and accepted.
+    Accepted,
+}
+
+impl State {
+    /// Total local energy change of copying `new` into `site` (currently `old`).
+    #[inline]
+    pub fn delta_energy(&self, params: &Parameters, site: usize, old: CellId, new: CellId) -> f64 {
+        adhesion_delta(
+            &self.lattice,
+            &self.cells,
+            &self.neighbors,
+            &params.adhesion,
+            site,
+            old,
+            new,
+        ) + area_delta(&self.cells, params.lambda_area, old, new)
+    }
+
+    /// Writes `new` into `site`, keeping areas consistent.
+    #[inline]
+    pub fn apply_copy(&mut self, site: usize, new: CellId) {
+        let old = self.lattice.get(site);
+        self.lattice.set(site, new);
+        self.cells.transfer_site(old, new);
+    }
+
+    /// One Metropolis copy attempt.
+    #[inline]
+    pub fn attempt(&mut self, params: &Parameters, rng: &mut SimRng) -> AttemptOutcome {
+        let target = uniform_below(rng, self.lattice.len() as u32) as usize;
+        let direction = uniform_below(rng, self.neighbors.size() as u32) as usize;
+        let source = self.neighbors.get(target, direction);
+        if source == NO_NEIGHBOR {
+            return AttemptOutcome::NoNeighbor;
+        }
+        let old = self.lattice.get(target);
+        let new = self.lattice.get(source as usize);
+        if old == new {
+            return AttemptOutcome::SameCell;
+        }
+        let delta = self.delta_energy(params, target, old, new);
+        if accept(delta, params.temperature, rng) {
+            self.apply_copy(target, new);
+            AttemptOutcome::Accepted
+        } else {
+            AttemptOutcome::Rejected
+        }
+    }
+
+    /// Runs `attempts` attempts and returns how many were accepted.
+    pub fn run(&mut self, params: &Parameters, rng: &mut SimRng, attempts: u64) -> u64 {
+        let mut accepted = 0;
+        for _ in 0..attempts {
+            if self.attempt(params, rng) == AttemptOutcome::Accepted {
+                accepted += 1;
+            }
+        }
+        accepted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand_chacha::rand_core::SeedableRng;
+
+    #[test]
+    fn positive_temperature_rule() {
+        assert_eq!(acceptance_probability(-3.0, 10.0), 1.0);
+        assert_eq!(acceptance_probability(0.0, 10.0), 1.0);
+        let p = acceptance_probability(5.0, 10.0);
+        assert!((p - (-0.5f64).exp()).abs() < 1e-15);
+        assert_eq!(acceptance_probability(1e6, 1.0), 0.0);
+    }
+
+    #[test]
+    fn zero_temperature_rule_gives_one_half_at_zero() {
+        assert_eq!(acceptance_probability(-1.0, 0.0), 1.0);
+        assert_eq!(acceptance_probability(0.0, 0.0), 0.5);
+        assert_eq!(acceptance_probability(1e-12, 0.0), 0.5);
+        assert_eq!(acceptance_probability(1.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn zero_temperature_neutral_moves_accepted_half_the_time() {
+        let mut rng = SimRng::seed_from_u64(7);
+        let n = 200_000;
+        let hits = (0..n).filter(|_| accept(0.0, 0.0, &mut rng)).count();
+        let frac = hits as f64 / n as f64;
+        // σ = sqrt(0.25 / n) ≈ 0.0011; allow 5σ.
+        assert!((frac - 0.5).abs() < 0.006, "{frac}");
+    }
+
+    #[test]
+    fn metropolis_frequency_matches_boltzmann_factor() {
+        let mut rng = SimRng::seed_from_u64(11);
+        let n = 400_000;
+        let hits = (0..n).filter(|_| accept(10.0, 10.0, &mut rng)).count();
+        let frac = hits as f64 / n as f64;
+        let expected = (-1.0f64).exp();
+        let sigma = (expected * (1.0 - expected) / n as f64).sqrt();
+        assert!(
+            (frac - expected).abs() < 5.0 * sigma,
+            "{frac} vs {expected}"
+        );
+    }
+
+    #[test]
+    fn certain_outcomes_consume_no_randomness() {
+        let mut a = SimRng::seed_from_u64(3);
+        let b = a.clone();
+        assert!(accept(-1.0, 10.0, &mut a));
+        assert!(!accept(1.0, 0.0, &mut a));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn uniform_below_is_in_range_and_unbiased() {
+        let mut rng = SimRng::seed_from_u64(5);
+        let n = 7u32;
+        let mut counts = [0u32; 7];
+        let draws = 140_000;
+        for _ in 0..draws {
+            let v = uniform_below(&mut rng, n);
+            counts[v as usize] += 1;
+        }
+        let expected = draws as f64 / n as f64;
+        for c in counts {
+            assert!(
+                (c as f64 - expected).abs() < 5.0 * expected.sqrt(),
+                "{counts:?}"
+            );
+        }
+        assert_eq!(uniform_below(&mut rng, 1), 0);
+    }
+
+    #[test]
+    fn uniform_unit_in_half_open_interval() {
+        let mut rng = SimRng::seed_from_u64(9);
+        for _ in 0..10_000 {
+            let u = uniform_unit(&mut rng);
+            assert!((0.0..1.0).contains(&u));
+        }
+    }
+}

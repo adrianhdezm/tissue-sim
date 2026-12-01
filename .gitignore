@@ -1,0 +1,24 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# WebAssembly build output
+/crates/tissue-sim-wasm/pkg/
+/web/wasm/
+
+# Frontend
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/web/playwright-report/
+/web/blob-report/
+
+# Experiment outputs (curated results are copied into experiments/ and docs/)
+/results/*
+!/results/README.md
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
