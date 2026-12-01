@@ -63,6 +63,11 @@ output. The final digest and both measurement CSVs were byte-identical. The orig
 sweep had been produced by a build whose CLI was not yet committed, so its metadata
 says `-dirty`; the physics code was unchanged.
 
+Commit messages were later reworded to Conventional Commits, which changed every commit
+hash but no file contents. The `git_commit` value `a5f0e263096b` recorded in
+`experiments/graner-glazier-1992/data/metadata_seed42.json` corresponds to commit
+`a9110b3` (`feat(core): add Cellular Potts engine …`) in the current history.
+
 ## In the browser
 
 The web app takes the same `ExperimentConfig` and seed and runs the same engine compiled
