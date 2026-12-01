@@ -1,0 +1,118 @@
+# Numerical methods
+
+## Data layout
+
+* **Lattice.** `Vec<CellId>`, row-major, with `CellId` a `u32` newtype; 0 is the medium.
+* **Cell metadata.** Dense arrays indexed by id: `types: Vec<CellType>`,
+  `areas: Vec<u32>`, `target_areas: Vec<u32>`. There are no hash maps.
+* **Neighbour table.** `Arc<[u32]>` with 8 (Moore) or 4 (von Neumann) entries per
+  site, precomputed for the configured boundary condition. `u32::MAX` marks a missing
+  neighbour on non-periodic edges. The table is shared between a simulation and its
+  annealed copies.
+
+## Monte Carlo attempt
+
+```
+target    ← uniform_below(W·H)
+direction ← uniform_below(k)              (k = 8 for Moore)
+source    ← table[target·k + direction]
+if source missing or σ(source) = σ(target): null move
+ΔH ← ΔH_adh (8 lookups) + ΔH_area (2 cells)
+accept with the rule of mathematical-model.md §4; if accepted, write σ and update 2 areas
+```
+
+The hot loop does not allocate. Full Hamiltonian recomputation is used only for
+measurements and tests.
+
+## Random numbers: the reproducibility contract
+
+* **Generator.** ChaCha8 (`rand_chacha` 0.10), seeded with
+  `SeedableRng::seed_from_u64(seed)`. The output is defined by the algorithm and the
+  seed, independent of platform.
+* **Integers.** `uniform_below(n)` uses Lemire's nearly-divisionless method on 32-bit
+  draws. It is exact and unbiased, and it consumes one `u32`, or more on rejection.
+  `usize` never enters sampling, so 32-bit WebAssembly and 64-bit native consume the
+  stream identically.
+* **Reals.** `uniform_unit()` uses 53 random bits: `(next_u64 >> 11) · 2⁻⁵³`.
+* **Acceptance.** One uniform is drawn **only if 0 < P < 1**. Certain outcomes consume no
+  randomness. This is documented and tested.
+* **exp.** Computed with the pure-Rust `libm` crate, so native and WebAssembly builds
+  evaluate the same function bit-for-bit.
+* **Stream order.** The tiling jitter (one draw per interior cut), then the equilibration
+  attempts, then the Fisher–Yates shuffle that assigns types, then the sorting attempts.
+* **Annealing copies.** Each copy uses a separate generator seeded with
+  `splitmix64(seed ⊕ splitmix64(attempts ⊕ c))`, so measuring never perturbs the
+  primary stream.
+
+At T = 0 the paper's ½ rule needs ΔH = 0 to be detected exactly. Values with
+|ΔH| ≤ 10⁻⁹ are treated as zero, so non-integer J values that cancel only up to rounding
+still receive P = ½. With the published integer parameters every ΔH is an exact integer.
+
+## Time
+
+`attempts` (u64) counts every attempt since t = 0. The time in MCS is
+`attempts / (16·W·H)`. `run_until_mcs(t)` runs exactly to the attempt count t·16·W·H,
+so MCS boundaries stay exact even after arbitrary `run_attempts` batches. The tests
+check that batching does not change the trajectory, both natively and in WASM.
+Wall-clock time and render frames never enter the dynamics.
+
+## Annealed measurements
+
+`Simulation::annealed(m)` clones the state, sets T = 0, gives the clone its own
+generator, runs m MCS, and copies back the primary's attempt counters, so the copy
+reports the same time. The CLI and the web app measure every sample on such a copy;
+the raw state is measured too. Tests check that the primary's state hash and generator
+are unchanged and that continuing the primary gives the same trajectory as a twin that
+was never annealed.
+
+## Boundary-length estimator
+
+The paper does not state how boundary lengths were measured. TissueSim uses the discrete
+Cauchy–Crofton estimator on the 8-neighbour pair graph. It is independent of the
+interaction neighbourhood, and every pair is counted once:
+
+```
+L = (π/8) · #{axial pairs in different cells} + (π/(8√2)) · #{diagonal pairs in different cells}
+```
+
+A straight boundary at angle θ is crossed per unit length by |cos θ| + |sin θ| axial pairs
+and by |cos θ − sin θ| + |cos θ + sin θ| diagonal pairs. With these weights the
+estimator:
+
+* is unbiased on average over orientations,
+* responds identically at 0° and 45°, the directions favoured by the lattice
+  (0.948 per unit length), and
+* has an error of at most ±5.2% at any angle.
+
+All three properties are unit-tested, and a digitised disc of radius 40 comes out within
+3% of 2πr.
+
+Two alternatives were rejected:
+
+* A pixel-edge count measures L1 length: a rounding aggregate appeared to *grow* its
+  perimeter.
+* Weights exact at 0° and 45° (√2−1 and 1−√2/2) overestimate by up to 8% at 22.5°.
+
+On reference snapshots all three estimators give fractions within 0.005 of each other.
+
+Pairs are binned by the unordered type pair (d–d, l–l, d–l, d–M, l–M). Fractions divide
+by the sum of the five categories, and the tests check that they sum to 1.
+
+## Logarithmic fits
+
+The fit is ordinary least squares of y on log₁₀ t, using the annealed samples with
+t_min ≤ t ≤ t_max and t > 0. R² is 1 − SS_res/SS_tot. The samples come from the
+protocol grid: t = round(10^(k/20)) for 20 points per decade, plus snapshot times. That
+gives 59 points in [5, 4000].
+
+## Validation that the implementation is correct
+
+| Test | Where |
+|---|---|
+| Local ΔH equals the difference of full H on random states (4 neighbourhood/boundary variants, non-integer J) | `simulation::tests::local_delta_matches_full_recomputation_on_random_states` |
+| The sum of accepted ΔH equals the change in full H over 20 000 attempts | `simulation::tests::energy_tracks_accepted_moves_exactly` |
+| Hand-computed adhesion and area energies | `hamiltonian::tests` |
+| Metropolis frequency equals exp(−ΔH/T) within 5σ, and the T = 0 neutral rate is ½ | `monte_carlo::tests` |
+| Stored areas match a recount, no invalid ids, finite energies, over long runs | `tests/invariants.rs` |
+| Annealing leaves the primary untouched | `simulation::tests`, `tests/invariants.rs` |
+| Bit-identical native vs WASM trajectory | `tests/determinism.rs` and `tissue-sim-wasm/tests/node.rs` |
