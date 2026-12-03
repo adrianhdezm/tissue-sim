@@ -22,13 +22,21 @@ export function App() {
         {empty ? (
           <EmptyState />
         ) : (
-          <div className="flex min-h-0 flex-1">
-            <main className="flex min-w-0 flex-1 flex-col">
-              <div className="relative min-h-0 flex-1">{main === 'tissue' ? <TissueView /> : <ChartsView />}</div>
-              <TimelineBar />
-            </main>
-            {main === 'tissue' && <RunPanel />}
-          </div>
+          <main className="flex min-h-0 flex-1 flex-col">
+            {main === 'tissue' ? (
+              <div className="flex min-h-0 flex-1">
+                <div className="relative min-w-0 flex-1">
+                  <TissueView />
+                </div>
+                <RunPanel />
+              </div>
+            ) : (
+              <div className="relative min-h-0 flex-1">
+                <ChartsView />
+              </div>
+            )}
+            <TimelineBar />
+          </main>
         )}
       </div>
       <Dialogs />

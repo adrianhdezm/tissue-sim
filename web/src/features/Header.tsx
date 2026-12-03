@@ -1,10 +1,11 @@
-import { ChevronRightIcon, PanelLeftIcon, XIcon } from 'lucide-react';
+import { ChartLineIcon, ChevronRightIcon, GridIcon, PanelLeftIcon, XIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useDispatch, useEngine, useSlice } from '@/state/context';
-import { activeProject } from '@/state/store';
+import { type MainView, activeProject } from '@/state/store';
 
-/** Where you are: the sidebar toggle and the open project. */
+/** Where you are: the sidebar toggle, the open project and the main view switch. */
 export function Header() {
   const dispatch = useDispatch();
   const { sidebarOpen } = useSlice('view');
@@ -30,7 +31,34 @@ export function Header() {
           {project?.project.name ?? '—'}
         </span>
       </nav>
+      {project && <ViewSwitch />}
     </header>
+  );
+}
+
+/** Tissue (lattice and run panel) or Charts. */
+function ViewSwitch() {
+  const dispatch = useDispatch();
+  const { main } = useSlice('view');
+  return (
+    <ToggleGroup
+      aria-label="Main view"
+      value={[main]}
+      onValueChange={(value: string[]) => {
+        const next = value[0] as MainView | undefined;
+        if (next) dispatch({ type: 'view/main', main: next });
+      }}
+      className="ml-auto"
+    >
+      <ToggleGroupItem value="tissue" id="view-tissue" className="flex items-center gap-1.5 [&_svg]:size-3.5">
+        <GridIcon />
+        Tissue
+      </ToggleGroupItem>
+      <ToggleGroupItem value="charts" id="view-charts" className="flex items-center gap-1.5 [&_svg]:size-3.5">
+        <ChartLineIcon />
+        Charts
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 }
 

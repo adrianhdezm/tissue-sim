@@ -1,9 +1,7 @@
 import { Slider } from '@base-ui/react/slider';
 import type { ReactElement } from 'react';
 import {
-  ChartLineIcon,
   GaugeIcon,
-  GridIcon,
   PauseIcon,
   PlayIcon,
   RotateCcwIcon,
@@ -14,12 +12,11 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { Menu, MenuContent, MenuGroup, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useDispatch, useEngine, useSlice } from '@/state/context';
-import { type MainView, activeProject, canReplay, isEnded } from '@/state/store';
+import { useEngine, useSlice } from '@/state/context';
+import { activeProject, canReplay, isEnded } from '@/state/store';
 import { timelinePosition, timelineTime } from '@/visualization/series';
 
 import type { SimulationStatus } from '../simulation/protocol';
@@ -58,7 +55,7 @@ const SPEEDS = [
 ];
 const STEPS = [1, 10, 100, 1000];
 
-/** The run's time line: transport controls, the (log) time slider, playback and the view switch. */
+/** The run's time line: transport controls, the (log) time slider and playback. */
 export function TimelineBar() {
   return (
     <div className="flex shrink-0 flex-col gap-1 border-t border-border bg-background px-3 pt-2.5 pb-2">
@@ -69,7 +66,6 @@ export function TimelineBar() {
         <div className="flex-1" />
         <RecordedLabel />
         <PlaybackMenu />
-        <ViewSwitch />
       </div>
     </div>
   );
@@ -282,30 +278,5 @@ function PlaybackMenu() {
         </MenuGroup>
       </MenuContent>
     </Menu>
-  );
-}
-
-function ViewSwitch() {
-  const dispatch = useDispatch();
-  const { main } = useSlice('view');
-  return (
-    <ToggleGroup
-      aria-label="Main view"
-      value={[main]}
-      onValueChange={(value: string[]) => {
-        const next = value[0] as MainView | undefined;
-        if (next) dispatch({ type: 'view/main', main: next });
-      }}
-      className="ml-2"
-    >
-      <ToggleGroupItem value="tissue" id="view-tissue" className="flex items-center gap-1.5 [&_svg]:size-3.5">
-        <GridIcon />
-        Tissue
-      </ToggleGroupItem>
-      <ToggleGroupItem value="charts" id="view-charts" className="flex items-center gap-1.5 [&_svg]:size-3.5">
-        <ChartLineIcon />
-        Charts
-      </ToggleGroupItem>
-    </ToggleGroup>
   );
 }
