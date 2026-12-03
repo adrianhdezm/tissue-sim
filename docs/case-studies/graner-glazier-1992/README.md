@@ -7,13 +7,23 @@ with the project
 
 * [`reproduction.md`](reproduction.md): results, comparison with the article,
   discrepancies and the investigation of them.
-* [`figures/`](figures): Figure 1 and Figure 2 regenerated from simulation output, for
-  seed 42 and for seeds 42–46.
-* [`data/`](data): the sweep summaries (CSV/JSON), fits, metadata and the annealed
+* [`figures/`](figures): the snapshot panel (the article's Figure 1) and the internal
+  and edge boundary fractions (Fig. 2a and 2b), for seed 42 and for seeds 42–46.
+* [`data/`](data): the sweep summaries (CSV/JSON), and the fits, metadata and annealed
   measurement series of seed 42.
 
-These results were computed with TissueSim 0.1.0. The project file reproduces them:
-its parameters are the ones in `data/metadata_seed42.json`.
+Every file in `figures/` and `data/` is unedited output of the commands in
+[§1 of the report](reproduction.md#1-what-was-run), run with the project files in
+`projects/`. File names add the seed or seed range to the names the CLI writes:
+
+| Here | Written by the CLI as |
+|---|---|
+| `figures/snapshots_seed42.svg` | `seed-42/figures/snapshots.svg` |
+| `figures/boundaries_internal_seed42.svg`, `figures/boundaries_edge_seed42.svg` | `seed-42/figures/boundaries_{internal,edge}.svg` |
+| `figures/boundaries_{internal,edge}_seeds42-46.svg` | `boundaries_{internal,edge}_seeds.svg` (1024-cell sweep) |
+| `figures/boundaries_edge_seeds42-46_400cells.svg` | `boundaries_edge_seeds.svg` (400-cell sweep) |
+| `data/metadata_seed42.json`, `data/fits_seed42.json`, `data/measurements_annealed_seed42.csv` | `seed-42/metadata.json`, `seed-42/fits.json`, `seed-42/measurements_annealed.csv` |
+| `data/summary_*.csv`, `data/summary_1024cells_seeds42-46.json` | `summary.csv`, `summary.json` of each sweep |
 
 ## Run it
 
