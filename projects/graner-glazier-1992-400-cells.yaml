@@ -4,7 +4,7 @@
 # Comments mark where each value comes from:
 #   [published]  stated in the article
 #   [choice]     not stated in the article; chosen for this project
-# The write-up of a reproduction with this project is in
+# The case study that uses this project is in
 # docs/case-studies/graner-glazier-1992/.
 version: 1
 name: graner-glazier-1992-400-cells

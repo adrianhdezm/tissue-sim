@@ -16,7 +16,7 @@ the parameters of **F. Graner & J. A. Glazier, *Phys. Rev. Lett.* 69, 2013 (1992
 and the [case study](docs/case-studies/graner-glazier-1992/reproduction.md) compares
 its results with the article.
 
-![Sorting with the Graner–Glazier project, seed 42](docs/case-studies/graner-glazier-1992/figures/figure1_seed42.svg)
+![Sorting with the Graner–Glazier project, seed 42](docs/case-studies/graner-glazier-1992/figures/snapshots_seed42.svg)
 
 ## Highlights
 

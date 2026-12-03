@@ -114,7 +114,7 @@ pub fn prepare_output(dir: &Path, force: bool) -> Result<()> {
     Ok(())
 }
 
-/// Result of one experiment run.
+/// Result of one project run.
 #[derive(Debug, Clone)]
 pub struct RunOutcome {
     pub seed: u64,

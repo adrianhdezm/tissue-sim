@@ -1,4 +1,4 @@
-//! Post-processing of measurement time series (Fig. 2 logarithmic fits).
+//! Post-processing of measurement time series: logarithmic fits and statistics across seeds.
 
 use serde::{Deserialize, Serialize};
 

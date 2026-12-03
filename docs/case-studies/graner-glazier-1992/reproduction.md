@@ -4,8 +4,8 @@ F. Graner and J. A. Glazier, *Simulation of Biological Cell Sorting Using a
 Two-Dimensional Extended Potts Model*, Phys. Rev. Lett. **69**, 2013–2016 (1992),
 doi:[10.1103/PhysRevLett.69.2013](https://doi.org/10.1103/PhysRevLett.69.2013).
 
-Everything below was computed by TissueSim 0.1.0 (`tissue-sim sweep`, release build,
-Apple M3 Pro, macOS). Figures and tables are generated from simulation output; nothing
+Everything below was computed by TissueSim 0.1.0 with `tissue-sim sweep` (release build)
+on the project files in `projects/`. Figures and tables are generated from simulation output; nothing
 was drawn or edited by hand. Values attributed to the paper were **read off its
 published figures by eye** and are uncertain by roughly ±0.02 (Fig. 2a) and ±0.005
 (Fig. 2b).
@@ -31,24 +31,20 @@ published figures by eye** and are uncertain by roughly ±0.02 (Fig. 2a) and ±0
 Commands:
 
 ```bash
-tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46 --output results/sweep-gg1992
-tissue-sim sweep projects/graner-glazier-1992-400-cells.yaml --seeds 42,43,44,45,46 --output results/sweep-gg1992-small
-tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44 --dark-fraction 0.6 --output results/sensitivity-dark0.6
-tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44 --dark-fraction 0.4 --output results/sensitivity-dark0.4
+tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46 --output results/gg1992-sweep
+tissue-sim sweep projects/graner-glazier-1992-400-cells.yaml --seeds 42,43,44,45,46 --output results/gg1992-400-cells-sweep
+tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44 --dark-fraction 0.4 --output results/gg1992-dark0.4
+tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44 --dark-fraction 0.6 --output results/gg1992-dark0.6
 ```
 
-The figures in this directory are named after the article's figures. A run writes the
-same plots as `figures/snapshots.svg` (Figure 1), `figures/boundaries_internal.svg`
-(Fig. 2a) and `figures/boundaries_edge.svg` (Fig. 2b), and a sweep writes
-`boundaries_internal_seeds.svg` and `boundaries_edge_seeds.svg`.
-
-Each run of 10 000 MCS took about 6 minutes, with five runs in parallel (42.8 M attempts/s
-per run with five concurrent runs; 61 M/s for a single run, see `docs/performance.md`).
-The curated outputs are in [`figures/`](figures) and [`data/`](data).
+A run of 10 000 MCS with 1024 cells takes about 4 minutes on an Apple M3 Pro, and about
+6 minutes with five runs in parallel (see `docs/performance.md`). The curated outputs
+are in [`figures/`](figures) and [`data/`](data); the
+[case-study README](README.md) maps each file to the CLI output it was copied from.
 
 ## 2. Figure 1: pattern evolution
 
-![Figure 1, seed 42](figures/figure1_seed42.svg)
+![Snapshots, seed 42](figures/snapshots_seed42.svg)
 
 Panels (a)–(f) at 0, 1, 100, 1000, 4000 and 10 000 MCS for seed 42. Each panel was
 annealed for 2 MCS at T = 0, as in the paper. The qualitative sequence matches the
@@ -68,8 +64,8 @@ which agrees with the paper's statement that annealing brings ⟨n⟩ "very clos
 
 ## 3. Figure 2: boundary-length fractions
 
-![Fig. 2(a), 5 seeds](figures/figure2a_seeds42-46.svg)
-![Fig. 2(b), seed 42](figures/figure2b_seed42.svg)
+![Internal boundary fractions (Fig. 2a), seeds 42–46](figures/boundaries_internal_seeds42-46.svg)
+![Edge boundary fractions (Fig. 2b), seed 42](figures/boundaries_edge_seed42.svg)
 
 ### 3.1 Logarithmic fits, Fig. 2(a)
 
@@ -176,7 +172,7 @@ realisation versus our 5-seed mean.
 * **Snapshot-only annealing.** The paper says "displayed patterns and statistics are
   shown after two annealing steps". TissueSim anneals an isolated copy with its own
   random stream, so measuring never alters the primary run. Raw (unannealed) series are
-  exported alongside (`measurements_raw.csv`, `figures/boundaries_*_raw.svg`).
+  exported alongside (`measurements_raw.csv` and `figures/boundaries_*_raw.svg` in each run directory).
 * **Proposal distribution.** The target site is uniform over the lattice, and the source
   is drawn uniformly from its 8 neighbour directions.
 * **Boundary condition.** Periodic. The aggregate stays at least 36 sites away from its

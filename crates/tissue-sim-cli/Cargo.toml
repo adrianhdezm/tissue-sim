@@ -1,6 +1,6 @@
 [package]
 name = "tissue-sim-cli"
-description = "Command-line interface for TissueSim Cellular Potts experiments"
+description = "Command-line interface for TissueSim Cellular Potts projects"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

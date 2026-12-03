@@ -46,7 +46,7 @@ snapshot times. `fits.json` holds the logarithmic fits when the project asks for
 ```bash
 cargo build --release
 ./target/release/tissue-sim sweep projects/graner-glazier-1992.yaml \
-    --seeds 42,43,44,45,46 --output results/sweep-gg1992
+    --seeds 42,43,44,45,46 --output results/gg1992-sweep
 ```
 
 On the reference machine (Apple M3 Pro) this takes about 6 minutes, running five seeds
@@ -57,22 +57,13 @@ the final state digest is `ef15d93cb0c44fe2`
 
 ### Verified reruns
 
-Seed 42 was rerun from a clean build of the committed code and compared with the sweep
-output. The final digest and both measurement CSVs were byte-identical. The original
-sweep had been produced by a build whose CLI was not yet committed, so its metadata
-says `-dirty`; the physics code was unchanged.
-
-Commit messages were later reworded to Conventional Commits, which changed every commit
-hash but no file contents. The `git_commit` value `a5f0e263096b` recorded in
-`docs/case-studies/graner-glazier-1992/data/metadata_seed42.json` corresponds to commit
-`a9110b3` (`feat(core): add Cellular Potts engine …`) in the current history.
-
-The case-study data predate the project format. Their metadata name the configuration
-`"experiment": "graner-glazier-1992"`, which carried the same parameters as
-`projects/graner-glazier-1992.yaml`. Running that project for seed 42 with the
-project-based CLI gives the same final digest, `ef15d93cb0c44fe2`, and a byte-identical
-`measurements_annealed.csv`. Its `fits.json` has the same values, keyed by the full
-column names (`fraction_dark_dark` rather than `dark_dark`).
+The case-study data were first produced before the project format existed, by a build
+that named the configuration `"experiment": "graner-glazier-1992"`. They were then
+regenerated from scratch with the project-based CLI at commit `f63bae7` (recorded in
+every `metadata.json`), and the old outputs were removed. The regenerated sweep
+summaries and the seed-42 annealed measurement series are byte-identical to the earlier
+ones, and the seed-42 final digest is unchanged. The refactoring to projects did not
+change a single trajectory.
 
 ## In the browser
 
