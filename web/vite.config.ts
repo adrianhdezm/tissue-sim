@@ -13,7 +13,8 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   worker: { format: 'es' },
   build: { target: 'es2022', chunkSizeWarningLimit: 6000 },
-  server: { port: 5173, strictPort: true },
+  // The example projects are read from ../projects (shared with the CLI).
+  server: { port: 5173, strictPort: true, fs: { allow: ['..'] } },
   preview: { port: 4173, strictPort: true },
   test: {
     include: ['tests/**/*.test.ts'],

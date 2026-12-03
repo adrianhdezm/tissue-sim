@@ -1,12 +1,12 @@
 //! Shared helpers for integration tests (included with `mod common;`).
 
-#![allow(dead_code)]
+#![allow(dead_code, clippy::field_reassign_with_default)]
 
-use tissue_sim_core::{ExperimentConfig, SimulationConfig};
+use tissue_sim_core::SimulationConfig;
 
-/// Reference physics on a small, fast lattice.
+/// Default physics on a small, fast lattice.
 pub fn small_config(seed: u64, cells: u32, side: u32, equilibration_mcs: u32) -> SimulationConfig {
-    let mut c = ExperimentConfig::graner_glazier_1992().simulation;
+    let mut c = SimulationConfig::default();
     c.seed = seed;
     c.width = side;
     c.height = side;

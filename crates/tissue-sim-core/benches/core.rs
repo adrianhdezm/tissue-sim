@@ -3,11 +3,14 @@
 use std::hint::black_box;
 
 use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
-use tissue_sim_core::{CellId, ExperimentConfig, Simulation};
+use tissue_sim_core::{CellId, Simulation, SimulationConfig};
 
-/// The reference preset with a shortened equilibration (benchmark setup only).
-fn prepared(name: &str) -> Simulation {
-    let mut config = ExperimentConfig::preset(name).unwrap().simulation;
+/// Default physics on a 300 × 300 lattice with 1024 cells and a shortened equilibration
+/// (benchmark setup only).
+fn prepared() -> Simulation {
+    let mut config = SimulationConfig::default();
+    (config.width, config.height) = (300, 300);
+    config.initialization.cell_count = 1024;
     config.initialization.equilibration_mcs = 50;
     let mut sim = Simulation::new(config).unwrap();
     sim.run(20);
@@ -28,7 +31,7 @@ fn boundary_moves(sim: &Simulation) -> Vec<(usize, CellId)> {
 }
 
 fn benches(c: &mut Criterion) {
-    let sim = prepared("graner-glazier-1992");
+    let sim = prepared();
     let moves = boundary_moves(&sim);
 
     let mut group = c.benchmark_group("hamiltonian");

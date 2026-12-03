@@ -6,7 +6,7 @@ They describe this machine only. Run `cargo bench -p tissue-sim-core` to measure
 
 ## Criterion micro-benchmarks (`crates/tissue-sim-core/benches/core.rs`)
 
-The reference preset (300 × 300, 1024 cells) was prepared with 50 equilibration MCS and
+The 1024-cell Graner–Glazier project (300 × 300) was prepared with 50 equilibration MCS and
 20 sorting MCS.
 
 | Benchmark | Time | Throughput |
@@ -27,9 +27,9 @@ does it; it is used only for measurements and tests.
 
 | Run | Wall time | Sorting throughput |
 |---|---|---|
-| Reference preset, 1 seed: 400 MCS equilibration + 10 000 MCS + 72 annealed samples | 254 s (init 10.8 s, sorting 240 s, measurements 2.8 s) | 60.0 M attempts/s |
+| `graner-glazier-1992.yaml`, 1 seed: 400 MCS equilibration + 10 000 MCS + 72 annealed samples | 254 s (init 10.8 s, sorting 240 s, measurements 2.8 s) | 60.0 M attempts/s |
 | Same, 5 seeds in parallel (`sweep --jobs 5`) | 359 s | 42.6–42.8 M attempts/s per run |
-| Small preset (400 cells, 200²), 300 MCS | 8.1 s | 66 M attempts/s |
+| `graner-glazier-1992-400-cells.yaml` (400 cells, 200²), 300 MCS | 8.1 s | 66 M attempts/s |
 
 Per-run throughput falls when runs share the chip, because of shared caches and
 efficiency cores. The parallel sweep still finishes five runs in 1.4× the time of one.
@@ -37,13 +37,13 @@ efficiency cores. The parallel sweep still finishes five runs in 1.4× the time 
 ## WebAssembly in the browser
 
 These are the "Attempts per second" values from the dashboard's statistics panel while
-running the reference preset in Chrome on the same machine. The engine runs in a Web
+running the 1024-cell project in Chrome on the same machine. The engine runs in a Web
 Worker.
 
 | Phase | Measured |
 |---|---|
 | Sorting dynamics | 33.7–36.8 M attempts/s (about 0.57× native) |
-| Load + 400-MCS equilibration of the reference preset | ≈ 18 s to "Paused · 0 MCS" (Playwright test duration, headless Chrome) |
+| Load + 400-MCS equilibration of the 1024-cell project | ≈ 18 s until ready at 0 MCS (Playwright test duration, headless Chrome) |
 
 The worker runs about 24 ms of engine work per batch. Pause, reset and parameter changes
 therefore take effect after at most one batch. Frames are limited to 30/s with at most

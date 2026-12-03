@@ -1,23 +1,23 @@
-//! Initial condition of the reference experiment.
+//! Initial condition: a rounded, randomly typed aggregate.
 //!
-//! Protocol (paper: "rounding of a square homotypic aggregate of rectangular cells of
+//! Protocol (Graner & Glazier 1992: "rounding of a square homotypic aggregate of rectangular cells of
 //! various sizes (A = 40). After 400 MCS … the aggregate has become round. … We use this
 //! equilibrated rounded aggregate, with random assignment of cell types, as the initial
 //! condition"):
 //!
-//! 1. **Tiling [assumption].** A square aggregate of side `S = round(√(N·A))` is centred in
+//! 1. **Tiling.** A square aggregate of side `S = round(√(N·A))` is centred in
 //!    the lattice and cut into `R = round(√N)` horizontal bands; band `r` is cut into
 //!    `⌊N/R⌋` or `⌈N/R⌉` rectangles so that exactly N cells exist. Every interior cut
 //!    position is displaced from its regular position by a uniform random fraction in
 //!    `[−j, +j]` of the nominal spacing (`j = size_jitter`), producing rectangles of
 //!    various sizes with mean area ≈ A. Ids are assigned row-major from 1.
-//! 2. **Homotypic equilibration [paper: 400 MCS].** All cells carry
-//!    `equilibration_cell_type` (dark by default **[assumption]**) and evolve with the
+//! 2. **Homotypic equilibration (`equilibration_mcs`).** All cells carry
+//!    `equilibration_cell_type` (dark by default) and evolve with the
 //!    configured T, λ and J.
-//! 3. **Random typing [assumption: exact count].** A Fisher–Yates shuffle of all cell ids
+//! 3. **Random typing (exact count).** A Fisher–Yates shuffle of all cell ids
 //!    selects exactly `round(dark_fraction · N)` dark cells; the rest are light.
-//! 4. **Clock reset [paper].** Attempt and acceptance counters restart at zero; the sorting
-//!    experiment begins at t = 0 MCS.
+//! 4. **Clock reset.** Attempt and acceptance counters restart at zero; the run
+//!    begins at t = 0 MCS.
 //!
 //! All random numbers come from the simulation's single seeded stream, in the order above.
 
@@ -180,7 +180,6 @@ impl Initializer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::ExperimentConfig;
 
     #[test]
     fn partition_is_strictly_increasing_and_complete() {
@@ -197,8 +196,12 @@ mod tests {
 
     #[test]
     fn tiling_creates_requested_cells_with_mean_target_area() {
-        for name in crate::config::PRESET_NAMES {
-            let config = ExperimentConfig::preset(name).unwrap().simulation;
+        let mut large = SimulationConfig::default();
+        (large.width, large.height, large.initialization.cell_count) = (300, 300, 1024);
+        for (name, config) in [
+            ("default", SimulationConfig::default()),
+            ("1024 cells", large),
+        ] {
             let mut rng = SimRng::seed_from_u64(config.seed);
             let state = tile_square_aggregate(&config, &mut rng);
             let n = config.initialization.cell_count;
@@ -223,7 +226,7 @@ mod tests {
 
     #[test]
     fn cells_are_rectangles() {
-        let config = ExperimentConfig::graner_glazier_1992_small().simulation;
+        let config = SimulationConfig::default();
         let mut rng = SimRng::seed_from_u64(3);
         let state = tile_square_aggregate(&config, &mut rng);
         let n = state.cells.len();

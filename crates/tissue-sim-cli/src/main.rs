@@ -4,12 +4,11 @@ mod commands;
 mod export;
 mod figures;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use tissue_sim_core::config::PRESET_NAMES;
-use tissue_sim_core::{BoundaryCondition, ExperimentConfig, Neighborhood, SimulationError};
+use tissue_sim_core::{BoundaryCondition, Neighborhood, Project};
 
 use commands::CliError;
 
@@ -19,7 +18,9 @@ use commands::CliError;
     version,
     about = "Cellular Potts Model simulations of biological tissues",
     long_about = "TissueSim: stochastic Cellular Potts (extended large-Q Potts) simulations.\n\
-                  Reference experiment: Graner & Glazier, Phys. Rev. Lett. 69, 2013 (1992)."
+                  A simulation is described by a project file (YAML): the model, the run\n\
+                  protocol and optional analysis. Start with `tissue-sim new my-project.yaml`\n\
+                  or use one of the examples in `projects/`."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -28,34 +29,40 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Run an experiment described by a JSON configuration file.
+    /// Write a new project file with default parameters.
+    New {
+        /// Path of the project file to create (e.g. my-project.yaml).
+        path: PathBuf,
+        /// Project name (default: the file name without extension).
+        #[arg(long)]
+        name: Option<String>,
+        /// Overwrite an existing file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Check a project file and print a summary (or the complete project with --resolved).
+    Validate {
+        /// Project file (YAML or JSON).
+        project: PathBuf,
+        /// Print the project with every default filled in, as YAML.
+        #[arg(long)]
+        resolved: bool,
+        #[command(flatten)]
+        overrides: Overrides,
+    },
+    /// Run a project and write measurements, snapshots and figures.
     Run {
-        /// Experiment configuration (see `tissue-sim preset`).
-        #[arg(long)]
-        config: PathBuf,
+        /// Project file (YAML or JSON).
+        project: PathBuf,
         #[command(flatten)]
         output: OutputArgs,
         #[command(flatten)]
         overrides: Overrides,
     },
-    /// Run a built-in experiment preset (default: the Graner–Glazier 1992 reproduction).
-    Reproduce {
-        /// Preset name.
-        #[arg(long, default_value = "graner-glazier-1992")]
-        experiment: String,
-        #[command(flatten)]
-        output: OutputArgs,
-        #[command(flatten)]
-        overrides: Overrides,
-    },
-    /// Run an experiment for several seeds in parallel and summarise run-to-run variability.
+    /// Run a project for several seeds in parallel and summarise run-to-run variability.
     Sweep {
-        /// Preset name (ignored if --config is given).
-        #[arg(long, default_value = "graner-glazier-1992")]
-        experiment: String,
-        /// Experiment configuration file instead of a preset.
-        #[arg(long)]
-        config: Option<PathBuf>,
+        /// Project file (YAML or JSON).
+        project: PathBuf,
         /// Comma-separated seeds.
         #[arg(long, value_delimiter = ',', required = true)]
         seeds: Vec<u64>,
@@ -69,26 +76,20 @@ enum Command {
     },
     /// Regenerate fits and figures from the saved outputs of a run.
     Figures {
-        /// Run directory written by `run` or `reproduce`.
-        #[arg(long)]
+        /// Run directory written by `run`.
         run: PathBuf,
     },
     /// Rebuild the summary of a finished sweep from its per-seed outputs.
     Summarize {
         /// Sweep directory written by `sweep`.
-        #[arg(long)]
         sweep: PathBuf,
-    },
-    /// Print a preset configuration as JSON, or list presets.
-    Preset {
-        /// Preset to print; omit to list available presets.
-        name: Option<String>,
     },
 }
 
 #[derive(Args, Debug)]
 struct OutputArgs {
-    /// Output directory (default: results/<experiment>-seed<seed>).
+    /// Output directory (default: results/<project>-seed<seed> for `run`,
+    /// results/<project>-sweep for `sweep`).
     #[arg(long)]
     output: Option<PathBuf>,
     /// Overwrite a non-empty output directory.
@@ -111,9 +112,12 @@ enum BoundaryArg {
     NonPeriodic,
 }
 
-/// Command-line overrides applied on top of a configuration.
+/// Command-line overrides applied on top of a project.
 #[derive(Args, Debug, Default)]
 struct Overrides {
+    /// Project name.
+    #[arg(long = "name", value_name = "NAME")]
+    project_name: Option<String>,
     /// Lattice width (sites).
     #[arg(long)]
     width: Option<u32>,
@@ -141,7 +145,7 @@ struct Overrides {
     /// Homotypic equilibration length (MCS).
     #[arg(long)]
     equilibration_mcs: Option<u32>,
-    /// Sorting-run length (MCS).
+    /// Run length (MCS).
     #[arg(long)]
     mcs: Option<u64>,
     /// Zero-temperature annealing MCS before each measurement.
@@ -165,7 +169,10 @@ struct Overrides {
 }
 
 impl Overrides {
-    fn apply(&self, c: &mut ExperimentConfig) {
+    fn apply(&self, c: &mut Project) {
+        if let Some(v) = &self.project_name {
+            c.name = v.clone();
+        }
         let s = &mut c.simulation;
         if let Some(v) = self.width {
             s.width = v;
@@ -232,94 +239,119 @@ impl Overrides {
     }
 }
 
-fn load_config(path: &PathBuf) -> Result<ExperimentConfig, CliError> {
+fn load_project(path: &Path) -> Result<Project, CliError> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| CliError::Io(format!("{}: {e}", path.display())))?;
-    Ok(ExperimentConfig::from_json(&text)?)
+    Project::from_yaml(&text).map_err(|e| CliError::Io(format!("{}: {e}", path.display())))
 }
 
-fn execute(
-    mut config: ExperimentConfig,
-    overrides: &Overrides,
-    out: &OutputArgs,
-) -> Result<(), CliError> {
-    overrides.apply(&mut config);
-    config.validate()?;
-    let dir = out
-        .output
-        .clone()
-        .unwrap_or_else(|| commands::default_output(&config));
-    commands::prepare_output(&dir, out.force)?;
-    let class = commands::classify(&config);
-    if !out.quiet {
-        eprintln!(
-            "{} (seed {}) — mode: {}{}",
-            config.name,
-            config.simulation.seed,
-            class.mode,
-            if class.protocol_deviations.is_empty() {
-                String::new()
-            } else {
-                format!(" (changed: {})", class.protocol_deviations.join(", "))
-            }
-        );
+/// Loads a project and applies the command-line overrides.
+fn resolve(path: &Path, overrides: &Overrides) -> Result<Project, CliError> {
+    let mut project = load_project(path)?;
+    overrides.apply(&mut project);
+    project
+        .validate()
+        .map_err(|e| CliError::Io(format!("{} (after overrides): {e}", path.display())))?;
+    Ok(project)
+}
+
+fn new_project(path: &Path, name: Option<String>, force: bool) -> Result<(), CliError> {
+    if path.exists() && !force {
+        return Err(CliError::Usage(format!(
+            "{} already exists (use --force to overwrite)",
+            path.display()
+        )));
     }
-    commands::run_experiment(&config, &dir, out.quiet)?;
+    let name = name.unwrap_or_else(|| {
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("untitled")
+            .to_owned()
+    });
+    let project = Project {
+        name,
+        ..Project::default()
+    };
+    project.validate()?;
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| CliError::Io(format!("{}: {e}", parent.display())))?;
+    }
+    std::fs::write(path, project.to_yaml())
+        .map_err(|e| CliError::Io(format!("{}: {e}", path.display())))?;
+    eprintln!("wrote {}", path.display());
     Ok(())
+}
+
+fn summary(p: &Project) -> String {
+    let s = &p.simulation;
+    format!(
+        "{}: {} cells on a {}x{} lattice, T = {}, seed {}, {} MCS",
+        p.name,
+        s.initialization.cell_count,
+        s.width,
+        s.height,
+        s.temperature,
+        s.seed,
+        p.protocol.simulation_mcs
+    )
 }
 
 fn main_inner() -> Result<(), CliError> {
     let cli = Cli::parse();
     match cli.command {
+        Command::New { path, name, force } => new_project(&path, name, force),
+        Command::Validate {
+            project,
+            resolved,
+            overrides,
+        } => {
+            let p = resolve(&project, &overrides)?;
+            if resolved {
+                print!("{}", p.to_yaml());
+            }
+            eprintln!("ok — {}", summary(&p));
+            Ok(())
+        }
         Command::Run {
-            config,
+            project,
             output,
             overrides,
-        } => execute(load_config(&config)?, &overrides, &output),
-        Command::Reproduce {
-            experiment,
-            output,
-            overrides,
-        } => execute(ExperimentConfig::preset(&experiment)?, &overrides, &output),
+        } => {
+            let p = resolve(&project, &overrides)?;
+            let dir = output
+                .output
+                .clone()
+                .unwrap_or_else(|| commands::default_output(&p));
+            commands::prepare_output(&dir, output.force)?;
+            if !output.quiet {
+                eprintln!("{}", summary(&p));
+            }
+            commands::run_project(&p, &dir, output.quiet)?;
+            Ok(())
+        }
         Command::Sweep {
-            experiment,
-            config,
+            project,
             seeds,
             jobs,
             output,
             overrides,
         } => {
-            let mut base = match config {
-                Some(path) => load_config(&path)?,
-                None => ExperimentConfig::preset(&experiment)?,
-            };
-            overrides.apply(&mut base);
+            let p = resolve(&project, &overrides)?;
             let dir = output
                 .output
                 .clone()
-                .unwrap_or_else(|| PathBuf::from("results").join(format!("{}-sweep", base.name)));
+                .unwrap_or_else(|| PathBuf::from("results").join(format!("{}-sweep", p.slug())));
             let jobs = jobs.unwrap_or_else(|| {
                 std::thread::available_parallelism()
                     .map(|n| n.get())
                     .unwrap_or(1)
             });
-            commands::sweep(&base, &seeds, &dir, jobs, output.force)
+            commands::sweep(&p, &seeds, &dir, jobs, output.force)
         }
         Command::Figures { run } => commands::regenerate_figures(&run),
         Command::Summarize { sweep } => commands::summarize(&sweep),
-        Command::Preset { name } => match name {
-            Some(n) => {
-                println!("{}", ExperimentConfig::preset(&n)?.to_json());
-                Ok(())
-            }
-            None => {
-                for n in PRESET_NAMES {
-                    let p = ExperimentConfig::preset(n)?;
-                    println!("{n}\n    {}", p.description);
-                }
-                Ok(())
-            }
-        },
     }
 }
 
@@ -328,9 +360,6 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
-            if matches!(e, CliError::Simulation(SimulationError::UnknownPreset(_))) {
-                eprintln!("hint: run `tissue-sim preset` to list presets");
-            }
             ExitCode::FAILURE
         }
     }

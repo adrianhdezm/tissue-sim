@@ -1,15 +1,18 @@
 //! # tissue-sim-core
 //!
-//! Platform-independent engine for the two-dimensional extended (Cellular) Potts model of
-//! Graner & Glazier, *Phys. Rev. Lett.* **69**, 2013 (1992).
+//! Platform-independent engine for the two-dimensional extended (Cellular) Potts model
+//! (Graner & Glazier, *Phys. Rev. Lett.* **69**, 2013 (1992)) with two cell types.
+//!
+//! A simulation is described by a [`Project`] (YAML), which holds the model, the run
+//! protocol and optional analysis:
 //!
 //! ```no_run
-//! use tissue_sim_core::{ExperimentConfig, Simulation};
+//! use tissue_sim_core::{Project, Simulation};
 //!
-//! let config = ExperimentConfig::graner_glazier_1992();
-//! let mut sim = Simulation::new(config.simulation)?; // tiling + 400 MCS equilibration
-//! sim.run(100);                                       // 100 MCS of sorting
-//! let m = sim.annealed(2).measurements();             // paper-style statistics
+//! let project = Project::from_yaml(&std::fs::read_to_string("project.yaml").unwrap())?;
+//! let mut sim = Simulation::new(project.simulation)?; // tiling + homotypic equilibration
+//! sim.run(100);                                        // 100 MCS of dynamics
+//! let m = sim.annealed(2).measurements();              // statistics on an annealed copy
 //! println!("dark–light boundary fraction: {:.3}", m.fraction_dark_light);
 //! # Ok::<(), tissue_sim_core::SimulationError>(())
 //! ```
@@ -28,11 +31,12 @@ pub mod lattice;
 pub mod measurements;
 pub mod monte_carlo;
 pub mod neighborhood;
+pub mod project;
 pub mod simulation;
 pub mod snapshot;
 
 pub use cell::{CellId, CellType, Cells};
-pub use config::{ExperimentConfig, InitializationConfig, ProtocolConfig, SimulationConfig};
+pub use config::{InitializationConfig, ProtocolConfig, SimulationConfig};
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, EnergyBreakdown};
 pub use initialization::Initializer;
@@ -40,6 +44,7 @@ pub use lattice::Lattice;
 pub use measurements::Measurements;
 pub use monte_carlo::AttemptOutcome;
 pub use neighborhood::{BoundaryCondition, Neighborhood};
+pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use simulation::Simulation;
 pub use snapshot::SimulationSnapshot;
 

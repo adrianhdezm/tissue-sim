@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { RunSettings } from '../src/simulation/protocol';
 import { SimulationRunner } from '../src/simulation/runner';
-import { APM, Harness, experiment, makeFactory, settings } from './fakes';
+import { APM, Harness, makeFactory, project, settings } from './fakes';
 
-function setup(over = {}) {
+function setup(over: Partial<RunSettings> = {}, durationMcs = 50) {
   const h = new Harness();
   const factory = makeFactory();
   const runner = new SimulationRunner(factory, h.post, h.clock, h.schedule);
-  runner.handle({ type: 'INITIALIZE', experiment: experiment(), settings: settings(over) });
+  runner.handle({ type: 'LOAD', project: project(durationMcs), settings: settings(over) });
   h.run();
   // Acknowledge frames as the UI does.
   const ackAll = () => {
@@ -28,13 +29,15 @@ function setup(over = {}) {
 }
 
 describe('SimulationRunner', () => {
-  it('initialises in batches, then reports READY with a t = 0 sample', () => {
+  it('initialises in batches, then reports READY with a t = 0 sample and record', () => {
     const { h, runner, engine } = setup();
     expect(h.of('PROGRESS').length).toBeGreaterThan(0);
     expect(h.of('READY')).toHaveLength(1);
+    expect(h.of('READY')[0]!.project.name).toBe('test');
     expect(engine().isReady()).toBe(true);
-    expect(runner.currentStatus()).toBe('paused');
+    expect(runner.currentStatus()).toBe('ready');
     expect(runner.samples().map((s) => s.mcs)).toEqual([0]);
+    expect(h.of('RECORD').map((r) => r.mcs)).toEqual([0]);
     expect(h.of('FRAME').length).toBeGreaterThan(0);
   });
 
@@ -47,12 +50,40 @@ describe('SimulationRunner', () => {
     expect(h.of('COMPLETED')).toHaveLength(1);
     const times = runner.samples().map((s) => s.mcs);
     expect(times).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50]);
-    // Paper convention: statistics from an annealed copy.
+    // Statistics are taken from an annealed copy by default.
     expect(runner.samples().every((s) => s.annealing_mcs === 2)).toBe(true);
   });
 
-  it('pause stops advancement', () => {
-    const { h, runner, engine } = setup();
+  it('records a replay frame at every whole MCS by default', () => {
+    const { h, runner, ackAll } = setup({}, 12);
+    runner.handle({ type: 'PLAY' });
+    ackAll();
+    expect(h.of('RECORD').map((r) => r.mcs)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it('follows a coarser recording interval', () => {
+    const { h, runner, ackAll } = setup({}, 20);
+    runner.handle({ type: 'SET_RECORD_INTERVAL', intervalMcs: 4 });
+    runner.handle({ type: 'PLAY' });
+    ackAll();
+    expect(h.of('RECORD').map((r) => r.mcs)).toEqual([0, 4, 8, 12, 16, 20]);
+    runner.handle({ type: 'SET_RECORD_INTERVAL', intervalMcs: 0 });
+    expect(h.of('ERROR').at(-1)?.command).toBe('SET_RECORD_INTERVAL');
+  });
+
+  it('autoplay starts the run as soon as the initial condition is ready', () => {
+    const h = new Harness();
+    const runner = new SimulationRunner(makeFactory(), h.post, h.clock, h.schedule);
+    runner.handle({ type: 'LOAD', project: project(5), settings: settings(), autoplay: true });
+    for (let i = 0; i < 500 && h.queue.length > 0; i++) {
+      runner.handle({ type: 'FRAME_ACK' });
+      h.run(1);
+    }
+    expect(h.of('STATUS').map((s) => s.status)).toEqual(['initializing', 'ready', 'running', 'completed']);
+  });
+
+  it('pause stops advancement and continue resumes it', () => {
+    const { h, runner, engine, ackAll } = setup();
     runner.handle({ type: 'PLAY' });
     h.run(1);
     runner.handle({ type: 'PAUSE' });
@@ -60,6 +91,34 @@ describe('SimulationRunner', () => {
     h.run(100);
     expect(engine().attempts()).toBe(attempts);
     expect(runner.currentStatus()).toBe('paused');
+    runner.handle({ type: 'PLAY' });
+    ackAll();
+    expect(runner.currentStatus()).toBe('completed');
+  });
+
+  it('stop ends the run: the state stays exportable but cannot continue', () => {
+    const { h, runner, engine, ackAll } = setup();
+    runner.handle({ type: 'STEP', mcs: 3 });
+    ackAll();
+    runner.handle({ type: 'PLAY' });
+    h.run(1);
+    runner.handle({ type: 'STOP' });
+    expect(runner.currentStatus()).toBe('stopped');
+    const attempts = engine().attempts();
+    h.run(100);
+    expect(engine().attempts()).toBe(attempts);
+    // The final state is recorded for replay.
+    expect(h.of('RECORD').at(-1)!.mcs).toBe(engine().mcs());
+    runner.handle({ type: 'PLAY' });
+    runner.handle({ type: 'STEP', mcs: 1 });
+    expect(h.of('ERROR').map((e) => e.message)).toEqual([
+      expect.stringMatching(/ended/),
+      expect.stringMatching(/ended/),
+    ]);
+    runner.handle({ type: 'EXPORT_DATA', requestId: 1 });
+    expect(h.of('EXPORT')[0]).toMatchObject({ status: 'stopped' });
+    runner.handle({ type: 'REQUEST_SNAPSHOT', requestId: 2, annealed: false });
+    expect(h.of('SNAPSHOT')).toHaveLength(1);
   });
 
   it('step advances exactly the requested number of MCS', () => {
@@ -73,7 +132,7 @@ describe('SimulationRunner', () => {
     expect(engine().mcs()).toBe(15);
   });
 
-  it('rejects invalid steps and steps past the maximum', () => {
+  it('rejects invalid steps and steps past the duration', () => {
     const { h, runner } = setup();
     runner.handle({ type: 'STEP', mcs: 0 });
     runner.handle({ type: 'STEP', mcs: 1.5 });
@@ -82,7 +141,8 @@ describe('SimulationRunner', () => {
   });
 
   it('applies backpressure: no second streaming frame until the first is acknowledged', () => {
-    const { h, runner } = setup({ maxMcs: 50 });
+    const { h, runner } = setup();
+    runner.handle({ type: 'SET_RECORD_INTERVAL', intervalMcs: 1000 });
     runner.handle({ type: 'FRAME_ACK' });
     h.clear();
     runner.handle({ type: 'PLAY' });
@@ -107,39 +167,46 @@ describe('SimulationRunner', () => {
     ackAll();
   });
 
-  it('reports completion and refuses to play past the maximum', () => {
-    const { h, runner, ackAll } = setup({ maxMcs: 5 });
+  it('reports completion; extending the duration makes the run resumable', () => {
+    const { h, runner, ackAll } = setup({}, 5);
     runner.handle({ type: 'PLAY' });
     ackAll();
     expect(runner.currentStatus()).toBe('completed');
-    runner.handle({ type: 'PLAY' });
-    expect(h.of('ERROR').at(-1)?.message).toMatch(/maximum/);
-    // Raising the maximum makes the run resumable.
-    runner.handle({ type: 'UPDATE_PARAMETERS', settings: { maxMcs: 8 } });
+    runner.handle({ type: 'UPDATE_PARAMETERS', durationMcs: 8 });
     expect(runner.currentStatus()).toBe('paused');
+    runner.handle({ type: 'PLAY' });
+    ackAll();
+    expect(runner.currentStatus()).toBe('completed');
+    expect(h.of('COMPLETED').map((c) => c.mcs)).toEqual([5, 8]);
   });
 
-  it('keeps the current simulation when a reset configuration is invalid', () => {
+  it('keeps the current simulation when a new project is invalid', () => {
     const { h, runner, engine } = setup();
     const before = engine();
-    const bad = experiment();
+    const bad = project();
     bad.simulation.width = 1;
-    runner.handle({ type: 'RESET', experiment: bad, settings: settings() });
-    expect(h.of('ERROR').at(-1)).toMatchObject({ command: 'RESET' });
+    runner.handle({ type: 'LOAD', project: bad, settings: settings() });
+    expect(h.of('ERROR').at(-1)).toMatchObject({ command: 'LOAD' });
     expect(h.of('ERROR').at(-1)?.message).toMatch(/width/);
+    const unnamed = project();
+    unnamed.name = ' ';
+    runner.handle({ type: 'LOAD', project: unnamed, settings: settings() });
+    expect(h.of('ERROR').at(-1)?.message).toMatch(/name/);
     expect(before.freed).toBe(false);
     expect(engine()).toBe(before);
   });
 
-  it('reset replaces the engine and clears the history', () => {
+  it('loading again replaces the engine and clears the history', () => {
     const { h, runner, factory, ackAll } = setup();
     runner.handle({ type: 'STEP', mcs: 4 });
     ackAll();
-    runner.handle({ type: 'RESET', experiment: experiment(), settings: settings() });
+    h.clear();
+    runner.handle({ type: 'LOAD', project: project(), settings: settings() });
     h.run();
     expect(factory.engines).toHaveLength(2);
     expect(factory.engines[0]!.freed).toBe(true);
     expect(runner.samples().map((s) => s.mcs)).toEqual([0]);
+    expect(h.of('RECORD').map((r) => r.mcs)).toEqual([0]);
   });
 
   it('forwards live parameter changes and validates them in the engine', () => {
@@ -149,8 +216,10 @@ describe('SimulationRunner', () => {
     expect(engine().lambda).toBe(2);
     runner.handle({ type: 'UPDATE_PARAMETERS', temperature: -1 });
     expect(h.of('ERROR').at(-1)?.message).toMatch(/temperature/);
-    runner.handle({ type: 'UPDATE_PARAMETERS', settings: { maxMcs: -3 } });
-    expect(h.of('ERROR').at(-1)?.message).toMatch(/Max MCS/);
+    runner.handle({ type: 'UPDATE_PARAMETERS', durationMcs: -3 });
+    expect(h.of('ERROR').at(-1)?.message).toMatch(/Duration/);
+    runner.handle({ type: 'UPDATE_PARAMETERS', settings: { speedMcsPerSecond: -1 } });
+    expect(h.of('ERROR').at(-1)?.message).toMatch(/Speed/);
   });
 
   it('uses raw statistics when annealing is switched off', () => {
@@ -162,7 +231,7 @@ describe('SimulationRunner', () => {
   });
 
   it('throttles to the requested speed', () => {
-    const { h, runner, engine } = setup({ speedMcsPerSecond: 10, maxMcs: 50 });
+    const { h, runner, engine } = setup({ speedMcsPerSecond: 10 });
     runner.handle({ type: 'PLAY' });
     const start = h.now;
     for (let i = 0; i < 400 && h.now - start < 1000; i++) {
@@ -174,7 +243,7 @@ describe('SimulationRunner', () => {
     expect(engine().mcs()).toBeLessThanOrEqual(11);
   });
 
-  it('exports the measurement history with its configuration', () => {
+  it('exports the measurement history with its project', () => {
     const { h, runner, ackAll } = setup();
     runner.handle({ type: 'STEP', mcs: 2 });
     ackAll();
@@ -183,7 +252,19 @@ describe('SimulationRunner', () => {
     expect(ex.requestId).toBe(7);
     expect(ex.samples.map((s) => s.mcs)).toEqual([0, 1, 2]);
     expect(ex.annealingMcs).toBe(2);
-    expect(ex.experiment.simulation.seed).toBe(1);
+    expect(ex.project.simulation.seed).toBe(1);
+    expect(ex.mcs).toBe(2);
+  });
+
+  it('parses and serialises projects, reporting errors against the request', () => {
+    const h = new Harness();
+    const runner = new SimulationRunner(makeFactory(), h.post, h.clock, h.schedule);
+    runner.handle({ type: 'PARSE_PROJECT', requestId: 4, text: JSON.stringify(project()) });
+    expect(h.of('PROJECT')[0]).toMatchObject({ requestId: 4, project: { name: 'test' } });
+    runner.handle({ type: 'PARSE_PROJECT', requestId: 5, text: '{}' });
+    expect(h.of('ERROR')[0]).toMatchObject({ requestId: 5, command: 'PARSE_PROJECT' });
+    runner.handle({ type: 'SERIALIZE_PROJECT', requestId: 6, project: project() });
+    expect(h.of('PROJECT_YAML')[0]?.yaml).toMatch(/^# TissueSim project/);
   });
 
   it('refuses commands before initialisation', () => {

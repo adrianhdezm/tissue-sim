@@ -23,15 +23,26 @@ export function exportMetadata(payload: ExportPayload, appVersion: string): Reco
     software: 'TissueSim (web)',
     app_version: appVersion,
     engine_version: payload.engineVersion,
-    mode: payload.settings.mode,
-    seed: payload.experiment.simulation.seed,
+    project: payload.project.name,
+    reference: payload.project.reference ?? null,
+    seed: payload.project.simulation.seed,
+    status: payload.status,
+    mcs: payload.mcs,
     statistics: payload.annealingMcs > 0 ? `annealed (${payload.annealingMcs} MCS at T = 0, on a copy)` : 'raw',
     samples: payload.samples.length,
-    experiment: payload.experiment,
     settings: payload.settings,
-    reference: 'F. Graner and J. A. Glazier, Phys. Rev. Lett. 69, 2013 (1992)',
     exported_at: new Date().toISOString(),
   };
+}
+
+/** File-system friendly version of a project name (same rule as the Rust engine). */
+export function slug(name: string): string {
+  const s = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return s === '' ? 'project' : s;
 }
 
 /** Interval acceptance rate between consecutive samples (first sample: cumulative). */

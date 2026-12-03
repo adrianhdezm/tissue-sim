@@ -28,22 +28,22 @@ function pixel(img: ImageData, x: number, y: number): number[] {
 
 describe('rasterize', () => {
   it('colours each site by its actual cell type', () => {
-    const img = rasterize(frame, 'paper', false, 1);
+    const img = rasterize(frame, 'grayscale', false, 1);
     expect([img.width, img.height]).toEqual([3, 2]);
-    expect(pixel(img, 0, 0)).toEqual([...typeColor('paper', 0)]);
-    expect(pixel(img, 1, 0)).toEqual([...typeColor('paper', 1)]);
-    expect(pixel(img, 2, 0)).toEqual([...typeColor('paper', 2)]);
-    expect(pixel(img, 2, 1)).toEqual([...typeColor('paper', 1)]);
+    expect(pixel(img, 0, 0)).toEqual([...typeColor('grayscale', 0)]);
+    expect(pixel(img, 1, 0)).toEqual([...typeColor('grayscale', 1)]);
+    expect(pixel(img, 2, 0)).toEqual([...typeColor('grayscale', 2)]);
+    expect(pixel(img, 2, 1)).toEqual([...typeColor('grayscale', 1)]);
   });
 
   it('draws outlines only between different cells', () => {
-    const img = rasterize(frame, 'paper', true, 3);
+    const img = rasterize(frame, 'grayscale', true, 3);
     // Right edge of the dark cell's block at (1,0) borders light cell 2 → outline.
-    expect(pixel(img, 5, 1)).not.toEqual([...typeColor('paper', 1)]);
+    expect(pixel(img, 5, 1)).not.toEqual([...typeColor('grayscale', 1)]);
     // Bottom edge of (1,0) borders the same cell 1 at (1,1) → no outline.
-    expect(pixel(img, 4, 2)).toEqual([...typeColor('paper', 1)]);
+    expect(pixel(img, 4, 2)).toEqual([...typeColor('grayscale', 1)]);
     // Two distinct dark cells (1 and 3) are separated by an outline.
-    expect(pixel(img, 5, 4)).not.toEqual([...typeColor('paper', 1)]);
+    expect(pixel(img, 5, 4)).not.toEqual([...typeColor('grayscale', 1)]);
   });
 
   it('gives distinct colours to distinct cells in individual mode', () => {
@@ -54,6 +54,6 @@ describe('rasterize', () => {
   });
 
   it('provides a legend for each mode', () => {
-    for (const mode of ['type', 'cell', 'paper'] as const) expect(legend(mode)).toHaveLength(3);
+    for (const mode of ['type', 'cell', 'grayscale'] as const) expect(legend(mode)).toHaveLength(3);
   });
 });

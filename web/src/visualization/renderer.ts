@@ -3,10 +3,11 @@
  * zoom and pan. Draws exactly the ids and types received from the worker.
  */
 
-import { type ColorMode, OUTLINE, OUTLINE_PAPER, cellColor, typeColor } from './palette';
+import { type ColorMode, OUTLINE, OUTLINE_GRAYSCALE, cellColor, typeColor } from './palette';
 
 export interface LatticeFrame {
-  lattice: Uint32Array;
+  /** Row-major cell ids (0 = medium). */
+  lattice: Uint32Array | Uint16Array;
   cellTypes: Uint8Array;
   width: number;
   height: number;
@@ -22,7 +23,7 @@ export function rasterize(frame: LatticeFrame, mode: ColorMode, outlines: boolea
   const pw = width * scale;
   const ph = height * scale;
   const data = new Uint8ClampedArray(pw * ph * 4);
-  const outline = mode === 'paper' ? OUTLINE_PAPER : OUTLINE;
+  const outline = mode === 'grayscale' ? OUTLINE_GRAYSCALE : OUTLINE;
   const drawOutlines = outlines && scale >= 2;
   // Per-id colour cache (ids are dense).
   const cache = new Map<number, readonly [number, number, number]>();
@@ -56,6 +57,21 @@ export function rasterize(frame: LatticeFrame, mode: ColorMode, outlines: boolea
     }
   }
   return new ImageData(data, pw, ph);
+}
+
+/** A frame rendered at 3 px per site, as a PNG blob. */
+export function framePng(frame: LatticeFrame, mode: ColorMode, outlines: boolean): Promise<Blob> {
+  const image = rasterize(frame, mode, outlines, 3);
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext('2d')!.putImageData(image, 0, 0);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Could not encode PNG.'));
+    }, 'image/png');
+  });
 }
 
 /** Interactive canvas view with zoom (wheel, buttons) and pan (drag). */
@@ -143,19 +159,17 @@ export class LatticeRenderer {
   }
 
   /** Current frame rendered at 3 px per site, as a PNG blob (for export). */
-  async exportPng(): Promise<Blob> {
-    if (!this.frame) throw new Error('No frame to export yet.');
-    const image = rasterize(this.frame, this.mode, this.outlines, 3);
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    canvas.getContext('2d')!.putImageData(image, 0, 0);
-    return new Promise((resolve, reject) => {
-      canvas.toBlob((blob) => {
-        if (blob) resolve(blob);
-        else reject(new Error('Could not encode PNG.'));
-      }, 'image/png');
-    });
+  exportPng(): Promise<Blob> {
+    if (!this.frame) return Promise.reject(new Error('No frame to export yet.'));
+    return framePng(this.frame, this.mode, this.outlines);
+  }
+
+  colorMode(): ColorMode {
+    return this.mode;
+  }
+
+  outlinesOn(): boolean {
+    return this.outlines;
   }
 
   draw(): void {

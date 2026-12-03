@@ -1,11 +1,13 @@
-/** Viewport toolbar: run controls, view controls and exports. */
+/** Viewport toolbar: run transport (start, pause, continue, stop, step, reset), view and exports. */
 
 import type { SimulationStatus } from '../simulation/protocol';
 import type { ColorMode } from '../visualization/palette';
 
 export interface ToolbarHandlers {
-  play(): void;
+  start(): void;
   pause(): void;
+  resume(): void;
+  stop(): void;
   step(mcs: number): void;
   reset(): void;
   zoom(factor: number): void;
@@ -17,29 +19,55 @@ export interface ToolbarHandlers {
   exportSnapshot(): void;
 }
 
-function byId(id: string): HTMLElement {
+/** `document.getElementById` that fails loudly; `T` names the expected element type. */
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
-  return el;
+  return el as T;
+}
+
+/** Which transport actions are possible in each run state. */
+export function transportState(status: SimulationStatus): {
+  start: boolean;
+  pause: boolean;
+  resume: boolean;
+  stop: boolean;
+  step: boolean;
+  reset: boolean;
+} {
+  return {
+    start: status === 'ready' || status === 'stopped' || status === 'completed' || status === 'error',
+    pause: status === 'running',
+    resume: status === 'paused',
+    stop: status === 'running' || status === 'paused',
+    step: status === 'ready' || status === 'paused',
+    reset: status !== 'loading',
+  };
 }
 
 export class Toolbar {
-  private readonly play = byId('btn-play') as HTMLButtonElement;
-  private readonly pause = byId('btn-pause') as HTMLButtonElement;
-  private readonly step = byId('btn-step') as HTMLButtonElement;
-  private readonly stepSize = byId('step-size') as HTMLInputElement;
-  private readonly reset = byId('btn-reset') as HTMLButtonElement;
-  private readonly exportButtons = [
-    byId('btn-export-png') as HTMLButtonElement,
-    byId('btn-export-snapshot') as HTMLButtonElement,
-  ];
+  private readonly start = byId<HTMLButtonElement>('btn-start');
+  private readonly pause = byId<HTMLButtonElement>('btn-pause');
+  private readonly resume = byId<HTMLButtonElement>('btn-continue');
+  private readonly stop = byId<HTMLButtonElement>('btn-stop');
+  private readonly step = byId<HTMLButtonElement>('btn-step');
+  private readonly stepSize = byId<HTMLInputElement>('step-size');
+  private readonly reset = byId<HTMLButtonElement>('btn-reset');
+  private readonly exportButtons = [byId<HTMLButtonElement>('btn-export-png'), byId<HTMLButtonElement>('btn-export-snapshot')];
 
   constructor(handlers: ToolbarHandlers) {
-    this.play.addEventListener('click', () => {
-      handlers.play();
+    this.start.addEventListener('click', () => {
+      handlers.start();
     });
     this.pause.addEventListener('click', () => {
       handlers.pause();
+    });
+    this.resume.addEventListener('click', () => {
+      handlers.resume();
+    });
+    this.stop.addEventListener('click', () => {
+      handlers.stop();
     });
     this.step.addEventListener('click', () => {
       const n = Number(this.stepSize.value);
@@ -65,11 +93,11 @@ export class Toolbar {
     byId('btn-fullscreen').addEventListener('click', () => {
       handlers.fullscreen();
     });
-    const outlines = byId('toggle-outlines') as HTMLInputElement;
+    const outlines = byId<HTMLInputElement>('toggle-outlines');
     outlines.addEventListener('change', () => {
       handlers.outlines(outlines.checked);
     });
-    const mode = byId('color-mode') as HTMLSelectElement;
+    const mode = byId<HTMLSelectElement>('color-mode');
     mode.addEventListener('change', () => {
       handlers.colorMode(mode.value as ColorMode);
     });
@@ -81,27 +109,32 @@ export class Toolbar {
     });
     document.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
-      if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return;
+      if (target && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(target.tagName)) return;
       if (e.code === 'Space') {
         e.preventDefault();
         if (!this.pause.disabled) handlers.pause();
-        else if (!this.play.disabled) handlers.play();
+        else if (!this.resume.disabled) handlers.resume();
+        else if (!this.start.disabled) handlers.start();
       }
     });
   }
 
   setColorMode(mode: ColorMode): void {
-    (byId('color-mode') as HTMLSelectElement).value = mode;
+    byId<HTMLSelectElement>('color-mode').value = mode;
   }
 
   /** Enables the controls that make sense in `status`. */
   setStatus(status: SimulationStatus): void {
-    const ready = status === 'paused' || status === 'running' || status === 'completed';
-    this.play.disabled = status !== 'paused';
-    this.pause.disabled = status !== 'running';
-    this.step.disabled = status !== 'paused';
-    this.stepSize.disabled = status !== 'paused';
-    this.reset.disabled = status === 'loading';
-    for (const b of this.exportButtons) b.disabled = !ready;
+    const t = transportState(status);
+    this.start.disabled = !t.start;
+    this.start.title = status === 'ready' ? 'Start the run' : 'Start a new run from the initial condition';
+    this.pause.disabled = !t.pause;
+    this.resume.disabled = !t.resume;
+    this.stop.disabled = !t.stop;
+    this.step.disabled = !t.step;
+    this.stepSize.disabled = !t.step;
+    this.reset.disabled = !t.reset;
+    const hasState = status === 'ready' || status === 'paused' || status === 'running' || status === 'stopped' || status === 'completed';
+    for (const b of this.exportButtons) b.disabled = !hasState;
   }
 }

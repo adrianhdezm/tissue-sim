@@ -7,7 +7,7 @@
 //! 2. the candidate *source* sites of a copy attempt (a site may only take the spin of
 //!    one of its neighbours).
 //!
-//! Every bond has weight 1 regardless of its length (axial or diagonal). The paper uses a
+//! Every bond has weight 1 regardless of its length (axial or diagonal). Graner & Glazier (1992) use a
 //! "next-nearest-neighbor square lattice", i.e. the 8-site Moore neighbourhood, and does
 //! not mention distance weights, so unit weights are an implementation assumption.
 
@@ -62,7 +62,7 @@ impl Neighborhood {
 #[serde(rename_all = "snake_case")]
 pub enum BoundaryCondition {
     /// Torus topology. With enough medium around the aggregate the aggregate never
-    /// interacts with its periodic images. Implementation default (not stated in the paper).
+    /// interacts with its periodic images.
     #[default]
     Periodic,
     /// Sites outside the lattice do not exist: edge sites simply have fewer bonds, and a

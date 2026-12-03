@@ -5,7 +5,7 @@
 //! * **attempts** — copy attempts since t = 0 (including null moves);
 //! * **accepted** — attempts that changed the lattice;
 //! * **MCS** — `attempts / attempts_per_mcs`, with
-//!   `attempts_per_mcs = attempts_per_site_per_mcs × width × height` (16 × sites in the paper).
+//!   `attempts_per_mcs = attempts_per_site_per_mcs × width × height` (16 × sites by default).
 //!
 //! Wall-clock time and rendering frames are the caller's concern and never enter the
 //! dynamics.
@@ -134,7 +134,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// Returns a copy annealed for `mcs` MCS at T = 0, as the paper does before every
+    /// Returns a copy annealed for `mcs` MCS at T = 0, as Graner & Glazier (1992) do before every
     /// displayed pattern and statistic.
     ///
     /// The copy uses its own generator, seeded deterministically from the run seed and the
@@ -342,15 +342,16 @@ impl Fnv1a {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::config::ExperimentConfig;
+
     use crate::monte_carlo::uniform_below;
     use crate::neighborhood::{BoundaryCondition, Neighborhood};
 
     /// Small, fast configuration (36 cells on 48×48) with a short equilibration.
     pub(crate) fn small_config(seed: u64) -> SimulationConfig {
-        let mut c = ExperimentConfig::graner_glazier_1992().simulation;
+        let mut c = SimulationConfig::default();
         c.width = 48;
         c.height = 48;
         c.seed = seed;

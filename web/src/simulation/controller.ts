@@ -1,13 +1,14 @@
 /**
  * Main-thread façade of the simulation worker: typed commands out, typed events in,
- * promise-based request/response for snapshots and exports.
+ * promise-based request/response for snapshots, exports and project files.
  */
 
 import type {
-  ExperimentConfig,
   ExportPayload,
   FramePayload,
   Measurements,
+  Project,
+  RecordPayload,
   RunSettings,
   SimulationStatus,
   SnapshotPayload,
@@ -24,17 +25,20 @@ export interface WorkerLike {
 }
 
 export interface ControllerEvents {
-  presets: (presets: ExperimentConfig[], engineVersion: string) => void;
+  engine: (info: { engineVersion: string; defaultProject: Project; examples: Project[] }) => void;
   ready: (info: Extract<WorkerResponse, { type: 'READY' }>) => void;
   status: (status: SimulationStatus, mcs: number) => void;
   progress: (phase: 'loading' | 'equilibrating', fraction: number) => void;
   frame: (frame: FramePayload) => void;
+  record: (record: RecordPayload) => void;
   measurement: (sample: Measurements, annealed: boolean) => void;
   completed: (mcs: number) => void;
   error: (message: string, command: string | null) => void;
 }
 
 type Handlers = { [K in keyof ControllerEvents]: ControllerEvents[K][] };
+
+type Reply = SnapshotPayload | ExportPayload | Project | string;
 
 export function createWorker(): WorkerLike {
   return new Worker(new URL('./simulation.worker.ts', import.meta.url), {
@@ -45,20 +49,18 @@ export function createWorker(): WorkerLike {
 
 export class SimulationController {
   private readonly handlers: Handlers = {
-    presets: [],
+    engine: [],
     ready: [],
     status: [],
     progress: [],
     frame: [],
+    record: [],
     measurement: [],
     completed: [],
     error: [],
   };
   private nextRequestId = 1;
-  private readonly pending = new Map<
-    number,
-    { resolve: (value: SnapshotPayload | ExportPayload) => void; reject: (error: Error) => void }
-  >();
+  private readonly pending = new Map<number, { resolve: (value: Reply) => void; reject: (error: Error) => void }>();
   private disposed = false;
 
   constructor(private readonly worker: WorkerLike = createWorker()) {
@@ -75,12 +77,9 @@ export class SimulationController {
     this.handlers[event].push(handler);
   }
 
-  initialize(experiment: ExperimentConfig, settings: RunSettings): void {
-    this.send({ type: 'INITIALIZE', experiment, settings });
-  }
-
-  reset(experiment: ExperimentConfig, settings: RunSettings): void {
-    this.send({ type: 'RESET', experiment, settings });
+  /** Builds the initial condition of `project`; with `autoplay` the run starts when ready. */
+  load(project: Project, settings: RunSettings, autoplay = false): void {
+    this.send({ type: 'LOAD', project, settings, autoplay });
   }
 
   play(): void {
@@ -95,8 +94,16 @@ export class SimulationController {
     this.send({ type: 'STEP', mcs });
   }
 
+  stop(): void {
+    this.send({ type: 'STOP' });
+  }
+
   updateParameters(update: Omit<Extract<WorkerCommand, { type: 'UPDATE_PARAMETERS' }>, 'type'>): void {
     this.send({ type: 'UPDATE_PARAMETERS', ...update });
+  }
+
+  setRecordInterval(intervalMcs: number): void {
+    this.send({ type: 'SET_RECORD_INTERVAL', intervalMcs });
   }
 
   /** Tells the worker the last frame has been drawn (backpressure). */
@@ -112,6 +119,16 @@ export class SimulationController {
     return this.request({ type: 'EXPORT_DATA', requestId: this.nextRequestId++ }) as Promise<ExportPayload>;
   }
 
+  /** Parses a project document (YAML or JSON) in the engine. */
+  parseProject(text: string): Promise<Project> {
+    return this.request({ type: 'PARSE_PROJECT', requestId: this.nextRequestId++, text }) as Promise<Project>;
+  }
+
+  /** Validates a project and writes it as YAML in the engine. */
+  serializeProject(project: Project): Promise<string> {
+    return this.request({ type: 'SERIALIZE_PROJECT', requestId: this.nextRequestId++, project }) as Promise<string>;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.send({ type: 'DISPOSE' });
@@ -121,8 +138,12 @@ export class SimulationController {
     this.worker.terminate();
   }
 
-  private request(command: Extract<WorkerCommand, { requestId: number }>): Promise<SnapshotPayload | ExportPayload> {
+  private request(command: Extract<WorkerCommand, { requestId: number }>): Promise<Reply> {
     return new Promise((resolve, reject) => {
+      if (this.disposed) {
+        reject(new Error('Simulation disposed.'));
+        return;
+      }
       this.pending.set(command.requestId, { resolve, reject });
       this.send(command);
     });
@@ -139,11 +160,19 @@ export class SimulationController {
     }
   }
 
+  private settle(requestId: number, value: Reply): void {
+    const pending = this.pending.get(requestId);
+    this.pending.delete(requestId);
+    pending?.resolve(value);
+  }
+
   private receive(message: WorkerResponse): void {
     switch (message.type) {
-      case 'PRESETS':
-        this.emit('presets', message.presets, message.engineVersion);
+      case 'ENGINE_READY': {
+        const { type: _type, ...info } = message;
+        this.emit('engine', info);
         break;
+      }
       case 'READY':
         this.emit('ready', message);
         break;
@@ -158,6 +187,11 @@ export class SimulationController {
         this.emit('frame', frame);
         break;
       }
+      case 'RECORD': {
+        const { type: _type, ...record } = message;
+        this.emit('record', record);
+        break;
+      }
       case 'MEASUREMENTS':
         this.emit('measurement', message.sample, message.annealed);
         break;
@@ -166,22 +200,27 @@ export class SimulationController {
         break;
       case 'SNAPSHOT':
       case 'EXPORT': {
-        const pending = this.pending.get(message.requestId);
-        this.pending.delete(message.requestId);
         const { type: _type, ...payload } = message;
-        pending?.resolve(payload);
+        this.settle(message.requestId, payload);
         break;
       }
-      case 'ERROR':
-        // A failed request rejects its promise as well as raising the error event.
-        if (message.command === 'REQUEST_SNAPSHOT' || message.command === 'EXPORT_DATA') {
-          for (const [id, p] of this.pending) {
-            p.reject(new Error(message.message));
-            this.pending.delete(id);
-          }
+      case 'PROJECT':
+        this.settle(message.requestId, message.project);
+        break;
+      case 'PROJECT_YAML':
+        this.settle(message.requestId, message.yaml);
+        break;
+      case 'ERROR': {
+        // A failed request rejects its own promise; the caller reports it.
+        const pending = message.requestId !== undefined ? this.pending.get(message.requestId) : undefined;
+        if (pending && message.requestId !== undefined) {
+          this.pending.delete(message.requestId);
+          pending.reject(new Error(message.message));
+          break;
         }
         this.emit('error', message.message, message.command);
         break;
+      }
     }
   }
 }

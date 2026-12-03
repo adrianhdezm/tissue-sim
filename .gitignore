@@ -13,7 +13,7 @@
 /web/playwright-report/
 /web/blob-report/
 
-# Experiment outputs (curated results are copied into experiments/ and docs/)
+# Run outputs (curated results are copied into docs/case-studies/)
 /results/*
 !/results/README.md
 

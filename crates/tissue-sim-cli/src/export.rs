@@ -90,7 +90,7 @@ impl Table {
     }
 }
 
-/// RGB colours of the paper-style rendering.
+/// RGB colours of the grayscale rendering (dark black, light grey, medium white).
 pub mod palette {
     /// Dark (cohesive) cells: black.
     pub const DARK: [u8; 3] = [24, 24, 24];

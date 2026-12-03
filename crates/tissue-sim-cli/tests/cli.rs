@@ -1,7 +1,9 @@
 //! End-to-end tests of the `tissue-sim` binary on tiny systems.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use tissue_sim_core::{Project, ProtocolConfig, SimulationConfig};
 
 fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_tissue-sim"))
@@ -11,6 +13,18 @@ fn temp_dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("tissue-sim-cli-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
+}
+
+fn projects_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../projects")
+}
+
+fn example(name: &str) -> PathBuf {
+    projects_dir().join(format!("{name}.yaml"))
+}
+
+fn read_json(path: &Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 const TINY: &[&str] = &[
@@ -28,48 +42,77 @@ const TINY: &[&str] = &[
 ];
 
 #[test]
-fn reproduce_writes_all_outputs_and_figures_can_be_regenerated() {
-    let out = temp_dir("reproduce");
+fn example_projects_are_valid() {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(projects_dir()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "yaml") {
+            let project = Project::from_yaml(&std::fs::read_to_string(&path).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(
+                Some(project.slug().as_str()),
+                path.file_stem().and_then(|s| s.to_str()),
+                "file name should match the project name"
+            );
+            names.push(project.name);
+        }
+    }
+    assert!(names.len() >= 3, "{names:?}");
+
+    // The Graner–Glazier project uses the default physics and protocol on a larger system.
+    let gg = Project::from_yaml(&std::fs::read_to_string(example("graner-glazier-1992")).unwrap())
+        .unwrap();
+    let mut expected = SimulationConfig::default();
+    (expected.width, expected.height) = (300, 300);
+    expected.initialization.cell_count = 1024;
+    assert_eq!(gg.simulation, expected);
+    assert_eq!(gg.protocol, ProtocolConfig::default());
+    assert_eq!(gg.analysis.log_fits.unwrap().range_mcs, [5, 4000]);
+}
+
+#[test]
+fn run_writes_all_outputs_and_figures_can_be_regenerated() {
+    let out = temp_dir("run");
     let status = bin()
-        .args([
-            "reproduce",
-            "--experiment",
-            "graner-glazier-1992",
-            "--seed",
-            "7",
-            "--output",
-        ])
+        .arg("run")
+        .arg(example("graner-glazier-1992"))
+        .args(["--seed", "7", "--output"])
         .arg(&out)
         .args(TINY)
         .status()
         .unwrap();
     assert!(status.success());
     for f in [
-        "config.json",
+        "project.yaml",
         "metadata.json",
         "fits.json",
         "measurements_raw.csv",
         "measurements_annealed.csv",
-        "figures/figure1.svg",
-        "figures/figure2a.svg",
-        "figures/figure2b.svg",
+        "figures/snapshots.svg",
+        "figures/boundaries_internal.svg",
+        "figures/boundaries_edge_raw.svg",
         "snapshots/t00000_annealed.json",
         "snapshots/t00001_annealed.png",
         "snapshots/t00020_raw.json",
     ] {
         assert!(out.join(f).is_file(), "missing {f}");
     }
-    let meta: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("metadata.json")).unwrap()).unwrap();
+    let meta = read_json(&out.join("metadata.json"));
     assert_eq!(meta["seed"], 7);
-    // The tiny system shortens the published 400 MCS equilibration: not a reproduction.
-    assert_eq!(meta["mode"], "exploration");
-    assert_eq!(
-        meta["protocol_deviations"],
-        serde_json::json!(["simulation.initialization.equilibration_mcs"])
-    );
+    assert_eq!(meta["project"], "graner-glazier-1992");
+    assert!(meta["reference"].as_str().unwrap().contains("Graner"));
+    assert!(meta.get("mode").is_none());
     assert_eq!(meta["version"], env!("CARGO_PKG_VERSION"));
     assert!(meta["performance"]["attempts_per_second"].as_f64().unwrap() > 0.0);
+
+    // The saved project is the project as run, overrides included.
+    let saved =
+        Project::from_yaml(&std::fs::read_to_string(out.join("project.yaml")).unwrap()).unwrap();
+    assert_eq!(saved.simulation.seed, 7);
+    assert_eq!(saved.simulation.width, 60);
+    assert_eq!(saved.protocol.simulation_mcs, 20);
+    let fits = read_json(&out.join("fits.json"));
+    assert!(fits["annealed"]["fraction_dark_light"].is_object());
 
     // The CSV holds actual observations: attempts grow by 16 × 3600 per MCS.
     let csv = std::fs::read_to_string(out.join("measurements_raw.csv")).unwrap();
@@ -84,23 +127,19 @@ fn reproduce_writes_all_outputs_and_figures_can_be_regenerated() {
         assert_eq!(v[i_att], v[i_mcs] * 16.0 * 3600.0);
     }
 
-    // Re-running with the same seed reproduces the trajectory exactly.
-    let again = temp_dir("reproduce-again");
+    // Running the saved project again reproduces the trajectory exactly.
+    let again = temp_dir("run-again");
     assert!(
         bin()
-            .args(["reproduce", "--seed", "7", "--output"])
+            .arg("run")
+            .arg(out.join("project.yaml"))
+            .args(["--quiet", "--output"])
             .arg(&again)
-            .args(TINY)
             .status()
             .unwrap()
             .success()
     );
-    let hash = |d: &PathBuf| {
-        let m: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(d.join("metadata.json")).unwrap())
-                .unwrap();
-        m["final_state_hash"].clone()
-    };
+    let hash = |d: &PathBuf| read_json(&d.join("metadata.json"))["final_state_hash"].clone();
     assert_eq!(hash(&out), hash(&again));
     assert_eq!(
         std::fs::read_to_string(out.join("measurements_annealed.csv")).unwrap(),
@@ -108,20 +147,15 @@ fn reproduce_writes_all_outputs_and_figures_can_be_regenerated() {
     );
 
     std::fs::remove_dir_all(out.join("figures")).unwrap();
-    assert!(
-        bin()
-            .arg("figures")
-            .arg("--run")
-            .arg(&out)
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(out.join("figures/figure2a.svg").is_file());
+    std::fs::create_dir_all(out.join("figures")).unwrap();
+    assert!(bin().arg("figures").arg(&out).status().unwrap().success());
+    assert!(out.join("figures/boundaries_internal.svg").is_file());
 
     // Refuses to overwrite without --force.
     let refused = bin()
-        .args(["reproduce", "--output"])
+        .arg("run")
+        .arg(example("quick-demo"))
+        .arg("--output")
         .arg(&out)
         .args(TINY)
         .output()
@@ -134,54 +168,81 @@ fn reproduce_writes_all_outputs_and_figures_can_be_regenerated() {
 }
 
 #[test]
-fn changed_physics_is_labelled_exploration() {
-    let out = temp_dir("explore");
+fn projects_without_analysis_write_no_fits() {
+    let out = temp_dir("nofits");
     let status = bin()
-        .args(["reproduce", "--temperature", "4", "--output"])
+        .arg("run")
+        .arg(example("quick-demo"))
+        .arg("--output")
         .arg(&out)
         .args(TINY)
         .status()
         .unwrap();
     assert!(status.success());
-    let meta: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("metadata.json")).unwrap()).unwrap();
-    assert_eq!(meta["mode"], "exploration");
-    let deviations = meta["protocol_deviations"].as_array().unwrap();
-    assert!(deviations.contains(&serde_json::json!("simulation.temperature")));
+    assert!(!out.join("fits.json").exists());
+    assert!(out.join("figures/boundaries_internal.svg").is_file());
+    assert_eq!(
+        read_json(&out.join("metadata.json"))["reference"],
+        serde_json::Value::Null
+    );
     let _ = std::fs::remove_dir_all(out);
+}
+
+#[test]
+fn new_writes_a_template_that_validates() {
+    let dir = temp_dir("new");
+    let path = dir.join("my run.yaml");
+    assert!(bin().arg("new").arg(&path).status().unwrap().success());
+    let project = Project::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(project.name, "my run");
+    assert_eq!(project.simulation, SimulationConfig::default());
+
+    let again = bin().arg("new").arg(&path).output().unwrap();
+    assert!(!again.status.success());
+    assert!(String::from_utf8_lossy(&again.stderr).contains("--force"));
+
+    let out = bin()
+        .arg("validate")
+        .arg(&path)
+        .args(["--resolved", "--temperature", "4"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let resolved = Project::from_yaml(&String::from_utf8(out.stdout).unwrap()).unwrap();
+    assert_eq!(resolved.simulation.temperature, 4.0);
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("ok — my run"));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
 fn sweep_runs_each_seed_and_summarises() {
     let out = temp_dir("sweep");
     let status = bin()
-        .args(["sweep", "--seeds", "1,2", "--jobs", "2", "--output"])
+        .arg("sweep")
+        .arg(example("graner-glazier-1992"))
+        .args(["--seeds", "1,2", "--jobs", "2", "--output"])
         .arg(&out)
         .args(TINY)
         .status()
         .unwrap();
     assert!(status.success());
     assert!(out.join("seed-1/measurements_annealed.csv").is_file());
-    assert!(out.join("seed-2/figures/figure1.svg").is_file());
-    let summary: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(out.join("summary.json")).unwrap()).unwrap();
+    assert!(out.join("seed-2/figures/snapshots.svg").is_file());
+    assert!(out.join("boundaries_internal_seeds.svg").is_file());
+    let summary = read_json(&out.join("summary.json"));
     assert_eq!(summary["seeds"], serde_json::json!([1, 2]));
     assert_eq!(
         summary["statistics_over_seeds"]["fraction_dark_light_t20"]["n"],
         2
     );
+    assert_eq!(
+        summary["statistics_over_seeds"]["fit_dark_light_slope"]["n"],
+        2
+    );
     // The summary can be rebuilt from the saved per-seed outputs alone.
     let before = std::fs::read_to_string(out.join("summary.csv")).unwrap();
     std::fs::remove_file(out.join("summary.csv")).unwrap();
-    assert!(
-        bin()
-            .arg("summarize")
-            .arg("--sweep")
-            .arg(&out)
-            .status()
-            .unwrap()
-            .success()
-    );
+    assert!(bin().arg("summarize").arg(&out).status().unwrap().success());
     assert_eq!(
         std::fs::read_to_string(out.join("summary.csv")).unwrap(),
         before
@@ -191,16 +252,14 @@ fn sweep_runs_each_seed_and_summarises() {
 
 #[test]
 fn invalid_input_reports_clear_errors() {
-    let out = bin()
-        .args(["reproduce", "--experiment", "nope"])
-        .output()
-        .unwrap();
+    let out = bin().args(["run", "does-not-exist.yaml"]).output().unwrap();
     assert!(!out.status.success());
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("unknown experiment preset `nope`"), "{err}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("does-not-exist.yaml"));
 
     let out = bin()
-        .args(["reproduce", "--temperature=-1", "--quiet", "--output"])
+        .arg("run")
+        .arg(example("quick-demo"))
+        .args(["--temperature=-1", "--quiet", "--output"])
         .arg(temp_dir("bad"))
         .output()
         .unwrap();
@@ -209,30 +268,12 @@ fn invalid_input_reports_clear_errors() {
 
     let cfg = temp_dir("badcfg");
     std::fs::create_dir_all(&cfg).unwrap();
-    let path = cfg.join("c.json");
-    std::fs::write(&path, r#"{"name": "x"}"#).unwrap();
-    let out = bin()
-        .arg("run")
-        .arg("--config")
-        .arg(&path)
-        .output()
-        .unwrap();
+    let path = cfg.join("p.yaml");
+    std::fs::write(&path, "name: x\nsimulation:\n  temprature: 3\n").unwrap();
+    let out = bin().arg("validate").arg(&path).output().unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("could not parse configuration"));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("could not parse project"), "{err}");
+    assert!(err.contains("temprature"), "{err}");
     let _ = std::fs::remove_dir_all(cfg);
-}
-
-#[test]
-fn preset_prints_valid_configuration() {
-    let out = bin()
-        .args(["preset", "graner-glazier-1992"])
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    let text = String::from_utf8(out.stdout).unwrap();
-    let parsed = tissue_sim_core::ExperimentConfig::from_json(&text).unwrap();
-    assert_eq!(
-        parsed,
-        tissue_sim_core::ExperimentConfig::graner_glazier_1992()
-    );
 }

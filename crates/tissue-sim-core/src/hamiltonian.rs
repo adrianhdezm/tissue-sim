@@ -42,16 +42,20 @@ use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
 #[serde(transparent)]
 pub struct AdhesionMatrix([[f64; CellType::COUNT]; CellType::COUNT]);
 
+impl Default for AdhesionMatrix {
+    /// A differential-adhesion hierarchy in which dark cells are the most cohesive and
+    /// both types prefer each other to the medium: J(d,d) = 2, J(d,l) = 11, J(l,l) = 14,
+    /// J(d,M) = J(l,M) = 16. The medium–medium entry never enters H (the medium is one cell)
+    /// and is 0 by convention.
+    fn default() -> Self {
+        Self([[0.0, 16.0, 16.0], [16.0, 2.0, 11.0], [16.0, 11.0, 14.0]])
+    }
+}
+
 impl AdhesionMatrix {
     /// Builds a matrix from rows; call [`AdhesionMatrix::validate`] before use.
     pub const fn new(rows: [[f64; CellType::COUNT]; CellType::COUNT]) -> Self {
         Self(rows)
-    }
-
-    /// Published values: J(d,d)=2, J(d,l)=11, J(l,l)=14, J(d,M)=J(l,M)=16. The medium–medium
-    /// entry never enters H (the medium is one cell) and is set to 0 by convention.
-    pub const fn graner_glazier_1992() -> Self {
-        Self([[0.0, 16.0, 16.0], [16.0, 2.0, 11.0], [16.0, 11.0, 14.0]])
     }
 
     /// J(a, b).
@@ -235,8 +239,8 @@ mod tests {
 
     #[test]
     fn matrix_validation() {
-        AdhesionMatrix::graner_glazier_1992().validate().unwrap();
-        let mut rows = *AdhesionMatrix::graner_glazier_1992().rows();
+        AdhesionMatrix::default().validate().unwrap();
+        let mut rows = *AdhesionMatrix::default().rows();
         rows[1][2] = 10.0;
         assert!(matches!(
             AdhesionMatrix::new(rows).validate(),
@@ -263,7 +267,7 @@ mod tests {
             Neighborhood::VonNeumann,
             BoundaryCondition::NonPeriodic,
         );
-        let j = AdhesionMatrix::graner_glazier_1992();
+        let j = AdhesionMatrix::default();
         // Row 0 bonds: (1,1)=0, (1,2)=11, (2,2)=0. Vertical bonds to row 1 (medium):
         // two dark–medium (16 each) and two light–medium (16 each) = 64.
         // Rows 1–2 are medium–medium: 0.
@@ -280,7 +284,7 @@ mod tests {
             &[CellType::Dark, CellType::Dark],
         );
         let t = NeighborTable::new(3, 3, Neighborhood::Moore, BoundaryCondition::Periodic);
-        let j = AdhesionMatrix::graner_glazier_1992();
+        let j = AdhesionMatrix::default();
         assert_eq!(adhesion_energy(&lattice, &cells, &t, &j), 0.0);
         let (lattice, cells) = setup(
             3,

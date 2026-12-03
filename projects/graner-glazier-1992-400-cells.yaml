@@ -1,0 +1,44 @@
+# TissueSim project: cell sorting by differential adhesion, with the parameters of
+# F. Graner & J. A. Glazier, Phys. Rev. Lett. 69, 2013 (1992).
+#
+# Comments mark where each value comes from:
+#   [published]  stated in the article
+#   [choice]     not stated in the article; chosen for this project
+# The write-up of a reproduction with this project is in
+# docs/case-studies/graner-glazier-1992/.
+version: 1
+name: graner-glazier-1992-400-cells
+description: >-
+  The Graner & Glazier (1992) parameters on a smaller system (400 cells on a
+  200 × 200 lattice), for finite-size comparison and quicker runs.
+reference: "F. Graner and J. A. Glazier, Phys. Rev. Lett. 69, 2013 (1992), doi:10.1103/PhysRevLett.69.2013"
+simulation:
+  width: 200                       # [choice] lattice size
+  height: 200                      # [choice]
+  boundary_condition: periodic     # [choice] with a medium margin around the aggregate
+  neighborhood: moore              # [published] next-nearest neighbours
+  seed: 42                         # [choice]
+  temperature: 10.0                # [published] T = 10
+  lambda_area: 1.0                 # [published] λ = 1
+  target_cell_area: 40             # [published] A = 40
+  adhesion_matrix:                 # [published] rows/columns: medium, dark, light
+    - [0.0, 16.0, 16.0]            #   J(d,M) = J(l,M) = 16
+    - [16.0, 2.0, 11.0]            #   J(d,d) = 2, J(d,l) = 11
+    - [16.0, 11.0, 14.0]           #   J(l,l) = 14
+  attempts_per_site_per_mcs: 16    # [published] 1 MCS = 16 × sites copy attempts
+  initialization:
+    cell_count: 400                # [choice] smaller than the ≈10³ of the article
+    dark_fraction: 0.5             # [choice]
+    equilibration_mcs: 400         # [published] homotypic rounding before typing
+    equilibration_cell_type: dark  # [choice]
+    size_jitter: 0.25              # [choice] "rectangular cells of various sizes"
+protocol:
+  simulation_mcs: 10000            # [published] length of the sorting run
+  annealing_mcs: 2                 # [published] T = 0 annealing before each measurement
+  snapshot_mcs: [0, 1, 100, 1000, 4000, 10000]  # [published] times shown in Fig. 1
+  samples_per_decade: 20           # [choice]
+  sample_interval_mcs: 0           # [choice]
+analysis:
+  log_fits:
+    range_mcs: [5, 4000]           # [published] window of the logarithmic fits (Fig. 2a)
+    columns: [fraction_dark_dark, fraction_light_light, fraction_dark_light]
