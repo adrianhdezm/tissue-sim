@@ -1,58 +1,57 @@
 {
   "annealed": {
-    "dark_dark": {
+    "fraction_dark_dark": {
       "intercept": 0.2557752957701772,
       "observations": 59,
       "r_squared": 0.9869105691759877,
-      "slope": 0.0620348175704274,
+      "slope": 0.06203481757042739,
       "t_max": 4000.0,
       "t_min": 5.0
     },
-    "dark_light": {
-      "intercept": 0.4919171347174566,
+    "fraction_dark_light": {
+      "intercept": 0.49191713471745646,
       "observations": 59,
       "r_squared": 0.9886203346406497,
-      "slope": -0.11881632862182837,
+      "slope": -0.11881632862182835,
       "t_max": 4000.0,
       "t_min": 5.0
     },
-    "light_light": {
-      "intercept": 0.19317847194673776,
+    "fraction_light_light": {
+      "intercept": 0.1931784719467378,
       "observations": 59,
       "r_squared": 0.9898752353388591,
-      "slope": 0.05664166833211701,
+      "slope": 0.05664166833211699,
       "t_max": 4000.0,
       "t_min": 5.0
     }
   },
-  "model": "fraction = intercept + slope * log10(t / MCS)",
-  "paper_reference": "Graner & Glazier (1992) report R^2 > 0.97 for fits between 5 and 4000 MCS",
+  "model": "y = intercept + slope * log10(t / MCS)",
   "range_mcs": [
     5,
     4000
   ],
   "raw": {
-    "dark_dark": {
-      "intercept": 0.3357425309443991,
+    "fraction_dark_dark": {
+      "intercept": 0.33574253094439915,
       "observations": 59,
       "r_squared": 0.9823397476519408,
-      "slope": 0.06509792811029272,
+      "slope": 0.0650979281102927,
       "t_max": 4000.0,
       "t_min": 5.0
     },
-    "dark_light": {
+    "fraction_dark_light": {
       "intercept": 0.434292872211716,
       "observations": 59,
       "r_squared": 0.986974014606631,
-      "slope": -0.10657580303707308,
+      "slope": -0.10657580303707306,
       "t_max": 4000.0,
       "t_min": 5.0
     },
-    "light_light": {
-      "intercept": 0.177839131918906,
+    "fraction_light_light": {
+      "intercept": 0.17783913191890602,
       "observations": 59,
       "r_squared": 0.9880390397995262,
-      "slope": 0.04231556385681828,
+      "slope": 0.04231556385681827,
       "t_max": 4000.0,
       "t_min": 5.0
     }

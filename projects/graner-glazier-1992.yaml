@@ -42,3 +42,4 @@ analysis:
   log_fits:
     range_mcs: [5, 4000]           # [published] window of the logarithmic fits (Fig. 2a)
     columns: [fraction_dark_dark, fraction_light_light, fraction_dark_light]
+  summary_mcs: [1, 5, 100, 300, 1000, 4000, 10000]  # [choice] times reported by sweep summaries

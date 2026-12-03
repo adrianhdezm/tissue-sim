@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420" font-family="Helvetica, Arial, sans-serif" font-size="12">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<text x="72" y="22" font-size="14" font-weight="bold">Fig. 2(b) edge boundary length, after 2 T=0 annealing MCS</text>
+<text x="72" y="22" font-size="14" font-weight="bold">Edge boundary length, after 2 T=0 annealing MCS</text>
 <rect x="72" y="40" width="398" height="296" fill="none" stroke="#222" stroke-width="1"/>
 <line x1="72.00" y1="40" x2="72.00" y2="336.00" stroke="#ddd"/><text x="72.00" y="354.00" text-anchor="middle">10<tspan dy="-5" font-size="9">0</tspan></text>
 <line x1="101.95" y1="332.00" x2="101.95" y2="336.00" stroke="#222"/>
@@ -52,5 +52,5 @@
 <rect x="487.80" y="46.80" width="6.4" height="6.4" fill="#111"/><text x="506.00" y="54.00">dark-medium</text>
 <rect x="487.80" y="66.80" width="6.4" height="6.4" fill="#fff" stroke="#555" stroke-width="1.2"/><text x="506.00" y="74.00">light-medium</text>
 <text x="72" y="388.00" font-size="10.5" fill="#444">t = 0 not shown (log axis).</text>
-<text x="72" y="402.00" font-size="10.5" fill="#444">1024 cells, 300x300 lattice, T = 10, lambda = 1, A = 40, J(d,d)=2 J(d,l)=11 J(l,l)=14 J(d,M)=16 J(l,M)=16, seed 42</text>
+<text x="72" y="402.00" font-size="10.5" fill="#444">graner-glazier-1992: 1024 cells, 300x300 lattice, T = 10, lambda = 1, A = 40, J(d,d)=2 J(d,l)=11 J(l,l)=14 J(d,M)=16 J(l,M)=16, seed 42</text>
 </svg>

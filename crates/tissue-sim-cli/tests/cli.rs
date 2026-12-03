@@ -247,6 +247,24 @@ fn sweep_runs_each_seed_and_summarises() {
         std::fs::read_to_string(out.join("summary.csv")).unwrap(),
         before
     );
+    // Another analysis (summary times, no fits) applied to the saved runs.
+    let analysis = out.join("analysis.yaml");
+    std::fs::write(&analysis, "name: times\nanalysis:\n  summary_mcs: [3, 7]\n").unwrap();
+    assert!(
+        bin()
+            .arg("summarize")
+            .arg(&out)
+            .arg("--analysis")
+            .arg(&analysis)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let stats = &read_json(&out.join("summary.json"))["statistics_over_seeds"];
+    assert_eq!(stats["fraction_dark_light_t3"]["n"], 2);
+    assert_eq!(stats["fraction_dark_light_t7"]["n"], 2);
+    assert!(stats.get("fraction_dark_light_t20").is_none());
+    assert!(stats.get("fit_dark_light_slope").is_none());
     let _ = std::fs::remove_dir_all(out);
 }
 

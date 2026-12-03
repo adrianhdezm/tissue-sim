@@ -83,6 +83,10 @@ enum Command {
     Summarize {
         /// Sweep directory written by `sweep`.
         sweep: PathBuf,
+        /// Use the `analysis` section (fits, summary times) of this project instead of
+        /// the one saved with the runs.
+        #[arg(long, value_name = "PROJECT")]
+        analysis: Option<PathBuf>,
     },
 }
 
@@ -351,7 +355,10 @@ fn main_inner() -> Result<(), CliError> {
             commands::sweep(&p, &seeds, &dir, jobs, output.force)
         }
         Command::Figures { run } => commands::regenerate_figures(&run),
-        Command::Summarize { sweep } => commands::summarize(&sweep),
+        Command::Summarize { sweep, analysis } => {
+            let analysis = analysis.map(|p| load_project(&p)).transpose()?;
+            commands::summarize(&sweep, analysis.as_ref().map(|p| &p.analysis))
+        }
     }
 }
 

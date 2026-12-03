@@ -90,10 +90,11 @@ protocol:
   snapshot_mcs: [0, 1, 100, 1000, 4000, 10000]
   samples_per_decade: 20           # logarithmically spaced measurements
   sample_interval_mcs: 0           # plus an optional linear interval
-analysis:                          # optional
+analysis:                          # optional; never changes the trajectory
   log_fits:
     range_mcs: [5, 4000]
     columns: [fraction_dark_dark, fraction_light_light, fraction_dark_light]
+  summary_mcs: [1, 10, 100, 1000, 10000]   # times reported by sweep summaries
 ```
 
 Only `name` is required. Every other field falls back to the default shown above, and
@@ -155,6 +156,7 @@ tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46   # â†
 
 tissue-sim figures results/gg-43             # regenerate fits and figures from saved outputs
 tissue-sim summarize results/graner-glazier-1992-sweep
+tissue-sim summarize results/graner-glazier-1992-sweep --analysis other.yaml   # re-analyse with another project's `analysis`
 ```
 
 `validate`, `run` and `sweep` accept overrides that are applied on top of the
@@ -176,7 +178,9 @@ Each run directory contains:
 | `figures/snapshots*.svg`, `boundaries_internal*.svg`, `boundaries_edge*.svg` | Snapshot panel and boundary-fraction plots |
 
 A sweep writes one such directory per seed (`seed-42/`, â€¦) plus `summary.csv`,
-`summary.json` and the per-seed boundary plots. A 10 000-MCS run of the 1024-cell
+`summary.json` and the per-seed boundary plots. The summary lists the fits and the
+boundary fractions at the `analysis.summary_mcs` times, each snapped to the nearest
+sample time (default: every decade and the end of the run). A 10 000-MCS run of the 1024-cell
 project takes about 4 minutes on an Apple M3 Pro; see
 [docs/performance.md](docs/performance.md).
 
