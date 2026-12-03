@@ -8,7 +8,7 @@
 
 use js_sys::{JSON, Object, Reflect, Uint32Array};
 use tissue_sim_core::{
-    ExperimentConfig, Initializer, Simulation, SimulationConfig, SimulationError, VERSION,
+    Initializer, Project, Simulation, SimulationConfig, SimulationError, VERSION,
 };
 use wasm_bindgen::prelude::*;
 
@@ -52,25 +52,29 @@ pub fn engine_version() -> String {
     VERSION.to_owned()
 }
 
-/// Names of the built-in experiment presets.
-#[wasm_bindgen(js_name = presetNames)]
-pub fn preset_names() -> Vec<String> {
-    tissue_sim_core::config::PRESET_NAMES
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect()
+/// A new project with default parameters, as JSON (`Project`).
+#[wasm_bindgen(js_name = defaultProject)]
+pub fn default_project() -> String {
+    Project::default().to_json()
 }
 
-/// JSON of a built-in experiment preset (`ExperimentConfig`).
-#[wasm_bindgen(js_name = presetJson)]
-pub fn preset_json(name: &str) -> Result<String, JsError> {
-    Ok(ExperimentConfig::preset(name).map_err(js_error)?.to_json())
+/// Parses and validates a project document (YAML or JSON text, e.g. a file the user
+/// opened). Returns the complete project as JSON; throws with a descriptive message.
+#[wasm_bindgen(js_name = parseProject)]
+pub fn parse_project(text: &str) -> Result<String, JsError> {
+    Ok(Project::from_yaml(text).map_err(js_error)?.to_json())
 }
 
-/// Validates an experiment configuration (JSON). Throws with a descriptive message.
-#[wasm_bindgen(js_name = validateExperiment)]
-pub fn validate_experiment(json: &str) -> Result<(), JsError> {
-    ExperimentConfig::from_json(json).map_err(js_error)?;
+/// Validates a project (JSON) and returns it as a complete YAML document for saving.
+#[wasm_bindgen(js_name = projectToYaml)]
+pub fn project_to_yaml(json: &str) -> Result<String, JsError> {
+    Ok(Project::from_json(json).map_err(js_error)?.to_yaml())
+}
+
+/// Validates a project (JSON). Throws with a descriptive message.
+#[wasm_bindgen(js_name = validateProject)]
+pub fn validate_project(json: &str) -> Result<(), JsError> {
+    Project::from_json(json).map_err(js_error)?;
     Ok(())
 }
 
@@ -203,8 +207,7 @@ impl TissueSimulation {
         to_js(&self.current().measurements())
     }
 
-    /// Paper-style view: a copy annealed for `mcs` MCS at T = 0 (the simulation itself is
-    /// untouched). Returns `{ lattice: Uint32Array, cellTypes: Uint8Array, measurements }`.
+    /// A copy annealed for `mcs` MCS at T = 0 (the simulation itself is untouched). Returns `{ lattice: Uint32Array, cellTypes: Uint8Array, measurements }`.
     #[wasm_bindgen(js_name = annealedState)]
     pub fn annealed_state(&self, mcs: u32) -> Result<JsValue, JsError> {
         let copy = self.ready()?.annealed(mcs);

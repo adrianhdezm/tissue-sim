@@ -4,7 +4,7 @@
 //!
 //! 1. Draw a target site `s` uniformly from all lattice sites.
 //! 2. Draw a direction `d` uniformly from the neighbourhood offsets; the source site is
-//!    `s + d` (**[assumption]**: uniform proposal over neighbour directions; the paper only
+//!    `s + d` (uniform proposal over neighbour directions; Graner & Glazier only
 //!    states that a site may flip "only to a spin belonging to one of its neighbors").
 //! 3. If the source does not exist (non-periodic edge) or carries the same spin, the
 //!    attempt is a null move.
@@ -14,13 +14,13 @@
 //!
 //! Every attempt — including null moves — counts towards Monte Carlo time.
 //!
-//! # Acceptance (paper, k_B = 1)
+//! # Acceptance (k_B = 1)
 //!
 //! * `T > 0`: P = 1 if ΔH ≤ 0, else exp(−ΔH / T).
 //! * `T = 0`: P = 1 if ΔH < 0, ½ if ΔH = 0, 0 if ΔH > 0.
 //!
 //! At T = 0, |ΔH| ≤ [`ZERO_ENERGY_TOLERANCE`] counts as ΔH = 0, so that non-integer
-//! energies that cancel only up to rounding still receive the paper's ½.
+//! energies that cancel only up to rounding still receive the T = 0 probability ½.
 //!
 //! # Random-number consumption (reproducibility contract)
 //!

@@ -1,4 +1,4 @@
-//! Reproduction figures as self-contained SVG documents (no plotting dependency).
+//! Run figures as self-contained SVG documents (no plotting dependency).
 
 use std::fmt::Write as _;
 
@@ -6,14 +6,14 @@ use tissue_sim_core::analysis::LogFit;
 
 use crate::export::base64;
 
-/// Marker style of a data series (paper conventions for Fig. 2).
+/// Marker style of a data series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Marker {
-    /// Filled square (dark-cell series in the paper).
+    /// Filled square (dark-cell series).
     FilledSquare,
-    /// Open square (light-cell series in the paper).
+    /// Open square (light-cell series).
     OpenSquare,
-    /// Filled triangle (heterotypic boundary in the paper).
+    /// Filled triangle (heterotypic boundary).
     Triangle,
     /// Thin polyline without markers (used for sweep overlays).
     Line,
@@ -279,7 +279,7 @@ fn marker_svg(m: Marker, x: f64, y: f64, colour: &str) -> String {
     }
 }
 
-/// One panel of Figure 1.
+/// One panel of a snapshot grid.
 #[derive(Debug, Clone)]
 pub struct Panel {
     pub label: String,

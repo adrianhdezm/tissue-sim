@@ -1,4 +1,4 @@
-//! Implementation of the `run`, `reproduce`, `sweep`, `figures` and `preset` commands.
+//! Implementation of the `run`, `sweep`, `figures` and `summarize` commands.
 
 use std::fs;
 use std::io;
@@ -10,7 +10,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tissue_sim_core::analysis::{LogFit, fit_log10, mean_std};
-use tissue_sim_core::{ExperimentConfig, Initializer, SimulationError, SimulationSnapshot};
+use tissue_sim_core::{Initializer, Project, SimulationError, SimulationSnapshot};
 
 use crate::export::{self, Crop, Table};
 use crate::figures::{FitLine, LogTimePlot, Marker, Panel, Series, panel_grid_svg};
@@ -51,23 +51,9 @@ fn io_at(path: &Path) -> impl FnOnce(io::Error) -> CliError + '_ {
     move |e| CliError::Io(format!("{}: {e}", path.display()))
 }
 
-/// Parameters that, when changed, make a run an *exploration* rather than a reproduction
-/// of the paper (published values).
-const PAPER_PARAMETERS: &[&str] = &[
-    "simulation.temperature",
-    "simulation.lambda_area",
-    "simulation.target_cell_area",
-    "simulation.adhesion_matrix",
-    "simulation.neighborhood",
-    "simulation.attempts_per_site_per_mcs",
-    "simulation.initialization.equilibration_mcs",
-    "protocol.annealing_mcs",
-    "protocol.fit_range_mcs",
-];
-
 /// Implementation conventions recorded in every run's metadata.
 pub const CONVENTIONS: &[&str] = &[
-    "1 MCS = attempts_per_site_per_mcs x width x height copy attempts (paper: 16 per site); null moves count",
+    "1 MCS = attempts_per_site_per_mcs x width x height copy attempts; null moves count",
     "Proposal: uniform random target site, uniform random neighbour direction (same neighbourhood as H)",
     "Acceptance: T>0 Metropolis exp(-dH/T); T=0 rule 1 / 0.5 / 0 for dH <0 / =0 / >0 (|dH|<=1e-9 counts as 0)",
     "Hamiltonian bonds: unordered neighbour pairs counted once, all weights 1; same-cell pairs contribute 0",
@@ -78,59 +64,6 @@ pub const CONVENTIONS: &[&str] = &[
     "Boundary length: Cauchy-Crofton weighted 8-neighbour pair count (axial pi/8, diagonal pi/(8 sqrt 2)), independent of the Hamiltonian neighbourhood",
     "Initial condition: jittered rectangular tiling of a square aggregate, homotypic equilibration, exact-count random typing, clock reset to t=0",
 ];
-
-/// Lists the paths of JSON leaves that differ between two values.
-fn diff_paths(a: &Value, b: &Value, prefix: &str, out: &mut Vec<String>) {
-    match (a, b) {
-        (Value::Object(x), Value::Object(y)) => {
-            for (k, va) in x {
-                let p = if prefix.is_empty() {
-                    k.clone()
-                } else {
-                    format!("{prefix}.{k}")
-                };
-                match y.get(k) {
-                    Some(vb) => diff_paths(va, vb, &p, out),
-                    None => out.push(p),
-                }
-            }
-        }
-        _ if a != b => out.push(prefix.to_owned()),
-        _ => {}
-    }
-}
-
-/// Classification of a configuration relative to the reference preset.
-#[derive(Debug, Clone, Serialize)]
-pub struct Classification {
-    /// `reproduction` if every published parameter matches the paper, else `exploration`.
-    pub mode: &'static str,
-    /// Published parameters that were changed.
-    pub protocol_deviations: Vec<String>,
-    /// Implementation defaults that differ from the reference preset (not protocol changes).
-    pub implementation_changes: Vec<String>,
-}
-
-/// Compares a configuration against the Graner–Glazier reference preset.
-pub fn classify(config: &ExperimentConfig) -> Classification {
-    let reference = serde_json::to_value(ExperimentConfig::graner_glazier_1992()).unwrap();
-    let current = serde_json::to_value(config).unwrap();
-    let mut changed = Vec::new();
-    diff_paths(&current, &reference, "", &mut changed);
-    changed.retain(|p| p != "name" && p != "description");
-    let (deviations, other): (Vec<_>, Vec<_>) = changed
-        .into_iter()
-        .partition(|p| PAPER_PARAMETERS.iter().any(|q| p.starts_with(q)));
-    Classification {
-        mode: if deviations.is_empty() {
-            "reproduction"
-        } else {
-            "exploration"
-        },
-        protocol_deviations: deviations,
-        implementation_changes: other,
-    }
-}
 
 /// Wall-clock statistics of a run.
 #[derive(Debug, Clone, Serialize)]
@@ -189,20 +122,21 @@ pub struct RunOutcome {
     pub fits: Fits,
 }
 
-/// Executes the full protocol of `config` and writes every output into `dir`.
-pub fn run_experiment(config: &ExperimentConfig, dir: &Path, quiet: bool) -> Result<RunOutcome> {
-    config.validate()?;
+/// Runs `project` and writes every output into `dir`.
+pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutcome> {
+    project.validate()?;
     let started = Instant::now();
-    let seed = config.simulation.seed;
+    let seed = project.simulation.seed;
     let mut progress = Progress::new(
-        format!("{} seed {seed}", config.name),
+        format!("{} seed {seed}", project.name),
         if quiet { f64::INFINITY } else { 5.0 },
     );
-    export::write_json(&dir.join("config.json"), config).map_err(io_at(dir))?;
+    let project_path = dir.join("project.yaml");
+    fs::write(&project_path, project.to_yaml()).map_err(io_at(&project_path))?;
 
     // Initial condition (tiling + homotypic equilibration + typing).
-    let mut init = Initializer::new(config.simulation.clone())?;
-    let chunk = config.simulation.attempts_per_mcs() * 10;
+    let mut init = Initializer::new(project.simulation.clone())?;
+    let chunk = project.simulation.attempts_per_mcs() * 10;
     while !init.advance(chunk) {
         progress.report(false, || {
             format!("equilibration {:5.1}%", 100.0 * init.progress())
@@ -214,7 +148,7 @@ pub fn run_experiment(config: &ExperimentConfig, dir: &Path, quiet: bool) -> Res
         format!("initial condition ready in {initialization_seconds:.1} s")
     });
 
-    let protocol = &config.protocol;
+    let protocol = &project.protocol;
     let times = protocol.sample_times();
     let (mut raw, mut annealed) = (Vec::new(), Vec::new());
     let mut snapshots: Vec<(u64, SimulationSnapshot, SimulationSnapshot)> = Vec::new();
@@ -264,17 +198,13 @@ pub fn run_experiment(config: &ExperimentConfig, dir: &Path, quiet: bool) -> Res
         samples: times.len(),
         total_seconds: started.elapsed().as_secs_f64(),
     };
-    let classification = classify(config);
     let metadata = json!({
         "software": "TissueSim",
         "version": tissue_sim_core::VERSION,
         "git_commit": env!("TISSUE_SIM_GIT_COMMIT"),
-        "experiment": config.name,
+        "project": project.name,
+        "reference": project.reference,
         "seed": seed,
-        "mode": classification.mode,
-        "protocol_deviations": classification.protocol_deviations,
-        "implementation_changes": classification.implementation_changes,
-        "reference": "F. Graner and J. A. Glazier, Phys. Rev. Lett. 69, 2013 (1992), doi:10.1103/PhysRevLett.69.2013",
         "attempts_per_mcs": sim.attempts_per_mcs(),
         "sample_times_mcs": times,
         "final_state_hash": format!("{:016x}", sim.state_hash()),
@@ -286,7 +216,7 @@ pub fn run_experiment(config: &ExperimentConfig, dir: &Path, quiet: bool) -> Res
 
     let fits = write_figures(
         dir,
-        config,
+        project,
         &Table::from_measurements(&raw),
         &Table::from_measurements(&annealed),
         &snapshots,
@@ -306,29 +236,38 @@ pub fn run_experiment(config: &ExperimentConfig, dir: &Path, quiet: bool) -> Res
     })
 }
 
-/// Logarithmic fits of the internal boundary fractions (Fig. 2a).
-#[derive(Debug, Clone, Serialize)]
-pub struct Fits {
-    pub dark_dark: Option<LogFit>,
-    pub light_light: Option<LogFit>,
-    pub dark_light: Option<LogFit>,
+/// Logarithmic fits requested by `analysis.log_fits`, keyed by measurement column (in
+/// the order of the project). Empty when the project requests no fits.
+pub type Fits = Vec<(String, Option<LogFit>)>;
+
+fn fits_of(project: &Project, table: &Table) -> Fits {
+    let Some(config) = &project.analysis.log_fits else {
+        return Vec::new();
+    };
+    let t = table.column("mcs").unwrap_or_default();
+    let [lo, hi] = config.range_mcs;
+    config
+        .columns
+        .iter()
+        .map(|name| {
+            let y = table.column(name).unwrap_or_default();
+            (name.clone(), fit_log10(&t, &y, lo as f64, hi as f64))
+        })
+        .collect()
 }
 
-fn fits_of(table: &Table, range: [u64; 2]) -> Fits {
-    let t = table.column("mcs").unwrap_or_default();
-    let fit = |name: &str| {
-        fit_log10(
-            &t,
-            &table.column(name).unwrap_or_default(),
-            range[0] as f64,
-            range[1] as f64,
-        )
-    };
-    Fits {
-        dark_dark: fit("fraction_dark_dark"),
-        light_light: fit("fraction_light_light"),
-        dark_light: fit("fraction_dark_light"),
-    }
+fn fits_json(fits: &Fits) -> Value {
+    Value::Object(
+        fits.iter()
+            .map(|(k, f)| (k.clone(), serde_json::to_value(f).unwrap()))
+            .collect(),
+    )
+}
+
+fn fit_of<'a>(fits: &'a Fits, column: &str) -> Option<&'a LogFit> {
+    fits.iter()
+        .find(|(k, _)| k == column)
+        .and_then(|(_, f)| f.as_ref())
 }
 
 fn series(
@@ -349,34 +288,39 @@ fn series(
     }
 }
 
-/// Writes `fits.json`, Figure 1 (annealed and raw) and Figure 2 (a, b) into `dir/figures`.
+/// Writes `fits.json` (if the project requests fits), the lattice snapshot grid and the
+/// boundary-fraction plots (annealed and raw) into `dir/figures`.
 pub fn write_figures(
     dir: &Path,
-    config: &ExperimentConfig,
+    project: &Project,
     raw: &Table,
     annealed: &Table,
     snapshots: &[(u64, SimulationSnapshot, SimulationSnapshot)],
 ) -> Result<Fits> {
-    let range = config.protocol.fit_range_mcs;
-    let fits = fits_of(annealed, range);
-    let raw_fits = fits_of(raw, range);
-    export::write_json(
-        &dir.join("fits.json"),
-        &json!({
-            "model": "fraction = intercept + slope * log10(t / MCS)",
-            "range_mcs": range,
-            "series": "annealed",
-            "annealed": fits,
-            "raw": raw_fits,
-            "paper_reference": "Graner & Glazier (1992) report R^2 > 0.97 for fits between 5 and 4000 MCS",
-            "seed": config.simulation.seed,
-        }),
-    )
-    .map_err(io_at(dir))?;
+    let fits = fits_of(project, annealed);
+    let raw_fits = fits_of(project, raw);
+    let fits_path = dir.join("fits.json");
+    match &project.analysis.log_fits {
+        Some(config) => export::write_json(
+            &fits_path,
+            &json!({
+                "model": "y = intercept + slope * log10(t / MCS)",
+                "range_mcs": config.range_mcs,
+                "series": "annealed",
+                "annealed": fits_json(&fits),
+                "raw": fits_json(&raw_fits),
+                "seed": project.simulation.seed,
+            }),
+        )
+        .map_err(io_at(dir))?,
+        None if fits_path.exists() => fs::remove_file(&fits_path).map_err(io_at(&fits_path))?,
+        None => {}
+    }
 
-    let s = &config.simulation;
+    let s = &project.simulation;
     let params = format!(
-        "{} cells, {}x{} lattice, T = {}, lambda = {}, A = {}, J(d,d)={} J(d,l)={} J(l,l)={} J(d,M)={} J(l,M)={}, seed {}",
+        "{}: {} cells, {}x{} lattice, T = {}, lambda = {}, A = {}, J(d,d)={} J(d,l)={} J(l,l)={} J(d,M)={} J(l,M)={}, seed {}",
+        project.name,
         s.initialization.cell_count,
         s.width,
         s.height,
@@ -390,72 +334,67 @@ pub fn write_figures(
         s.adhesion_matrix.rows()[0][2],
         s.seed
     );
-    let t_max = config.protocol.simulation_mcs as f64;
-    let annealing = config.protocol.annealing_mcs;
+    let t_max = project.protocol.simulation_mcs as f64;
+    let annealing = project.protocol.annealing_mcs;
     for (table, tag, f) in [(annealed, "", &fits), (raw, "_raw", &raw_fits)] {
         let state = if tag.is_empty() {
             format!("after {annealing} T=0 annealing MCS")
         } else {
             "raw (unannealed)".to_owned()
         };
-        let fit_note = |name: &str, fit: &Option<LogFit>| match fit {
-            Some(f) => format!(
-                "{name}: {:.4} + {:.4} log10 t, R^2 = {:.3} (n = {})",
-                f.intercept, f.slope, f.r_squared, f.observations
+        let internal = [
+            (
+                "fraction_dark_light",
+                "heterotypic (d-l)",
+                Marker::Triangle,
+                "#c0392b",
             ),
-            None => format!("{name}: no fit"),
-        };
+            (
+                "fraction_dark_dark",
+                "dark homotypic (d-d)",
+                Marker::FilledSquare,
+                "#111",
+            ),
+            (
+                "fraction_light_light",
+                "light homotypic (l-l)",
+                Marker::OpenSquare,
+                "#555",
+            ),
+        ];
         let mut fit_lines = Vec::new();
-        for (fit, colour) in [
-            (&f.dark_light, "#c0392b"),
-            (&f.dark_dark, "#111"),
-            (&f.light_light, "#555"),
-        ] {
-            if let Some(fit) = fit {
+        let mut caption = vec!["t = 0 not shown (log axis).".to_owned()];
+        if let Some(config) = &project.analysis.log_fits {
+            caption[0] = format!(
+                "Lines: log fits over [{}, {}] MCS. t = 0 not shown (log axis).",
+                config.range_mcs[0], config.range_mcs[1]
+            );
+        }
+        for (column, label, _, colour) in internal {
+            if let Some(fit) = fit_of(f, column) {
                 fit_lines.push(FitLine { fit: *fit, colour });
+                caption.push(format!(
+                    "{label}: {:.4} + {:.4} log10 t, R^2 = {:.3} (n = {})",
+                    fit.intercept, fit.slope, fit.r_squared, fit.observations
+                ));
             }
         }
-        let plot_a = LogTimePlot {
-            title: format!("Fig. 2(a) bulk boundary length, {state}"),
+        caption.push(params.clone());
+        let plot_internal = LogTimePlot {
+            title: format!("Internal boundary length, {state}"),
             y_label: "boundary length / total".into(),
-            series: vec![
-                series(
-                    table,
-                    "fraction_dark_light",
-                    "heterotypic (d-l)",
-                    Marker::Triangle,
-                    "#c0392b",
-                ),
-                series(
-                    table,
-                    "fraction_dark_dark",
-                    "dark homotypic (d-d)",
-                    Marker::FilledSquare,
-                    "#111",
-                ),
-                series(
-                    table,
-                    "fraction_light_light",
-                    "light homotypic (l-l)",
-                    Marker::OpenSquare,
-                    "#555",
-                ),
-            ],
+            series: internal
+                .iter()
+                .map(|&(column, label, marker, colour)| {
+                    series(table, column, label, marker, colour)
+                })
+                .collect(),
             fits: fit_lines,
             t_max,
-            caption: vec![
-                format!(
-                    "Lines: log fits over [{}, {}] MCS. t = 0 not shown (log axis).",
-                    range[0], range[1]
-                ),
-                fit_note("d-l", &f.dark_light),
-                fit_note("d-d", &f.dark_dark),
-                fit_note("l-l", &f.light_light),
-                params.clone(),
-            ],
+            caption,
         };
-        let plot_b = LogTimePlot {
-            title: format!("Fig. 2(b) edge boundary length, {state}"),
+        let plot_edge = LogTimePlot {
+            title: format!("Edge boundary length, {state}"),
             y_label: "boundary length / total".into(),
             series: vec![
                 series(
@@ -477,7 +416,10 @@ pub fn write_figures(
             t_max,
             caption: vec!["t = 0 not shown (log axis).".into(), params.clone()],
         };
-        for (name, plot) in [("figure2a", plot_a), ("figure2b", plot_b)] {
+        for (name, plot) in [
+            ("boundaries_internal", plot_internal),
+            ("boundaries_edge", plot_edge),
+        ] {
             let path = dir.join(format!("figures/{name}{tag}.svg"));
             fs::write(&path, plot.to_svg()).map_err(io_at(&path))?;
         }
@@ -495,7 +437,7 @@ pub fn write_figures(
                 let png = export::encode_png(w, h, &rgb)?;
                 let path = dir.join(format!("snapshots/t{t:05}_{tag}.png"));
                 fs::write(&path, &png).map_err(io_at(&path))?;
-                let letter = (b'a' + i as u8) as char;
+                let letter = (b'a' + (i % 26) as u8) as char;
                 panels.push(Panel {
                     label: format!("({letter}) {t} MCS"),
                     png,
@@ -517,14 +459,14 @@ pub fn write_figures(
                 params.clone(),
             ];
             let svg = panel_grid_svg(
-                &format!("Fig. 1 cell-sorting time series ({tag})"),
+                &format!("Lattice snapshots ({tag})"),
                 &panels,
                 2,
                 300.0,
                 &caption,
             );
             let suffix = if pick == 1 { "" } else { "_raw" };
-            let path = dir.join(format!("figures/figure1{suffix}.svg"));
+            let path = dir.join(format!("figures/snapshots{suffix}.svg"));
             fs::write(&path, svg).map_err(io_at(&path))?;
         }
     }
@@ -537,11 +479,11 @@ pub fn regenerate_figures(dir: &Path) -> Result<()> {
         let p = dir.join(name);
         fs::read_to_string(&p).map_err(io_at(&p))
     };
-    let config = ExperimentConfig::from_json(&read("config.json")?)?;
+    let project = Project::from_yaml(&read("project.yaml")?)?;
     let raw = Table::read_csv(&dir.join("measurements_raw.csv"))?;
     let annealed = Table::read_csv(&dir.join("measurements_annealed.csv"))?;
     let mut snapshots = Vec::new();
-    for &t in &config.protocol.snapshot_mcs {
+    for &t in &project.protocol.snapshot_mcs {
         let load = |tag: &str| -> Result<SimulationSnapshot> {
             let text = read(&format!("snapshots/t{t:05}_{tag}.json"))?;
             serde_json::from_str(&text).map_err(|e| CliError::Io(e.to_string()))
@@ -549,19 +491,13 @@ pub fn regenerate_figures(dir: &Path) -> Result<()> {
         snapshots.push((t, load("raw")?, load("annealed")?));
     }
     fs::create_dir_all(dir.join("figures")).map_err(io_at(dir))?;
-    write_figures(dir, &config, &raw, &annealed, &snapshots)?;
+    write_figures(dir, &project, &raw, &annealed, &snapshots)?;
     eprintln!("figures regenerated in {}", dir.join("figures").display());
     Ok(())
 }
 
-/// Runs one experiment per seed (in parallel) and writes a variability summary.
-pub fn sweep(
-    base: &ExperimentConfig,
-    seeds: &[u64],
-    dir: &Path,
-    jobs: usize,
-    force: bool,
-) -> Result<()> {
+/// Runs the project once per seed (in parallel) and writes a variability summary.
+pub fn sweep(base: &Project, seeds: &[u64], dir: &Path, jobs: usize, force: bool) -> Result<()> {
     base.validate()?;
     if seeds.is_empty() {
         return Err(CliError::Usage(
@@ -588,7 +524,7 @@ pub fn sweep(
                 loop {
                     let i = next.fetch_add(1, Ordering::SeqCst);
                     let Some((c, d)) = configs.get(i) else { break };
-                    let r = run_experiment(c, d, false);
+                    let r = run_project(c, d, false);
                     results.lock().unwrap().push(r);
                 }
             });
@@ -602,9 +538,9 @@ pub fn sweep(
     write_sweep_summary(base, &outcomes, dir)
 }
 
-fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &Path) -> Result<()> {
-    // Report fractions at a few landmark times, snapped to the nearest sampled time on
-    // the logarithmic grid (e.g. 300 MCS → 316 MCS); column names use the actual time.
+fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> Result<()> {
+    // Report fractions at every decade (1, 10, 100, … MCS) and at the end of the run,
+    // snapped to the nearest sampled time; column names use the actual time.
     let sampled: Vec<u64> = outcomes
         .first()
         .and_then(|o| o.annealed.column("mcs"))
@@ -621,9 +557,10 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
             })
             .unwrap_or(t)
     };
-    let checkpoints: Vec<u64> = [1u64, 5, 100, 300, 1000, 4000, base.protocol.simulation_mcs]
-        .into_iter()
-        .filter(|&t| t <= base.protocol.simulation_mcs)
+    let end = base.protocol.simulation_mcs;
+    let checkpoints: Vec<u64> = std::iter::successors(Some(1u64), |&t| t.checked_mul(10))
+        .take_while(|&t| t <= end)
+        .chain([end])
         .map(nearest)
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -637,8 +574,16 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
     ];
     let tables: Vec<&Table> = outcomes.iter().map(|o| &o.annealed).collect();
 
+    let fit_columns: Vec<String> = base
+        .analysis
+        .log_fits
+        .as_ref()
+        .map(|f| f.columns.clone())
+        .unwrap_or_default();
+    let short = |c: &str| c.trim_start_matches("fraction_").to_owned();
     let mut csv = String::from("seed");
-    for name in ["dark_dark", "light_light", "dark_light"] {
+    for column in &fit_columns {
+        let name = short(column);
         csv += &format!(",fit_{name}_intercept,fit_{name}_slope,fit_{name}_r2,fit_{name}_n");
     }
     for &t in &checkpoints {
@@ -657,12 +602,9 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
     };
     for (o, table) in outcomes.iter().zip(tables.iter().copied()) {
         csv += &o.seed.to_string();
-        for (name, fit) in [
-            ("dark_dark", &o.fits.dark_dark),
-            ("light_light", &o.fits.light_light),
-            ("dark_light", &o.fits.dark_light),
-        ] {
-            match fit {
+        for column in &fit_columns {
+            let name = short(column);
+            match fit_of(&o.fits, column) {
                 Some(f) => {
                     csv += &format!(
                         ",{},{},{},{}",
@@ -702,9 +644,8 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
     export::write_json(
         &dir.join("summary.json"),
         &json!({
-            "experiment": base.name,
+            "project": base.name,
             "seeds": outcomes.iter().map(|o| o.seed).collect::<Vec<_>>(),
-            "mode": classify(base).mode,
             "statistics_over_seeds": aggregate,
             "series": "annealed",
             "note": "std is the sample standard deviation over seeds (n-1)",
@@ -712,7 +653,7 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
     )
     .map_err(io_at(dir))?;
 
-    // Overlay of all seeds (Fig. 2 a and b).
+    // Overlay of all seeds.
     let colours: [(&str, &'static str); 5] = [
         ("fraction_dark_light", "#c0392b"),
         ("fraction_dark_dark", "#111111"),
@@ -752,14 +693,14 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
             "fraction_dark_dark",
             "fraction_light_light",
         ],
-        "Fig. 2(a) across seeds",
+        "Internal boundary length across seeds",
     );
     let b = make(
         &["fraction_dark_medium", "fraction_light_medium"],
-        "Fig. 2(b) across seeds",
+        "Edge boundary length across seeds",
     );
-    fs::write(dir.join("figure2a_seeds.svg"), a.to_svg()).map_err(io_at(dir))?;
-    fs::write(dir.join("figure2b_seeds.svg"), b.to_svg()).map_err(io_at(dir))?;
+    fs::write(dir.join("boundaries_internal_seeds.svg"), a.to_svg()).map_err(io_at(dir))?;
+    fs::write(dir.join("boundaries_edge_seeds.svg"), b.to_svg()).map_err(io_at(dir))?;
     eprintln!("sweep summary written to {}", dir.display());
     Ok(())
 }
@@ -768,7 +709,7 @@ fn write_sweep_summary(base: &ExperimentConfig, outcomes: &[RunOutcome], dir: &P
 /// sub-directories (fits are recomputed from the saved annealed series).
 pub fn summarize(dir: &Path) -> Result<()> {
     let mut outcomes = Vec::new();
-    let mut base: Option<ExperimentConfig> = None;
+    let mut base: Option<Project> = None;
     for entry in fs::read_dir(dir).map_err(io_at(dir))? {
         let path = entry.map_err(io_at(dir))?.path();
         let is_seed_dir = path
@@ -778,17 +719,17 @@ pub fn summarize(dir: &Path) -> Result<()> {
         if !is_seed_dir || !path.join("measurements_annealed.csv").is_file() {
             continue;
         }
-        let config_path = path.join("config.json");
-        let text = fs::read_to_string(&config_path).map_err(io_at(&config_path))?;
-        let config = ExperimentConfig::from_json(&text)?;
+        let project_path = path.join("project.yaml");
+        let text = fs::read_to_string(&project_path).map_err(io_at(&project_path))?;
+        let project = Project::from_yaml(&text)?;
         let table = Table::read_csv(&path.join("measurements_annealed.csv"))?;
-        let fits = fits_of(&table, config.protocol.fit_range_mcs);
+        let fits = fits_of(&project, &table);
         outcomes.push(RunOutcome {
-            seed: config.simulation.seed,
+            seed: project.simulation.seed,
             annealed: table,
             fits,
         });
-        base.get_or_insert(config);
+        base.get_or_insert(project);
     }
     let Some(base) = base else {
         return Err(CliError::Usage(format!(
@@ -800,43 +741,11 @@ pub fn summarize(dir: &Path) -> Result<()> {
     write_sweep_summary(&base, &outcomes, dir)
 }
 
-/// Default output directory for a run.
-pub fn default_output(config: &ExperimentConfig) -> PathBuf {
-    PathBuf::from("results").join(format!("{}-seed{}", config.name, config.simulation.seed))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reference_preset_is_a_reproduction() {
-        let c = classify(&ExperimentConfig::graner_glazier_1992());
-        assert_eq!(c.mode, "reproduction");
-        assert!(c.protocol_deviations.is_empty() && c.implementation_changes.is_empty());
-    }
-
-    #[test]
-    fn changed_physics_is_exploration_but_size_is_not() {
-        let mut c = ExperimentConfig::graner_glazier_1992();
-        c.simulation.seed = 7;
-        c.simulation.width = 200;
-        let k = classify(&c);
-        assert_eq!(k.mode, "reproduction");
-        assert!(
-            k.implementation_changes
-                .contains(&"simulation.width".to_owned())
-        );
-        assert!(
-            k.implementation_changes
-                .contains(&"simulation.seed".to_owned())
-        );
-        c.simulation.temperature = 5.0;
-        let k = classify(&c);
-        assert_eq!(k.mode, "exploration");
-        assert_eq!(
-            k.protocol_deviations,
-            vec!["simulation.temperature".to_owned()]
-        );
-    }
+/// Default output directory for a run: `results/<project-slug>-seed<seed>`.
+pub fn default_output(project: &Project) -> PathBuf {
+    PathBuf::from("results").join(format!(
+        "{}-seed{}",
+        project.slug(),
+        project.simulation.seed
+    ))
 }

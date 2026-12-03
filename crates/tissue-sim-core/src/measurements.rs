@@ -2,7 +2,7 @@
 //!
 //! # Boundary-length estimator
 //!
-//! The paper does not state how boundary lengths were measured **[assumption]**. TissueSim
+//! Graner & Glazier (1992) do not state how boundary lengths were measured. TissueSim
 //! uses the discrete **Cauchy–Crofton** estimator on the 8-neighbour pair graph:
 //!
 //! ```text
@@ -432,12 +432,13 @@ fn fragmented_cells(sim: &Simulation) -> u32 {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::config::ExperimentConfig;
+    use crate::config::SimulationConfig;
 
     fn tiny() -> Simulation {
-        let mut c = ExperimentConfig::graner_glazier_1992().simulation;
+        let mut c = SimulationConfig::default();
         c.width = 40;
         c.height = 40;
         c.initialization.cell_count = 16;
@@ -506,7 +507,7 @@ mod tests {
 
     #[test]
     fn disc_perimeter_is_close_to_euclidean() {
-        let mut c = ExperimentConfig::graner_glazier_1992().simulation;
+        let mut c = SimulationConfig::default();
         c.width = 120;
         c.height = 120;
         c.initialization.cell_count = 1;

@@ -42,13 +42,3 @@ fn same_seed_same_measurement_series() {
     assert_eq!(series(11), series(11));
     assert_ne!(series(11), series(12));
 }
-
-#[test]
-fn committed_experiment_config_matches_builtin_preset() {
-    let text = include_str!("../../../experiments/graner-glazier-1992/config.json");
-    let parsed = tissue_sim_core::ExperimentConfig::from_json(text).unwrap();
-    assert_eq!(
-        parsed,
-        tissue_sim_core::ExperimentConfig::graner_glazier_1992()
-    );
-}

@@ -51,13 +51,14 @@ impl SimulationSnapshot {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
-    use crate::config::ExperimentConfig;
+    use crate::config::SimulationConfig;
     use crate::simulation::Simulation;
 
     #[test]
     fn snapshot_roundtrips_through_json() {
-        let mut c = ExperimentConfig::graner_glazier_1992().simulation;
+        let mut c = SimulationConfig::default();
         c.width = 30;
         c.height = 30;
         c.initialization.cell_count = 9;

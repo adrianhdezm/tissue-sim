@@ -5,7 +5,7 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use tissue_sim_wasm::TissueSimulation;
+use tissue_sim_wasm::{TissueSimulation, default_project, parse_project, project_to_yaml};
 use wasm_bindgen_test::*;
 
 const CONFIG: &str = include_str!("../../tissue-sim-core/tests/fixtures/determinism_config.json");
@@ -50,7 +50,8 @@ fn lattice_and_types_have_expected_shape() {
 
 #[wasm_bindgen_test]
 fn rejects_invalid_arguments() {
-    assert!(TissueSimulation::new("{}").is_err());
+    assert!(TissueSimulation::new("{\"bogus\": 1}").is_err());
+    assert!(TissueSimulation::new("{\"width\": 2}").is_err());
     let mut sim = TissueSimulation::new(CONFIG).unwrap();
     // Not ready yet.
     assert!(sim.run_attempts(10.0).is_err());
@@ -64,4 +65,25 @@ fn rejects_invalid_arguments() {
     let hash = sim.state_hash();
     assert!(sim.reset("{\"width\": 2}").is_err());
     assert_eq!(sim.state_hash(), hash);
+}
+
+#[wasm_bindgen_test]
+fn projects_round_trip_between_yaml_and_json() {
+    let yaml = include_str!("../../../projects/quick-demo.yaml");
+    let json = parse_project(yaml).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed["name"], "quick-demo");
+    assert_eq!(parsed["simulation"]["width"], 120);
+    let saved = project_to_yaml(&json).unwrap();
+    assert!(saved.starts_with("# TissueSim project\n"));
+    assert_eq!(parse_project(&saved).unwrap(), json);
+
+    // The simulation part of a project drives the engine directly.
+    let sim = TissueSimulation::new(&parsed["simulation"].to_string()).unwrap();
+    assert_eq!(sim.width(), 120);
+
+    let default: serde_json::Value = serde_json::from_str(&default_project()).unwrap();
+    assert_eq!(default["version"], 1);
+    assert!(parse_project("name: x\nsimulation:\n  temprature: 3\n").is_err());
+    assert!(project_to_yaml("{\"name\": \"\"}").is_err());
 }

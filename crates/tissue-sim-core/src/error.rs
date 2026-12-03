@@ -8,7 +8,7 @@ pub enum SimulationError {
     /// A configuration value is outside its valid domain.
     #[error("invalid parameter `{parameter}`: {reason}")]
     InvalidParameter {
-        /// Name of the offending parameter (JSON field name).
+        /// Name of the offending parameter (project field name).
         parameter: String,
         /// Human-readable explanation.
         reason: String,
@@ -29,13 +29,9 @@ pub enum SimulationError {
         backward: f64,
     },
 
-    /// A configuration document could not be parsed.
-    #[error("could not parse configuration: {0}")]
+    /// A project or configuration document could not be parsed.
+    #[error("could not parse project: {0}")]
     Parse(String),
-
-    /// A named experiment preset does not exist.
-    #[error("unknown experiment preset `{0}` (available: {available})", available = crate::config::PRESET_NAMES.join(", "))]
-    UnknownPreset(String),
 }
 
 impl SimulationError {

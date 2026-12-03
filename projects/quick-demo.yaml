@@ -1,0 +1,33 @@
+# TissueSim project: a small cell-sorting system that initialises in about a second.
+# Dark cells adhere most strongly to each other and end up surrounded by light cells.
+version: 1
+name: quick-demo
+description: >-
+  144 cells on a 120 × 120 lattice with a short equilibration, for trying out the
+  simulation environment.
+simulation:
+  width: 120
+  height: 120
+  boundary_condition: periodic
+  neighborhood: moore
+  seed: 7
+  temperature: 10.0
+  lambda_area: 1.0
+  target_cell_area: 40
+  adhesion_matrix:              # rows/columns: medium, dark, light
+    - [0.0, 16.0, 16.0]
+    - [16.0, 2.0, 11.0]
+    - [16.0, 11.0, 14.0]
+  attempts_per_site_per_mcs: 16
+  initialization:
+    cell_count: 144
+    dark_fraction: 0.5
+    equilibration_mcs: 100
+    equilibration_cell_type: dark
+    size_jitter: 0.25
+protocol:
+  simulation_mcs: 2000
+  annealing_mcs: 2
+  snapshot_mcs: [0, 10, 100, 1000, 2000]
+  samples_per_decade: 20
+  sample_interval_mcs: 50

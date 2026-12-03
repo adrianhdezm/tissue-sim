@@ -93,7 +93,7 @@ impl CellType {
     }
 
     /// Whether cells of this type carry the elastic area constraint. The medium does not
-    /// (in the paper this is achieved with a negative target area and θ(A_τ)).
+    /// (Graner & Glazier (1992) achieve this with a negative target area and θ(A_τ)).
     #[inline]
     pub const fn has_area_constraint(self) -> bool {
         !matches!(self, CellType::Medium)

@@ -1,11 +1,10 @@
-//! Simulation and experiment configuration, validation and built-in presets.
+//! Model and protocol parameters of a simulation, with validation and defaults.
 //!
-//! Every field is tagged in the documentation with its provenance:
-//!
-//! * **[paper]** — stated explicitly by Graner & Glazier (1992);
-//! * **[derived]** — follows mathematically from the published model;
-//! * **[assumption]** — implementation choice where the paper is silent;
-//! * **[extension]** — optional behaviour beyond the original model.
+//! [`SimulationConfig`] describes the physical model, the lattice and the initial
+//! condition; [`ProtocolConfig`] describes how long a run lasts and when it is measured.
+//! Both are embedded in a [`Project`](crate::Project), the unit that is saved, loaded and
+//! run. Their `Default` values describe a medium-sized differential-adhesion cell-sorting
+//! system that initialises in a few seconds.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,32 +19,29 @@ pub const MAX_SITES: u64 = 1 << 26;
 /// Largest seed accepted. Seeds must round-trip through JavaScript numbers (2^53 − 1).
 pub const MAX_SEED: u64 = (1 << 53) - 1;
 
-/// Names of the built-in experiment presets.
-pub const PRESET_NAMES: &[&str] = &["graner-glazier-1992", "graner-glazier-1992-small"];
-
 /// Physical model, lattice and initial condition of one simulation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct SimulationConfig {
-    /// Lattice columns. **[assumption]**
+    /// Lattice columns.
     pub width: u32,
-    /// Lattice rows. **[assumption]**
+    /// Lattice rows.
     pub height: u32,
-    /// Edge treatment. **[assumption]** (paper silent; periodic with a medium margin).
+    /// Edge treatment of the lattice.
     pub boundary_condition: BoundaryCondition,
-    /// Bond / proposal neighbourhood. **[paper]** next-nearest-neighbour (Moore).
+    /// Neighbourhood used both for bonds of the Hamiltonian and for copy proposals.
     pub neighborhood: Neighborhood,
-    /// Seed of the ChaCha8 random stream. **[assumption]**
+    /// Seed of the ChaCha8 random stream; the same seed gives the same trajectory.
     pub seed: u64,
-    /// Temperature T in energy units (k_B = 1). **[paper]** T = 10.
+    /// Temperature T in energy units (k_B = 1). T = 0 accepts neutral moves with P = ½.
     pub temperature: f64,
-    /// Area-constraint strength λ. **[paper]** λ = 1.
+    /// Area-constraint strength λ.
     pub lambda_area: f64,
-    /// Target area A of every biological cell (sites). **[paper]** A = 40.
+    /// Target area A of every biological cell (sites).
     pub target_cell_area: u32,
-    /// Symmetric contact energies J(τ, τ′), indexed medium/dark/light. **[paper]**
+    /// Symmetric contact energies J(τ, τ′), indexed medium/dark/light.
     pub adhesion_matrix: AdhesionMatrix,
-    /// Copy attempts per lattice site per MCS. **[paper]** 16.
+    /// Copy attempts per lattice site that make up one Monte Carlo step (MCS).
     pub attempts_per_site_per_mcs: u32,
     /// Initial condition (aggregate geometry and type assignment).
     pub initialization: InitializationConfig,
@@ -54,53 +50,83 @@ pub struct SimulationConfig {
 /// Initial condition: a square aggregate of rectangular cells, equilibrated as a single
 /// cell type, then randomly typed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct InitializationConfig {
-    /// Number of cells in the aggregate. **[assumption]** (paper does not state it; ≈10³
-    /// estimated from Fig. 1 and from the edge-boundary fraction in Fig. 2(b)).
+    /// Number of cells in the aggregate.
     pub cell_count: u32,
-    /// Fraction of cells assigned the dark type. **[assumption]** 0.5.
+    /// Exact fraction of cells assigned the dark type after equilibration.
     pub dark_fraction: f64,
-    /// MCS of homotypic equilibration before typing. **[paper]** 400.
+    /// MCS of homotypic equilibration before the cells are typed.
     pub equilibration_mcs: u32,
-    /// Type used for every cell during equilibration. **[assumption]** dark.
+    /// Type carried by every cell during equilibration (dark or light).
     pub equilibration_cell_type: CellType,
     /// Relative jitter of the rectangle cut positions (0 = identical rectangles, 0.5 =
-    /// maximal). **[assumption]** 0.25 — "rectangular cells of various sizes".
+    /// maximal).
     pub size_jitter: f64,
 }
 
-/// Measurement and output protocol of an experiment.
+/// When a run ends and when it is measured.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct ProtocolConfig {
-    /// Length of the sorting run in MCS. **[paper]** 10 000.
+    /// Length of the run in MCS (after the initial condition is built).
     pub simulation_mcs: u64,
-    /// Zero-temperature annealing MCS applied (on a copy) before measuring/displaying.
-    /// **[paper]** 2.
+    /// Zero-temperature annealing MCS applied to a copy of the state before it is measured
+    /// or saved as an annealed snapshot (0 = measure the raw state).
     pub annealing_mcs: u32,
-    /// Times at which full lattice snapshots are saved. **[paper]** Fig. 1 times.
+    /// Times (MCS) at which full lattice snapshots are saved.
     pub snapshot_mcs: Vec<u64>,
-    /// Logarithmically spaced measurement times per decade. **[assumption]**
+    /// Logarithmically spaced measurement times per decade of MCS (0 = none).
     pub samples_per_decade: u32,
-    /// Additional linear sampling interval in MCS (0 = none). **[assumption]**
+    /// Additional linear sampling interval in MCS (0 = none).
     pub sample_interval_mcs: u64,
-    /// Inclusive MCS range of the logarithmic fits of Fig. 2(a). **[paper]** [5, 4000].
-    pub fit_range_mcs: [u64; 2],
 }
 
-/// A named experiment: a simulation plus its measurement protocol.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExperimentConfig {
-    /// Preset / experiment name.
-    pub name: String,
-    /// Free-text description.
-    pub description: String,
-    /// Model and initial condition.
-    pub simulation: SimulationConfig,
-    /// Measurement protocol.
-    pub protocol: ProtocolConfig,
+impl Default for SimulationConfig {
+    /// 400 cells of area 40 on a 200 × 200 periodic lattice with the Moore neighbourhood,
+    /// T = 10, λ = 1, 16 attempts per site per MCS, 400 MCS of homotypic equilibration and
+    /// the contact energies of [`AdhesionMatrix::default`] (dark cells most cohesive).
+    fn default() -> Self {
+        Self {
+            width: 200,
+            height: 200,
+            boundary_condition: BoundaryCondition::Periodic,
+            neighborhood: Neighborhood::Moore,
+            seed: 42,
+            temperature: 10.0,
+            lambda_area: 1.0,
+            target_cell_area: 40,
+            adhesion_matrix: AdhesionMatrix::default(),
+            attempts_per_site_per_mcs: 16,
+            initialization: InitializationConfig::default(),
+        }
+    }
+}
+
+impl Default for InitializationConfig {
+    fn default() -> Self {
+        Self {
+            cell_count: 400,
+            dark_fraction: 0.5,
+            equilibration_mcs: 400,
+            equilibration_cell_type: CellType::Dark,
+            size_jitter: 0.25,
+        }
+    }
+}
+
+impl Default for ProtocolConfig {
+    /// 10 000 MCS, measured 20 times per decade after 2 annealing MCS, with snapshots at
+    /// 0, 1, 100, 1000, 4000 and 10 000 MCS.
+    fn default() -> Self {
+        Self {
+            simulation_mcs: 10_000,
+            annealing_mcs: 2,
+            snapshot_mcs: vec![0, 1, 100, 1000, 4000, 10_000],
+            samples_per_decade: 20,
+            sample_interval_mcs: 0,
+        }
+    }
 }
 
 impl SimulationConfig {
@@ -245,13 +271,6 @@ impl ProtocolConfig {
                 "at least one of samples_per_decade and sample_interval_mcs must be positive",
             ));
         }
-        let [lo, hi] = self.fit_range_mcs;
-        if lo == 0 || lo >= hi {
-            return Err(SimulationError::invalid(
-                "fit_range_mcs",
-                "must satisfy 0 < start < end (log axis)",
-            ));
-        }
         Ok(())
     }
 
@@ -284,138 +303,26 @@ impl ProtocolConfig {
     }
 }
 
-impl ExperimentConfig {
-    /// Validates the simulation and the protocol.
-    pub fn validate(&self) -> Result<()> {
-        self.simulation.validate()?;
-        self.protocol.validate()
-    }
-
-    /// Parses and validates a JSON experiment document.
-    pub fn from_json(json: &str) -> Result<Self> {
-        let config: Self =
-            serde_json::from_str(json).map_err(|e| SimulationError::Parse(e.to_string()))?;
-        config.validate()?;
-        Ok(config)
-    }
-
-    /// Pretty-printed JSON.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("configuration serialises")
-    }
-
-    /// Looks up a built-in preset by name.
-    pub fn preset(name: &str) -> Result<Self> {
-        match name {
-            "graner-glazier-1992" => Ok(Self::graner_glazier_1992()),
-            "graner-glazier-1992-small" => Ok(Self::graner_glazier_1992_small()),
-            other => Err(SimulationError::UnknownPreset(other.to_owned())),
-        }
-    }
-
-    /// Reference reproduction of Graner & Glazier, PRL 69, 2013 (1992).
-    ///
-    /// Published parameters: T = 10, λ = 1, A = 40, J(d,d) = 2, J(d,l) = 11, J(l,l) = 14,
-    /// J(d,M) = J(l,M) = 16, Moore neighbourhood, 1 MCS = 16 × sites, 400 MCS homotypic
-    /// equilibration, 2 annealing MCS at T = 0, snapshots at 0, 1, 100, 1000, 4000 and
-    /// 10 000 MCS, logarithmic fits over [5, 4000] MCS.
-    ///
-    /// Implementation choices: 1024 cells (32 rows × 32 rectangles) on a 300 × 300
-    /// periodic lattice, half dark, seed 42.
-    pub fn graner_glazier_1992() -> Self {
-        Self {
-            name: "graner-glazier-1992".into(),
-            description: "Reproduction of Graner & Glazier, Phys. Rev. Lett. 69, 2013 (1992): \
-                          sorting of a randomly typed, pre-equilibrated aggregate of dark \
-                          (cohesive) and light cells."
-                .into(),
-            simulation: SimulationConfig {
-                width: 300,
-                height: 300,
-                boundary_condition: BoundaryCondition::Periodic,
-                neighborhood: Neighborhood::Moore,
-                seed: 42,
-                temperature: 10.0,
-                lambda_area: 1.0,
-                target_cell_area: 40,
-                adhesion_matrix: AdhesionMatrix::graner_glazier_1992(),
-                attempts_per_site_per_mcs: 16,
-                initialization: InitializationConfig {
-                    cell_count: 1024,
-                    dark_fraction: 0.5,
-                    equilibration_mcs: 400,
-                    equilibration_cell_type: CellType::Dark,
-                    size_jitter: 0.25,
-                },
-            },
-            protocol: ProtocolConfig {
-                simulation_mcs: 10_000,
-                annealing_mcs: 2,
-                snapshot_mcs: vec![0, 1, 100, 1000, 4000, 10_000],
-                samples_per_decade: 20,
-                sample_interval_mcs: 0,
-                fit_range_mcs: [5, 4000],
-            },
-        }
-    }
-
-    /// Same physics with the smaller system proposed in the project specification
-    /// (400 cells on 200 × 200). Used for finite-size comparison and quick runs.
-    pub fn graner_glazier_1992_small() -> Self {
-        let mut config = Self::graner_glazier_1992();
-        config.name = "graner-glazier-1992-small".into();
-        config.description = "Graner & Glazier (1992) parameters on a smaller system \
-                              (400 cells, 200 × 200 lattice) for finite-size comparison."
-            .into();
-        config.simulation.width = 200;
-        config.simulation.height = 200;
-        config.simulation.initialization.cell_count = 400;
-        config
-    }
-}
-
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 
     #[test]
-    fn presets_validate() {
-        for name in PRESET_NAMES {
-            ExperimentConfig::preset(name).unwrap().validate().unwrap();
-        }
-        assert!(matches!(
-            ExperimentConfig::preset("nope"),
-            Err(SimulationError::UnknownPreset(_))
-        ));
+    fn defaults_validate() {
+        SimulationConfig::default().validate().unwrap();
+        ProtocolConfig::default().validate().unwrap();
     }
 
     #[test]
-    fn attempts_per_mcs_uses_sixteen_per_site() {
-        let c = ExperimentConfig::graner_glazier_1992().simulation;
-        assert_eq!(c.attempts_per_mcs(), 16 * 300 * 300);
-    }
-
-    #[test]
-    fn json_roundtrip() {
-        let c = ExperimentConfig::graner_glazier_1992();
-        let parsed = ExperimentConfig::from_json(&c.to_json()).unwrap();
-        assert_eq!(parsed, c);
-    }
-
-    #[test]
-    fn rejects_unknown_fields() {
-        let mut v: serde_json::Value =
-            serde_json::from_str(&ExperimentConfig::graner_glazier_1992().to_json()).unwrap();
-        v["simulation"]["temprature"] = 3.into();
-        assert!(matches!(
-            ExperimentConfig::from_json(&v.to_string()),
-            Err(SimulationError::Parse(_))
-        ));
+    fn attempts_per_mcs_scales_with_sites() {
+        let c = SimulationConfig::default();
+        assert_eq!(c.attempts_per_mcs(), 16 * 200 * 200);
     }
 
     #[test]
     fn rejects_invalid_values() {
-        let base = ExperimentConfig::graner_glazier_1992().simulation;
+        let base = SimulationConfig::default();
         type Mutation = Box<dyn Fn(&mut SimulationConfig)>;
         let cases: Vec<Mutation> = vec![
             Box::new(|c| c.temperature = -1.0),
@@ -430,7 +337,7 @@ mod tests {
             Box::new(|c| c.initialization.equilibration_cell_type = CellType::Medium),
             Box::new(|c| c.initialization.size_jitter = 0.7),
             Box::new(|c| c.seed = MAX_SEED + 1),
-            Box::new(|c| c.width = 300_000),
+            Box::new(|c| c.width = 400_000),
         ];
         for (i, mutate) in cases.iter().enumerate() {
             let mut c = base.clone();
@@ -441,7 +348,7 @@ mod tests {
 
     #[test]
     fn sample_times_are_sorted_unique_and_cover_snapshots() {
-        let p = ExperimentConfig::graner_glazier_1992().protocol;
+        let p = ProtocolConfig::default();
         let t = p.sample_times();
         assert_eq!(t.first(), Some(&0));
         assert_eq!(t.last(), Some(&10_000));
@@ -450,17 +357,19 @@ mod tests {
             assert!(t.contains(s));
         }
         // 20 per decade over four decades, rounded and de-duplicated near t = 1.
-        let in_fit = t.iter().filter(|&&x| (5..=4000).contains(&x)).count();
-        assert!(in_fit > 50, "{in_fit} samples in the fit window");
+        let in_window = t.iter().filter(|&&x| (5..=4000).contains(&x)).count();
+        assert!(in_window > 50, "{in_window} samples between 5 and 4000 MCS");
     }
 
     #[test]
     fn protocol_validation() {
-        let mut p = ExperimentConfig::graner_glazier_1992().protocol;
-        p.fit_range_mcs = [0, 10];
-        assert!(p.validate().is_err());
-        p.fit_range_mcs = [5, 4000];
+        let mut p = ProtocolConfig::default();
         p.snapshot_mcs.push(20_000);
         assert!(p.validate().is_err());
+        let mut p = ProtocolConfig::default();
+        p.samples_per_decade = 0;
+        assert!(p.validate().is_err());
+        p.sample_interval_mcs = 100;
+        p.validate().unwrap();
     }
 }
