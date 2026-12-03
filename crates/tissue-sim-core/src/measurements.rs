@@ -34,7 +34,7 @@
 //! # Required vs optional observables
 //!
 //! Fields documented as *extension* (neighbour-number statistics and fragmented cells) are
-//! research extensions, not part of the reproduction target.
+//! extensions beyond the observables of the original model.
 
 use serde::{Deserialize, Serialize};
 

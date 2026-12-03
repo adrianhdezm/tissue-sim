@@ -118,7 +118,7 @@ impl Simulation {
         }
     }
 
-    /// Changes the temperature (protocol change in reproduction mode).
+    /// Changes the temperature of the running simulation.
     pub fn set_temperature(&mut self, temperature: f64) -> Result<()> {
         validate_temperature(temperature)?;
         self.params.temperature = temperature;
@@ -126,7 +126,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// Changes the area-constraint strength λ (protocol change in reproduction mode).
+    /// Changes the area-constraint strength λ of the running simulation.
     pub fn set_lambda_area(&mut self, lambda: f64) -> Result<()> {
         validate_lambda(lambda)?;
         self.params.lambda_area = lambda;
