@@ -81,7 +81,19 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run test
       - run: pnpm run build
-      - run: pnpm exec playwright install --with-deps chromium
+      # The runner image already ships Chrome's system libraries, so skip
+      # --with-deps (apt mirrors are the slow, flaky part). Tests run headless,
+      # so only the headless shell is needed; cache it per Playwright version.
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium-shell
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --only-shell chromium
       - run: pnpm run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
