@@ -43,9 +43,19 @@ const TINY: &[&str] = &[
 
 #[test]
 fn example_projects_are_valid() {
-    let mut names = Vec::new();
+    // Projects directly in `projects/` (the web app's examples) and one level down (the
+    // projects of a case study, e.g. `projects/glazier-graner-1993/`).
+    let mut paths = Vec::new();
     for entry in std::fs::read_dir(projects_dir()).unwrap() {
         let path = entry.unwrap().path();
+        if path.is_dir() {
+            paths.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+        } else {
+            paths.push(path);
+        }
+    }
+    let mut names = Vec::new();
+    for path in paths {
         if path.extension().is_some_and(|e| e == "yaml") {
             let project = Project::from_yaml(&std::fs::read_to_string(&path).unwrap())
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -58,6 +68,10 @@ fn example_projects_are_valid() {
         }
     }
     assert!(names.len() >= 3, "{names:?}");
+    assert!(
+        names.iter().any(|n| n.starts_with("glazier-graner-1993-")),
+        "case-study projects in subfolders should be checked too: {names:?}"
+    );
 
     // The Graner–Glazier project uses the default physics and protocol on a larger system.
     let gg = Project::from_yaml(&std::fs::read_to_string(example("graner-glazier-1992")).unwrap())

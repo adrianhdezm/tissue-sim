@@ -1,0 +1,42 @@
+# TissueSim project: the checkerboard (negative heterotypic surface tension), Figs. 7–9 and Table I (Sec. III A) of
+# J. A. Glazier & F. Graner, Phys. Rev. E 47, 2128 (1993).
+#
+# Comments mark where each value comes from:
+#   [published]  stated in the article
+#   [choice]     not stated in the article; chosen for this project
+# The case study that uses this project is in
+# docs/case-studies/glazier-graner-1993/.
+version: 1
+name: glazier-graner-1993-checkerboard
+description: >-
+  Two cell types that prefer heterotypic contact (γ(l,d) = −3) mix into a
+  checkerboard with defects.
+reference: "J. A. Glazier and F. Graner, Phys. Rev. E 47, 2128 (1993), doi:10.1103/PhysRevE.47.2128"
+simulation:
+  width: 300                       # [choice] lattice size
+  height: 300                      # [choice]
+  boundary_condition: periodic     # [choice] with a medium margin around the aggregate
+  neighborhood: moore              # [published] next-nearest neighbours
+  seed: 42                         # [choice]
+  temperature: 10.0                # [published]
+  lambda_area: 1.0                 # [published] λ = 1
+  target_cell_area: 40             # [published] A = 40
+  adhesion_matrix:                 # [published] rows/columns: medium, dark, light
+    - [0.0, 12.0, 12.0]            #   J(d,M) = J(l,M) = 12
+    - [12.0, 8.0, 6.0]             #   J(d,d) = 8, J(d,l) = 6
+    - [12.0, 6.0, 10.0]            #   J(l,l) = 10
+  attempts_per_site_per_mcs: 16    # [published] 1 MCS = 16 × sites copy attempts
+  initialization:
+    cell_count: 1024               # [choice] ≈10³ cells (Sec. II A)
+    dark_fraction: 0.5             # [choice] "random assignment of cell types"
+    equilibration_mcs: 400         # [published] Sec. II D 3 (but see the case study)
+    equilibration_cell_type: dark  # [choice]
+    size_jitter: 0.25              # [choice]
+protocol:
+  simulation_mcs: 2000             # [published] length of Figs. 7 and 8
+  annealing_mcs: 2                 # [published] T = 0 annealing before each measurement
+  snapshot_mcs: [0, 10, 100, 1000, 2000]  # [published] Fig. 7 (a)–(d)
+  samples_per_decade: 20           # [choice]
+  sample_interval_mcs: 0           # [choice]
+analysis:
+  summary_mcs: [1, 10, 100, 1000, 2000]  # [choice]

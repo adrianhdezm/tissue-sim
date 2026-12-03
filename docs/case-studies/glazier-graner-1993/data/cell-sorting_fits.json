@@ -1,0 +1,61 @@
+{
+  "annealed": {
+    "fraction_dark_dark": {
+      "intercept": 0.25607402321221173,
+      "observations": 60,
+      "r_squared": 0.9870767275348816,
+      "slope": 0.061851582386679066,
+      "t_max": 4000.0,
+      "t_min": 5.0
+    },
+    "fraction_dark_light": {
+      "intercept": 0.49134869807596837,
+      "observations": 60,
+      "r_squared": 0.9887382428805557,
+      "slope": -0.11846765763350879,
+      "t_max": 4000.0,
+      "t_min": 5.0
+    },
+    "fraction_light_light": {
+      "intercept": 0.19344681479147996,
+      "observations": 60,
+      "r_squared": 0.9899600446192716,
+      "slope": 0.05647707063018173,
+      "t_max": 4000.0,
+      "t_min": 5.0
+    }
+  },
+  "model": "y = intercept + slope * log10(t / MCS)",
+  "range_mcs": [
+    5,
+    4000
+  ],
+  "raw": {
+    "fraction_dark_dark": {
+      "intercept": 0.3360338432352222,
+      "observations": 60,
+      "r_squared": 0.9826810180074412,
+      "slope": 0.06491924127531844,
+      "t_max": 4000.0,
+      "t_min": 5.0
+    },
+    "fraction_dark_light": {
+      "intercept": 0.43369603629996334,
+      "observations": 60,
+      "r_squared": 0.9870456754098321,
+      "slope": -0.10620971233843232,
+      "t_max": 4000.0,
+      "t_min": 5.0
+    },
+    "fraction_light_light": {
+      "intercept": 0.17814370806929752,
+      "observations": 60,
+      "r_squared": 0.9878544588844994,
+      "slope": 0.0421287411581661,
+      "t_max": 4000.0,
+      "t_min": 5.0
+    }
+  },
+  "seed": 42,
+  "series": "annealed"
+}
