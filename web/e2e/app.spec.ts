@@ -1,33 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { type Download, type Page, expect, test } from '@playwright/test';
-
-/** Sets a form field and commits it (fires `change`). */
-async function setField(page: Page, id: string, value: string): Promise<void> {
-  const input = page.locator(`#field-${id}`);
-  await input.fill(value);
-  await input.dispatchEvent('change');
-}
-
-async function waitStatus(page: Page, text: RegExp): Promise<void> {
-  await expect(page.locator('#status')).toHaveText(text);
-}
-
-/** A tiny system so browser tests run in seconds. */
-async function configureSmall(page: Page, seed = '7'): Promise<void> {
-  await page.goto('./');
-  await waitStatus(page, /^Ready · 0 MCS$/);
-  await setField(page, 'width', '80');
-  await setField(page, 'height', '80');
-  await setField(page, 'cells', '64');
-  await setField(page, 'equilibration', '20');
-  await setField(page, 'seed', seed);
-  await setField(page, 'duration', '400');
-  await page.locator('#btn-apply').click();
-  await waitStatus(page, /^Ready · 0 MCS$/);
-}
-
-async function clockMcs(page: Page): Promise<number> {
-  return Number(await page.locator('#clock').getAttribute('data-mcs'));
-}
 
 async function downloadBytes(download: Download): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -35,131 +9,160 @@ async function downloadBytes(download: Download): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-test('opens the first example project and builds its initial condition', async ({ page }) => {
+async function waitStatus(page: Page, status: string, mcs?: number): Promise<void> {
+  await expect(page.locator('#status')).toHaveText(status);
+  if (mcs !== undefined) await expect(page.locator('#clock')).toHaveAttribute('data-mcs', String(mcs));
+}
+
+async function openApp(page: Page): Promise<void> {
   await page.goto('./');
+  await waitStatus(page, 'Ready', 0);
+}
+
+/** Fills a field of the New project form, opening its tab first. */
+async function fill(page: Page, group: string, values: Record<string, string>): Promise<void> {
+  await page.locator(`#group-${group}`).click();
+  for (const [id, value] of Object.entries(values)) await page.locator(`#field-${id}`).fill(value);
+}
+
+/** A tiny project (80 × 80, 64 cells) so browser tests run in seconds. */
+async function createSmall(page: Page, { name = 'small', seed = '7' } = {}): Promise<void> {
+  await openApp(page);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.locator('#field-name').fill(name);
+  await fill(page, 'lattice', { width: '80', height: '80' });
+  await fill(page, 'cells', { cells: '64', equilibration: '20', seed });
+  await fill(page, 'protocol', { duration: '400' });
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#project-name')).toHaveText(name);
+  await waitStatus(page, 'Ready', 0);
+}
+
+async function setStep(page: Page, mcs: number): Promise<void> {
+  await page.locator('#btn-playback').click();
+  await page.locator(`#step-${String(mcs)}`).click();
+  await page.keyboard.press('Escape');
+}
+
+async function projectMenu(page: Page, item: string | RegExp, submenu?: string): Promise<void> {
+  await page.locator('[aria-label^="Actions for"]').click();
+  if (submenu) {
+    await page.getByRole('menuitem', { name: submenu }).hover();
+  }
+  await page.getByRole('menuitem', { name: item }).click();
+}
+
+test('opens the first example project and builds its initial condition', async ({ page }) => {
+  await openApp(page);
   await expect(page.locator('#project-name')).toHaveText('quick-demo');
-  await waitStatus(page, /^Ready · 0 MCS$/);
   await expect(page.locator('#stat-cells')).toHaveText('144 (72 / 72)');
-  await expect(page.locator('#project-modified')).toBeHidden();
-  // Every parameter is editable: there is no locked reference mode.
-  await expect(page.locator('#field-temperature')).toBeEnabled();
-  await expect(page.locator('#field-j-12')).toBeEnabled();
-  const examples = await page.locator('#examples option').allTextContents();
-  expect(examples).toEqual(expect.arrayContaining(['quick-demo', 'graner-glazier-1992', 'graner-glazier-1992-400-cells']));
-  await expect(page.locator('#btn-start')).toBeEnabled();
-  await expect(page.locator('#btn-continue')).toBeDisabled();
+  const projects = page.getByRole('navigation', { name: 'Project list' }).getByRole('button', { name: /^[a-z]/ });
+  await expect(projects).toHaveText(['quick-demo', 'graner-glazier-1992-400-cells', 'graner-glazier-1992']);
+  await expect(page.locator('#btn-play')).toBeEnabled();
   await expect(page.locator('#btn-stop')).toBeDisabled();
 });
 
-test('start, pause, continue and stop drive the run', async ({ page }) => {
-  await configureSmall(page);
-  await page.locator('#btn-start').click();
-  await expect.poll(() => clockMcs(page)).toBeGreaterThan(5);
+test('run, pause, continue and stop drive the run', async ({ page }) => {
+  await createSmall(page);
+  await page.locator('#btn-play').click();
+  await waitStatus(page, 'Running');
   await page.locator('#btn-pause').click();
-  await waitStatus(page, /^Paused/);
-  const paused = await clockMcs(page);
-  await page.waitForTimeout(600);
-  expect(await clockMcs(page)).toBe(paused);
+  await waitStatus(page, 'Paused');
+  const paused = Number(await page.locator('#clock').getAttribute('data-mcs'));
+  expect(paused).toBeGreaterThan(0);
   await expect(page.locator('#stat-speed')).not.toHaveText('—');
-
-  await page.locator('#btn-continue').click();
-  await expect.poll(() => clockMcs(page)).toBeGreaterThan(paused);
+  await page.locator('#btn-play').click();
+  await waitStatus(page, 'Running');
   await page.locator('#btn-stop').click();
-  await waitStatus(page, /^Stopped · \d+ MCS$/);
-  const stopped = await clockMcs(page);
-  await page.waitForTimeout(400);
-  expect(await clockMcs(page)).toBe(stopped);
-  await expect(page.locator('#btn-continue')).toBeDisabled();
+  await waitStatus(page, 'Stopped');
+  await expect(page.locator('#btn-play')).toBeDisabled();
   await expect(page.locator('#btn-step')).toBeDisabled();
-
-  // Start after a stop begins a new run from the initial condition.
-  await page.locator('#btn-start').click();
-  await waitStatus(page, /^Running/);
-  await page.locator('#btn-pause').click();
-  await waitStatus(page, /^Paused/);
-  expect(await clockMcs(page)).toBeLessThan(stopped + 400);
+  // Reset starts the same project again from t = 0.
+  await page.locator('#btn-reset').click();
+  await waitStatus(page, 'Ready', 0);
 });
 
 test('the run completes at the project duration', async ({ page }) => {
-  await configureSmall(page);
-  await setField(page, 'duration', '30');
-  await page.locator('#btn-start').click();
-  await waitStatus(page, /^Completed · 30 MCS$/);
-  await expect(page.locator('#btn-start')).toBeEnabled();
+  await createSmall(page);
+  await page.locator('#btn-play').click();
+  await waitStatus(page, 'Completed', 400);
+  await expect(page.locator('#btn-play')).toBeDisabled();
 });
 
-test('single step advances exactly the requested number of MCS', async ({ page }) => {
-  await configureSmall(page);
+test('a step advances exactly the chosen number of MCS', async ({ page }) => {
+  await createSmall(page);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 1 MCS$/);
-  expect(await clockMcs(page)).toBe(1);
-  await page.locator('#step-size').fill('10');
+  await waitStatus(page, 'Paused', 1);
+  await setStep(page, 10);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 11 MCS$/);
-  expect(await clockMcs(page)).toBe(11);
+  await waitStatus(page, 'Paused', 11);
 });
 
-test('reset reproduces the trajectory of the requested seed', async ({ page }) => {
-  await configureSmall(page, '123');
-  await page.locator('#step-size').fill('5');
+test('reset reproduces the trajectory; a different seed changes it', async ({ page }) => {
+  await createSmall(page);
+  await setStep(page, 10);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 5 MCS$/);
+  await waitStatus(page, 'Paused', 10);
   const first = await page.locator('#stat-hash').textContent();
   await page.locator('#btn-reset').click();
-  await waitStatus(page, /^Ready · 0 MCS$/);
+  await waitStatus(page, 'Ready', 0);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 5 MCS$/);
+  await waitStatus(page, 'Paused', 10);
   expect(await page.locator('#stat-hash').textContent()).toBe(first);
-  await setField(page, 'seed', '124');
-  await page.locator('#btn-apply').click();
-  await waitStatus(page, /^Ready · 0 MCS$/);
+
+  // Adapt: a new project with another seed; the original stays as it is.
+  await projectMenu(page, 'Adapt…');
+  await expect(page.locator('#field-name')).toHaveValue('small-2');
+  await fill(page, 'cells', { seed: '8' });
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#project-name')).toHaveText('small-2');
+  await waitStatus(page, 'Ready', 0);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 5 MCS$/);
+  await waitStatus(page, 'Paused', 10);
   expect(await page.locator('#stat-hash').textContent()).not.toBe(first);
+  await page.getByRole('button', { name: 'small', exact: true }).click();
+  await expect(page.locator('#project-name')).toHaveText('small');
+  await projectMenu(page, 'Configuration');
+  await expect(page.locator('#value-seed')).toHaveText('7');
 });
 
 test('canvas displays the simulated lattice', async ({ page }) => {
-  await configureSmall(page);
-  await page.locator('#color-mode').selectOption('grayscale');
-  // The canvas redraws on the next animation frame.
-  const readCounts = () => page.locator('#lattice').evaluate((canvas: HTMLCanvasElement) => {
-    const ctx = canvas.getContext('2d')!;
-    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    let dark = 0;
-    let light = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
-      if (r === 24 && g === 24 && b === 24) dark++;
-      if (r === 208 && g === 208 && b === 208) light++;
-    }
-    return { dark, light };
-  });
+  await createSmall(page);
+  await page.locator('#color-grayscale').click();
+  const readCounts = () =>
+    page.locator('#lattice').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!;
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let dark = 0;
+      let light = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+        if (r === 24 && g === 24 && b === 24) dark++;
+        if (r === 208 && g === 208 && b === 208) light++;
+      }
+      return { dark, light };
+    });
   await expect.poll(async () => (await readCounts()).light).toBeGreaterThan(500);
   const counts = await readCounts();
-  // Grayscale palette: both populations are present in roughly equal numbers.
   expect(counts.dark).toBeGreaterThan(500);
-  expect(counts.light).toBeGreaterThan(500);
   expect(counts.dark / counts.light).toBeGreaterThan(0.5);
   expect(counts.dark / counts.light).toBeLessThan(2);
 });
 
-test('plots and CSV export contain measured observations', async ({ page }) => {
-  await configureSmall(page);
-  await page.locator('#step-size').fill('20');
+test('charts and CSV export contain measured observations', async ({ page }) => {
+  await createSmall(page);
+  await setStep(page, 10);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 20 MCS$/);
+  await waitStatus(page, 'Paused', 10);
+  await page.locator('#btn-step').click();
+  await waitStatus(page, 'Paused', 20);
   await expect(page.locator('#sample-count')).toHaveText(/annealed/);
-  await expect
-    .poll(() =>
-      page.locator('[data-plot="internal"]').evaluate((el) => {
-        const data = (el as unknown as { data?: { x: number[] }[] }).data;
-        return data?.[0]?.x.length ?? 0;
-      }),
-    )
-    .toBeGreaterThan(5);
+  await page.locator('#view-charts').click();
+  await expect.poll(async () => Number(await page.locator('[data-plot="internal"]').getAttribute('data-points'))).toBeGreaterThan(5);
+  await expect(page.locator('[data-plot="internal"] .recharts-line path').first()).toBeVisible();
 
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-export-csv').click()]);
-  expect(download.suggestedFilename()).toBe('quick-demo-seed7-measurements-annealed.csv');
+  const [download] = await Promise.all([page.waitForEvent('download'), projectMenu(page, /Measurements/, 'Export')]);
+  expect(download.suggestedFilename()).toBe('small-seed7-measurements-annealed.csv');
   const lines = (await downloadBytes(download)).toString('utf8').trim().split('\n');
   const header = lines[0]!.split(',');
   const col = (name: string) => header.indexOf(name);
@@ -178,103 +181,127 @@ test('plots and CSV export contain measured observations', async ({ page }) => {
 });
 
 test('invalid parameters are reported clearly', async ({ page }) => {
-  await configureSmall(page);
-  await setField(page, 'width', '2');
+  await openApp(page);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await fill(page, 'lattice', { width: '2' });
   await expect(page.locator('#error-width')).toHaveText(/≥ 3/);
-  await setField(page, 'width', '80');
-  await expect(page.locator('#error-width')).toHaveText('');
-  // Valid syntax but physically impossible: the Rust engine rejects it in the worker.
-  await setField(page, 'cells', '5000');
-  await page.locator('#btn-apply').click();
-  await expect(page.locator('#error-banner')).toBeVisible();
-  await expect(page.locator('#error-text')).toHaveText(/Invalid project — .*does not fit/);
-  // The previous simulation is still usable.
-  await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 1 MCS$/);
+  await expect(page.locator('#btn-create')).toBeDisabled();
+  await page.locator('#field-width').fill('30');
+  await expect(page.locator('#error-width')).toHaveCount(0);
+  // Rejected by the engine: the cells do not fit on the lattice.
+  await fill(page, 'lattice', { height: '30' });
+  await fill(page, 'cells', { cells: '900' });
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#submit-error')).toHaveText(/does not fit/);
+  await expect(page.getByRole('dialog')).toBeVisible();
 });
 
-test('projects are saved as YAML and opened from files', async ({ page }) => {
-  await configureSmall(page);
-  await setField(page, 'name', 'My sorting run');
-  await setField(page, 'temperature', '6');
-  await expect(page.locator('#project-name')).toHaveText('My sorting run');
-  await expect(page.locator('#project-modified')).toBeVisible();
-
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-save').click()]);
-  expect(download.suggestedFilename()).toBe('my-sorting-run.yaml');
+test('projects export as YAML and import from files', async ({ page }) => {
+  await openApp(page);
+  const [download] = await Promise.all([page.waitForEvent('download'), projectMenu(page, 'Project file', 'Export')]);
+  expect(download.suggestedFilename()).toBe('quick-demo.yaml');
   const yaml = (await downloadBytes(download)).toString('utf8');
-  expect(yaml).toMatch(/^# TissueSim project\nversion: 1\nname: My sorting run\n/);
-  expect(yaml).toContain('  temperature: 6.0\n');
-  expect(yaml).toContain('    cell_count: 64\n');
-  await expect(page.locator('#project-modified')).toBeHidden();
+  expect(yaml).toMatch(/^# TissueSim project\nversion: 1\nname: quick-demo\n/);
 
-  // Open an edited copy of the file.
-  const edited = yaml.replace('name: My sorting run', 'name: reopened').replace('seed: 7', 'seed: 99');
-  await page.locator('#file-input').setInputFiles({ name: 'reopened.yaml', mimeType: 'application/x-yaml', buffer: Buffer.from(edited) });
-  await expect(page.locator('#project-name')).toHaveText('reopened');
-  await expect(page.locator('#field-seed')).toHaveValue('99');
-  await expect(page.locator('#field-temperature')).toHaveValue('6');
-  await waitStatus(page, /^Ready · 0 MCS$/);
-
-  // Malformed files are rejected with the parser's message; the project stays open.
+  const edited = yaml.replace('name: quick-demo', 'name: reopened').replace(/seed: \d+/, 'seed: 99').replace(/temperature: [\d.]+/, 'temperature: 6');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.locator('#tab-import').click();
   await page.locator('#file-input').setInputFiles({ name: 'bad.yaml', mimeType: 'application/x-yaml', buffer: Buffer.from('name: x\nsimulation:\n  temprature: 3\n') });
-  await expect(page.locator('#error-text')).toHaveText(/Could not open bad\.yaml: .*temprature/);
+  await expect(page.locator('#import-error')).toHaveText(/Could not open bad\.yaml: .*temprature/);
+  await page.locator('#file-input').setInputFiles({ name: 'reopened.yaml', mimeType: 'application/x-yaml', buffer: Buffer.from(edited) });
+  await expect(page.locator('#import-summary')).toContainText('reopened');
+  await page.getByRole('button', { name: 'Review all parameters' }).click();
+  await page.locator('#group-physics').click();
+  await expect(page.locator('#field-temperature')).toHaveValue('6');
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#project-name')).toHaveText('reopened');
+  await projectMenu(page, 'Configuration');
+  await expect(page.locator('#value-seed')).toHaveText('99');
+  await expect(page.locator('#value-temperature')).toHaveText('6');
+
+  // Projects persist in the browser.
+  await page.reload();
   await expect(page.locator('#project-name')).toHaveText('reopened');
 });
 
-test('example projects can be opened from the menu', async ({ page }) => {
-  await page.goto('./');
-  await waitStatus(page, /^Ready · 0 MCS$/);
-  await page.locator('#examples').selectOption('graner-glazier-1992-400-cells');
+test('deleting a project opens the next one', async ({ page }) => {
+  await openApp(page);
+  await projectMenu(page, 'Delete project…');
+  await page.locator('#btn-confirm-delete').click();
   await expect(page.locator('#project-name')).toHaveText('graner-glazier-1992-400-cells');
-  await expect(page.locator('#field-reference')).toHaveValue(/Graner/);
-  await expect(page.locator('#field-cells')).toHaveValue('400');
+  await expect(page.getByRole('button', { name: 'quick-demo', exact: true })).toHaveCount(0);
 });
 
 test('a finished run can be replayed and scrubbed', async ({ page }) => {
-  await configureSmall(page);
-  await page.locator('#step-size').fill('30');
-  await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 30 MCS$/);
+  await createSmall(page);
+  await setStep(page, 10);
+  for (const mcs of [10, 20, 30]) {
+    await page.locator('#btn-step').click();
+    await waitStatus(page, 'Paused', mcs);
+  }
   await page.locator('#btn-stop').click();
-  await waitStatus(page, /^Stopped · 30 MCS$/);
-  await expect(page.locator('#timeline-label')).toHaveText(/recorded up to 30 MCS \(31 frames, every 1 MCS\)/);
+  await waitStatus(page, 'Stopped', 30);
+  await expect(page.locator('#timeline-label')).toHaveAttribute('title', /recorded up to 30 MCS \(31 frames, every 1 MCS\)/);
 
   await page.locator('#btn-replay').click();
-  await expect(page.locator('#timeline-label')).toHaveText(/^Replay/);
-  await expect(page.locator('#clock')).toHaveText(/^replay · t = /);
+  await expect(page.locator('#replay-badge')).toBeVisible();
   // Playback reaches the end of the recording at 30 fps in about a second.
-  await expect(page.locator('#timeline-label')).toHaveText(/^Replay · t = 30 \/ 30 MCS/);
-  await expect(page.locator('#btn-replay')).toHaveText('⟲ Replay');
+  await expect(page.locator('#replay-badge')).toHaveText('Replay · t = 30 MCS');
+  await expect(page.locator('#btn-replay')).toHaveAttribute('aria-label', 'Replay the recorded run');
 
-  await page.locator('#timeline').fill('12');
-  await expect(page.locator('#clock')).toHaveText('replay · t = 12 MCS');
-  expect(await clockMcs(page)).toBe(12);
-
-  await page.locator('#btn-live').click();
-  await expect(page.locator('#clock')).toHaveText('t = 30 MCS');
-  await expect(page.locator('#timeline-label')).toHaveText(/^Live/);
+  const thumb = page.getByRole('slider', { name: 'Time' });
+  await thumb.focus();
+  await page.keyboard.press('Home');
+  await expect(page.locator('#replay-badge')).toHaveText('Replay · t = 0 MCS');
+  // The run's own time is unchanged while replaying.
+  await expect(page.locator('#clock')).toHaveAttribute('data-mcs', '30');
 });
 
 test('the recording exports as a WebM video and results as a zip', async ({ page }) => {
-  await configureSmall(page);
-  await page.locator('#step-size').fill('10');
+  await createSmall(page);
+  await setStep(page, 10);
   await page.locator('#btn-step').click();
-  await waitStatus(page, /^Paused · 10 MCS$/);
+  await waitStatus(page, 'Paused', 10);
 
-  const [video] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), page.locator('#btn-export-video').click()]);
-  expect(video.suggestedFilename()).toBe('quick-demo-seed7.webm');
+  const [video] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), projectMenu(page, /Replay video/, 'Export')]);
+  expect(video.suggestedFilename()).toBe('small-seed7.webm');
   const webm = await downloadBytes(video);
   expect(webm.length).toBeGreaterThan(1000);
-  // EBML header of a Matroska/WebM file.
   expect(webm.subarray(0, 4).toString('hex')).toBe('1a45dfa3');
 
-  const [zip] = await Promise.all([page.waitForEvent('download'), page.locator('#btn-export-results').click()]);
-  expect(zip.suggestedFilename()).toBe('quick-demo-seed7-results.zip');
+  const [zip] = await Promise.all([page.waitForEvent('download'), projectMenu(page, /All results/, 'Export')]);
+  expect(zip.suggestedFilename()).toBe('small-seed7-results.zip');
   const bytes = await downloadBytes(zip);
   expect(bytes.subarray(0, 2).toString()).toBe('PK');
   const text = bytes.toString('latin1');
   for (const name of ['project.yaml', 'measurements.csv', 'metadata.json', 'final_state.json', 'final_state.png']) {
-    expect(text).toContain(`quick-demo-seed7/${name}`);
+    expect(text).toContain(`small-seed7/${name}`);
   }
+});
+
+test('graner-glazier-1992 reproduces the published case study exactly', async ({ page }) => {
+  test.setTimeout(300_000);
+  const reference = readFileSync(
+    fileURLToPath(new URL('../../docs/case-studies/graner-glazier-1992/data/measurements_annealed_seed42.csv', import.meta.url)),
+    'utf8',
+  ).split('\n');
+
+  await openApp(page);
+  await page.getByRole('button', { name: 'graner-glazier-1992', exact: true }).click();
+  await expect(page.locator('#project-name')).toHaveText('graner-glazier-1992');
+  await waitStatus(page, 'Ready', 0);
+  await expect(page.locator('#stat-cells')).toHaveText('1,024 (512 / 512)');
+  await setStep(page, 10);
+  await page.locator('#btn-step').click();
+  await waitStatus(page, 'Paused', 10);
+
+  await page.locator('#view-charts').click();
+  await expect(page.locator('#kpi-agreement')).toHaveText(/^(\d+) \/ \1$/);
+  await expect(page.locator('#kpi-agreement + span')).toHaveText('samples identical to the case study');
+
+  const [download] = await Promise.all([page.waitForEvent('download'), projectMenu(page, /Measurements/, 'Export')]);
+  expect(download.suggestedFilename()).toBe('graner-glazier-1992-seed42-measurements-annealed.csv');
+  const lines = (await downloadBytes(download)).toString('utf8').trim().split('\n');
+  expect(lines.length).toBeGreaterThan(10);
+  expect(lines).toEqual(reference.slice(0, lines.length));
 });

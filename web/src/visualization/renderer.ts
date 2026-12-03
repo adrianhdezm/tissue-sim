@@ -85,35 +85,52 @@ export class LatticeRenderer {
   private readonly buffer: HTMLCanvasElement;
   private bufferDirty = true;
   private drag: { x: number; y: number; panX: number; panY: number } | null = null;
+  private readonly resizeObserver: ResizeObserver;
+  private readonly controller = new AbortController();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.buffer = document.createElement('canvas');
+    const options = { signal: this.controller.signal };
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
       this.zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - rect.left, e.clientY - rect.top);
-    }, { passive: false });
+    }, { passive: false, signal: this.controller.signal });
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
       this.drag = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
-    });
+    }, options);
     canvas.addEventListener('pointermove', (e) => {
       if (!this.drag) return;
       this.panX = this.drag.panX + e.clientX - this.drag.x;
       this.panY = this.drag.panY + e.clientY - this.drag.y;
       this.draw();
-    });
+    }, options);
     const endDrag = (): void => {
       this.drag = null;
     };
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerup', endDrag, options);
+    canvas.addEventListener('pointercancel', endDrag, options);
     canvas.addEventListener('dblclick', () => {
       this.resetView();
-    });
-    new ResizeObserver(() => {
+    }, options);
+    this.resizeObserver = new ResizeObserver(() => {
       this.draw();
-    }).observe(canvas);
+    });
+    this.resizeObserver.observe(canvas);
+  }
+
+  /** Detaches every listener (the canvas is about to leave the page). */
+  dispose(): void {
+    this.controller.abort();
+    this.resizeObserver.disconnect();
+  }
+
+  /** Shows nothing until the next frame arrives (a new run is being built). */
+  clear(): void {
+    this.frame = null;
+    this.bufferDirty = true;
+    this.draw();
   }
 
   setFrame(frame: LatticeFrame): void {

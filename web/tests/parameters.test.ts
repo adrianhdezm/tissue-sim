@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FIELDS, type FormState, parseField, savedInProject } from '../src/ui/parameters';
-import { project, settings } from './fakes';
 
-const field = (id: string) => FIELDS.find((f) => f.id === id)!;
-const state = (): FormState => ({ project: project(), settings: settings() });
+import { FIELDS, applyTexts, field, fieldTexts, parseField, sameModel } from '../src/project/fields';
+import { project } from './fakes';
 
-describe('parameter validation', () => {
+describe('project fields', () => {
   it('accepts valid values and rejects malformed ones', () => {
     expect(parseField(field('width'), '200')).toEqual({ ok: true, value: 200 });
     expect(parseField(field('width'), '2')).toMatchObject({ ok: false });
@@ -15,7 +13,6 @@ describe('parameter validation', () => {
     expect(parseField(field('temperature'), '-1')).toMatchObject({ ok: false });
     expect(parseField(field('dark-fraction'), '1.2')).toMatchObject({ ok: false });
     expect(parseField(field('boundary'), 'mobius')).toMatchObject({ ok: false });
-    expect(parseField(field('annealed'), false)).toEqual({ ok: true, value: false });
   });
 
   it('validates project metadata and lists', () => {
@@ -28,38 +25,63 @@ describe('parameter validation', () => {
     expect(parseField(field('snapshots'), '-4')).toMatchObject({ ok: false });
   });
 
-  it('every field declares a scope; viewer settings are not part of the project', () => {
-    for (const f of FIELDS) expect(['live', 'reset', 'meta']).toContain(f.scope);
-    expect(field('temperature').scope).toBe('live');
-    expect(field('duration').scope).toBe('live');
-    expect(field('seed').scope).toBe('reset');
-    expect(field('name').scope).toBe('meta');
-    expect(savedInProject(field('speed'))).toBe(false);
-    expect(savedInProject(field('temperature'))).toBe(true);
+  it('only metadata is editable on an existing project; everything else is the model', () => {
+    const meta = FIELDS.filter((f) => f.scope === 'meta').map((f) => f.id);
+    expect(meta).toEqual(['name', 'description', 'reference']);
+    for (const f of FIELDS) expect(['meta', 'model']).toContain(f.scope);
+    expect(FIELDS.some((f) => f.id === 'speed' || f.id === 'annealed')).toBe(false);
   });
 
   it('keeps the adhesion matrix symmetric', () => {
-    const s = state();
-    field('j-12').set(s, 9);
-    expect(s.project.simulation.adhesion_matrix[1]![2]).toBe(9);
-    expect(s.project.simulation.adhesion_matrix[2]![1]).toBe(9);
+    const p = project();
+    field('j-12').set(p, 9);
+    expect(p.simulation.adhesion_matrix[1]![2]).toBe(9);
+    expect(p.simulation.adhesion_matrix[2]![1]).toBe(9);
   });
 
   it('shortening the duration drops snapshot times beyond it', () => {
-    const s = state();
-    expect(s.project.protocol.snapshot_mcs).toEqual([0, 1, 50]);
-    field('duration').set(s, 20);
-    expect(s.project.protocol.simulation_mcs).toBe(20);
-    expect(s.project.protocol.snapshot_mcs).toEqual([0, 1]);
+    const p = project();
+    expect(p.protocol.snapshot_mcs).toEqual([0, 1, 50]);
+    field('duration').set(p, 20);
+    expect(p.protocol.simulation_mcs).toBe(20);
+    expect(p.protocol.snapshot_mcs).toEqual([0, 1]);
   });
 
   it('removes empty optional metadata instead of storing blanks', () => {
-    const s = state();
-    field('reference').set(s, 'A. Author (2000)');
-    expect(s.project.reference).toBe('A. Author (2000)');
-    field('reference').set(s, '');
-    expect('reference' in s.project).toBe(false);
-    field('description').set(s, '');
-    expect('description' in s.project).toBe(false);
+    const p = project();
+    field('reference').set(p, 'A. Author (2000)');
+    expect(p.reference).toBe('A. Author (2000)');
+    field('reference').set(p, '');
+    expect('reference' in p).toBe(false);
+    field('description').set(p, '');
+    expect('description' in p).toBe(false);
+  });
+});
+
+describe('form texts', () => {
+  it('round-trips a project through its texts without changing it', () => {
+    const p = project();
+    const result = applyTexts(p, fieldTexts(p));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.project).toEqual(p);
+  });
+
+  it('applies edits to a copy and reports every invalid field', () => {
+    const p = project();
+    const ok = applyTexts(p, { temperature: '6', seed: '99' });
+    expect(ok.ok && ok.project.simulation.temperature).toBe(6);
+    expect(p.simulation.temperature).not.toBe(6);
+    const bad = applyTexts(p, { width: '2', temperature: 'hot' });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(Object.keys(bad.errors).sort()).toEqual(['temperature', 'width']);
+  });
+
+  it('compares models while ignoring metadata', () => {
+    const a = project();
+    const renamed = { ...structuredClone(a), name: 'other', description: 'x' };
+    expect(sameModel(a, renamed)).toBe(true);
+    const reseeded = structuredClone(a);
+    reseeded.simulation.seed += 1;
+    expect(sameModel(a, reseeded)).toBe(false);
   });
 });

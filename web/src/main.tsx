@@ -1,0 +1,35 @@
+import './styles/globals.css';
+
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import { App } from './App';
+import { TooltipProvider } from './components/ui/tooltip';
+import { Engine } from './engine/engine';
+import { StoreProvider } from './state/context';
+
+// One engine (and one simulation worker) for the page, created outside React so that
+// StrictMode's double rendering never starts a second worker.
+const engine = new Engine();
+
+// Space toggles run ⇄ pause, unless the focus is in a control that uses the key.
+window.addEventListener('keydown', (event) => {
+  if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, button, select, [role="slider"], [role="menu"], [role="dialog"], [contenteditable="true"]')) return;
+  event.preventDefault();
+  engine.togglePlay();
+});
+
+const root = document.getElementById('root');
+if (!root) throw new Error('Missing #root element.');
+
+createRoot(root).render(
+  <StrictMode>
+    <StoreProvider engine={engine}>
+      <TooltipProvider delay={300}>
+        <App />
+      </TooltipProvider>
+    </StoreProvider>
+  </StrictMode>,
+);
