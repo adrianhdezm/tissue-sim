@@ -59,11 +59,22 @@ the final state digest is `ef15d93cb0c44fe2`
 
 The case-study data were first produced before the project format existed, by a build
 that named the configuration `"experiment": "graner-glazier-1992"`. They were then
-regenerated from scratch with the project-based CLI at commit `f63bae7` (recorded in
-every `metadata.json`), and the old outputs were removed. The regenerated sweep
-summaries and the seed-42 annealed measurement series are byte-identical to the earlier
-ones, and the seed-42 final digest is unchanged. The refactoring to projects did not
-change a single trajectory.
+regenerated from scratch, with the commands in the
+[case study](case-studies/graner-glazier-1992/reproduction.md#1-what-was-run), by the
+project-based CLI at commit `f63bae7` (recorded in every `metadata.json`). The old
+outputs were removed. Compared with them:
+
+* the seed-42 final digest (`ef15d93cb0c44fe2`) and its annealed measurement series are
+  byte-identical;
+* every boundary fraction in the four sweep summaries is identical, and every fit
+  coefficient agrees to within 5 × 10⁻¹⁶ (relative), which is floating-point rounding.
+
+The refactoring to projects therefore did not change a single trajectory. The summaries
+were rebuilt with `tissue-sim summarize DIR --analysis PROJECT` after
+`analysis.summary_mcs` was added to the Graner–Glazier projects. That field restores
+the summary times of the original reports (1, 5, 100, 300, 1000, 4000 and 10 000 MCS,
+snapped to the nearest sample, so 300 is reported as `t316`). Running the sweeps from
+the current project files writes the same summaries directly.
 
 ## In the browser
 

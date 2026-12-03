@@ -1,7 +1,7 @@
 {
   "attempts_per_mcs": 1440000,
   "conventions": [
-    "1 MCS = attempts_per_site_per_mcs x width x height copy attempts (paper: 16 per site); null moves count",
+    "1 MCS = attempts_per_site_per_mcs x width x height copy attempts; null moves count",
     "Proposal: uniform random target site, uniform random neighbour direction (same neighbourhood as H)",
     "Acceptance: T>0 Metropolis exp(-dH/T); T=0 rule 1 / 0.5 / 0 for dH <0 / =0 / >0 (|dH|<=1e-9 counts as 0)",
     "Hamiltonian bonds: unordered neighbour pairs counted once, all weights 1; same-cell pairs contribute 0",
@@ -12,26 +12,23 @@
     "Boundary length: Cauchy-Crofton weighted 8-neighbour pair count (axial pi/8, diagonal pi/(8 sqrt 2)), independent of the Hamiltonian neighbourhood",
     "Initial condition: jittered rectangular tiling of a square aggregate, homotypic equilibration, exact-count random typing, clock reset to t=0"
   ],
-  "experiment": "graner-glazier-1992",
   "final_state_hash": "ef15d93cb0c44fe2",
-  "git_commit": "a5f0e263096b-dirty",
-  "implementation_changes": [],
-  "mode": "reproduction",
+  "git_commit": "f63bae7856c4",
   "performance": {
-    "attempts_per_second": 42773046.68184228,
+    "attempts_per_second": 44411168.67286532,
     "equilibration_attempts": 576000000,
-    "initialization_seconds": 15.842690458,
-    "measurement_seconds": 4.569858749,
+    "initialization_seconds": 14.617485894,
+    "measurement_seconds": 4.038465839000001,
     "samples": 72,
     "sorting_attempts": 14400000000,
-    "sorting_seconds": 336.660610293,
-    "total_seconds": 357.076099958
+    "sorting_seconds": 324.242762132,
+    "total_seconds": 342.901508711
   },
   "platform": {
-    "arch": "aarch64",
-    "os": "macos"
+    "arch": "x86_64",
+    "os": "linux"
   },
-  "protocol_deviations": [],
+  "project": "graner-glazier-1992",
   "reference": "F. Graner and J. A. Glazier, Phys. Rev. Lett. 69, 2013 (1992), doi:10.1103/PhysRevLett.69.2013",
   "sample_times_mcs": [
     0,
