@@ -2,6 +2,9 @@
 
 TissueSim implements the two-dimensional extended large-Q Potts model, also called the
 Cellular Potts Model, of Graner & Glazier, *Phys. Rev. Lett.* **69**, 2013 (1992).
+Every parameter below is set in the project file (see the [README](../README.md#projects)).
+The default physics are the published values. Sections 5 and 6 describe the protocol of
+the [`graner-glazier-1992`](../projects/graner-glazier-1992.yaml) example project.
 
 Each statement below carries one of four provenance tags:
 
@@ -87,32 +90,35 @@ disappearance (`simulation::tests`).
   chain therefore satisfies detailed balance with respect to exp(−H/T). Absent
   neighbours on non-periodic edges are null moves, which keeps the proposal symmetric.
 
-## 5. Experimental protocol
+## 5. Protocol (Graner–Glazier project)
 
 1. A square aggregate of rectangular cells "of various sizes", with A = 40 **[P]**.
    Tiling details **[A]**: side S = round(√(N·A)), R = round(√N) horizontal bands, and
    cut positions jittered by ±25% of the nominal spacing.
 2. All cells share one type and equilibrate for 400 MCS until the aggregate is round
    **[P]**. Dark is used as the type **[A]**. Equilibrating with light cells leaves the
-   aggregate squarish; see the reproduction report.
+   aggregate squarish; see the [case study](case-studies/graner-glazier-1992/reproduction.md).
 3. Cell types are assigned at random **[P]**. Exactly round(0.5·N) cells are dark **[A]**.
-4. The clock is reset and sorting runs for 10 000 MCS **[P]**.
+4. The clock is reset and sorting runs for 10 000 MCS **[P]** (`protocol.simulation_mcs`).
 5. Displayed patterns and statistics come after 2 annealing MCS at T = 0 **[P]**. They
    are applied to an isolated copy, and the primary run continues unannealed **[A]**.
 6. Boundary lengths are expressed as fractions of the total boundary length **[P]**.
    The estimator is a Cauchy–Crofton pair count **[A]**; see
    [numerical-methods.md](numerical-methods.md).
 7. Fig. 2(a) is fitted with logarithmic fits over [5, 4000] MCS. The paper reports
-   R² > 0.97 **[P]**.
+   R² > 0.97 **[P]**. In a project this is `analysis.log_fits`.
 
 ## 6. Parameters the paper does not give
 
-| Quantity | TissueSim default | Expected influence |
+The values below are those of the `graner-glazier-1992` project. The defaults of a new
+project differ only in size: 200 × 200 sites and 400 cells.
+
+| Quantity | Graner–Glazier project | Expected influence |
 |---|---|---|
-| Number of cells | 1024 | Sets the ratio of edge to bulk boundary. Supported by Fig. 2(b), see the reproduction report |
+| Number of cells | 1024 | Sets the ratio of edge to bulk boundary. Supported by Fig. 2(b), see the case study |
 | Lattice size | 300 × 300 | None once the aggregate is far from its periodic images |
 | Boundary condition | periodic | None, with a ≥ 36-site medium margin |
-| Dark fraction | 0.5 | Strong effect on the absolute homotypic fractions, see the reproduction report |
+| Dark fraction | 0.5 | Strong effect on the absolute homotypic fractions, see the case study |
 | Equilibration type | dark | Shape of the initial aggregate |
 | Rectangle jitter | 0.25 | Initial size distribution; erased by equilibration |
 | Proposal distribution | uniform over 8 directions | Time scale per MCS |
@@ -121,7 +127,7 @@ disappearance (`simulation::tests`).
 
 ## 7. Extensions present in 0.1.0
 
-All of these are **[E]** and none is part of the reproduction target:
+All of these are **[E]** and none is part of the published model:
 
 * The von Neumann neighbourhood and non-periodic boundaries, available as options.
 * Extra observables: ⟨n⟩ and μ₂ of interior cells, counts of fragmented cells, and mean

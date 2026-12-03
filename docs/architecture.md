@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-tissue-sim-core  ──►  tissue-sim-cli   (native: experiments, sweeps, figures)
+tissue-sim-core  ──►  tissue-sim-cli   (native: runs, sweeps, figures)
       │
       └────────────►  tissue-sim-wasm  ──►  web/ (Web Worker → main thread UI)
 ```
@@ -13,7 +13,7 @@ receives from the engine.
 ## `crates/tissue-sim-core`
 
 The core is platform-independent. Its only dependencies are `rand_chacha`, `libm`,
-`serde`, `serde_json` and `thiserror`.
+`serde`, `serde_json`, `serde_yaml_ng` and `thiserror`.
 
 | Module | Responsibility |
 |---|---|
@@ -27,7 +27,8 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `measurements` | Observables, the Crofton boundary estimator, CSV columns |
 | `snapshot` | A serialisable lattice state |
 | `analysis` | Logarithmic fits and statistics across seeds |
-| `config` | `SimulationConfig`, `ProtocolConfig`, `ExperimentConfig`, validation, presets |
+| `config` | `SimulationConfig`, `InitializationConfig`, `ProtocolConfig`: defaults and validation |
+| `project` | `Project` (name, description, reference, simulation, protocol, `analysis`): the YAML/JSON project format |
 
 ### Invariants and encapsulation
 
@@ -48,10 +49,33 @@ sim.run_attempts(n); sim.step(); sim.run(mcs); sim.run_until_mcs(t);
 sim.set_temperature(t)?; sim.set_lambda_area(l)?; sim.reset(config)?;
 let m: Measurements = sim.measurements();
 let s: SimulationSnapshot = sim.snapshot();
-let paper_view = sim.annealed(2);                // isolated T = 0 copy
+let annealed = sim.annealed(2);                  // isolated T = 0 copy
 let mut init = Initializer::new(config)?;        // incremental equilibration
 while !init.advance(batch) {}  let sim = init.finish();
 ```
+
+### The project format
+
+A project is the unit that the CLI runs and the web app opens and saves:
+
+```rust
+let project = Project::from_yaml(&text)?;        // also from_json; validates
+let sim = Simulation::new(project.simulation.clone())?;
+let times = project.protocol.sample_times();
+let yaml = project.to_yaml();                    // commented header, readable layout
+```
+
+* `version` (currently 1) guards the format. A file from a newer version is refused
+  rather than misread.
+* Every struct uses `#[serde(default, deny_unknown_fields)]`. Omitted fields take
+  the documented defaults, and misspelt fields are errors.
+* `analysis` holds post-processing that does not affect the trajectory, at present
+  only `log_fits` (fit window and columns). It is omitted from the YAML when empty.
+* `to_yaml` is a small dedicated writer rather than a generic serialiser. It keeps
+  numeric lists on one line and the adhesion matrix as one row per line. The output
+  parses back to an identical project, which a test checks.
+* `slug()` turns the name into a file-system-friendly stem for output directories and
+  downloads. The web app applies the same rule.
 
 ### Extension points (not implemented)
 
@@ -69,8 +93,8 @@ None of these exist yet, and no generic abstraction was added for them.
 
 | File | Responsibility |
 |---|---|
-| `main.rs` | clap commands (`run`, `reproduce`, `sweep`, `figures`, `summarize`, `preset`) and parameter overrides |
-| `commands.rs` | The experiment protocol loop, labelling runs as reproduction or exploration, sweeps on threads, summaries |
+| `main.rs` | clap commands (`new`, `validate`, `run`, `sweep`, `figures`, `summarize`) and parameter overrides on top of a project |
+| `commands.rs` | The protocol loop of a run (samples, snapshots, optional fits), output directories, sweeps on threads, summaries |
 | `export.rs` | JSON, CSV tables, PNG rendering of snapshots |
 | `figures.rs` | Self-contained SVG figures (log-time plots and the panel grid) |
 
@@ -86,6 +110,16 @@ that a memory growth could invalidate. Measurements are returned as plain object
 Initialisation advances in batches (`advanceInitialization`), so the 400-MCS
 equilibration never blocks the worker for long.
 
+Free functions handle the project format, so the web app never parses YAML itself:
+
+| JS function | Core call |
+|---|---|
+| `defaultProject()` | `Project::default` (as JSON) |
+| `parseProject(text)` | `Project::from_yaml` (YAML or JSON in, validated JSON out) |
+| `projectToYaml(json)` | `Project::to_yaml` |
+| `validateProject(json)` | `Project::validate` |
+| `sampleTimes(protocol)`, `measurementColumns()` | `ProtocolConfig::sample_times`, CSV columns |
+
 | JS method | Core call |
 |---|---|
 | `new TissueSimulation(json)` / `reset(json)` | `Initializer::new` |
@@ -100,31 +134,65 @@ equilibration never blocks the worker for long.
 ## `web/`
 
 ```
-main thread                                   worker (simulation.worker.ts)
-───────────                                   ─────────────────────────────
-ui/parameters.ts  ── INITIALIZE/RESET ──►     SimulationRunner (runner.ts)
-ui/controls.ts    ── PLAY/PAUSE/STEP ──►        └─ WASM TissueSimulation
-controller.ts     ── UPDATE_PARAMETERS ─►
-                  ── REQUEST_SNAPSHOT/EXPORT_DATA ─►
-                  ◄── PRESETS/READY/STATUS/PROGRESS
-renderer.ts       ◄── FRAME (transferred Uint32Array)  ── FRAME_ACK ──►
+main thread                                     worker (simulation.worker.ts)
+───────────                                     ─────────────────────────────
+main.ts           ── LOAD{project, settings} ──►  SimulationRunner (runner.ts)
+ui/controls.ts    ── PLAY/PAUSE/STEP/STOP ──►       └─ WASM TissueSimulation
+ui/parameters.ts  ── UPDATE_PARAMETERS ──►
+                  ── PARSE_PROJECT/SERIALIZE_PROJECT ──►  (YAML via WASM)
+                  ── SET_RECORD_INTERVAL, REQUEST_SNAPSHOT, EXPORT_DATA ──►
+                  ◄── ENGINE_READY{default project, examples}
+                  ◄── READY / STATUS / PROGRESS / PROJECT / PROJECT_YAML
+renderer.ts       ◄── FRAME (transferred lattice)  ── FRAME_ACK ──►
+replay/recording  ◄── RECORD (lattice at whole MCS)
 plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
                   ◄── COMPLETED / SNAPSHOT / EXPORT / ERROR
 ```
 
+| Module | Responsibility |
+|---|---|
+| `simulation/protocol.ts` | Message and project types shared by the worker and the main thread |
+| `simulation/runner.ts` | The run lifecycle in the worker: loading → initializing → ready → running ⇄ paused → stopped / completed |
+| `simulation/controller.ts` | Main-thread proxy with typed events and promise-based requests |
+| `ui/parameters.ts` | The project editor. Each field is *live* (applied at once), *reset* (needs Apply & reset) or *meta* (name, description, reference, snapshots) |
+| `ui/controls.ts` | Transport (start, pause, continue, stop, step, reset), view and per-frame exports |
+| `ui/timeline.ts` | Scrubbing, replay at 10/30/60 fps and the video button |
+| `replay/recording.ts` | The in-memory recording of whole-MCS lattices |
+| `replay/video.ts` | WebM encoding with `MediaRecorder` |
+| `data/zip.ts` | A minimal store-only ZIP writer for *Export results* |
+
+* **Run lifecycle.** Start initialises and plays. Pause and Continue hold and resume
+  the run. Stop ends it: the state stays visible and can be replayed or exported, and
+  the next Start re-initialises from the same seed. A run that reaches
+  `protocol.simulation_mcs` is *completed*, and raising the run length continues it.
 * **Bounded batches.** Each worker tick runs about 24 ms of engine work, with the batch
   size learned from measured throughput. It then yields with `setTimeout`, so PAUSE,
-  RESET and parameter messages are handled within about one tick.
+  STOP and parameter messages are handled within about one tick.
 * **Exact sampling.** Batches stop at the next protocol sample time, so measurements are
-  taken exactly at t = 0, 1, …, round(10^(k/20)), as in the CLI.
+  taken exactly at the same times as in the CLI.
 * **Backpressure.** At most one FRAME is in flight. The main thread acknowledges a frame
   after the next animation frame. Frames are additionally limited to 30/s, and the raw
   measurements attached to frames to 4/s.
+* **Recording.** Batches also stop at every multiple of the record interval, and the
+  worker sends that lattice as a RECORD message, whatever the display frame rate. The
+  main thread stores it as `Uint16Array` when the ids fit. When the recording reaches
+  1500 frames or about 192 MB, it drops every other frame, doubles the interval and
+  tells the worker. A long run therefore keeps evenly spaced frames over its whole
+  length. The final state is always recorded on stop and on completion.
+* **Video.** `replay/video.ts` draws each recorded frame, with a caption bar showing
+  the project, seed and MCS, on an offscreen canvas. It feeds the frames to a
+  `MediaRecorder` through `captureStream(0)` and `requestFrame()`, one frame per tick
+  of the chosen frame rate. The output is VP9 or VP8 WebM, whichever the browser
+  supports. Every recorded state becomes exactly one video frame. Encoding runs in real
+  time, so 300 frames at 30 fps take 10 s, and a progress bar shows how far it has got.
+* **Projects.** The example projects in `projects/*.yaml` are bundled at build time
+  (`import.meta.glob`) and parsed by the engine. Open, Save and drag-and-drop go through
+  `parseProject` and `projectToYaml`, so the browser and the CLI accept exactly the same
+  files.
 * **Speed limit.** An optional cap on MCS per second. It changes pacing only, never the
   dynamics.
-* **Modes.** In reproduction mode the published parameters are locked to the preset.
-  Exploration mode unlocks them, and the UI names every published value that differs
-  from the paper. The presets come from Rust (`presetNames`, `presetJson`).
 
 The main thread never runs Monte Carlo work. The scheduling logic (`runner.ts`) is
-tested with a fake engine in Vitest. Playwright tests drive the real WASM build.
+tested with a fake engine in Vitest, as are the recording, the project editor and the
+ZIP writer. Playwright tests drive the real WASM build, including saving, opening,
+replay, video and results export.

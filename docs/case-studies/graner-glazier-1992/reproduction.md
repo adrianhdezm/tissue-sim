@@ -1,4 +1,4 @@
-# Reproduction report: Graner & Glazier (1992)
+# Case study: reproducing Graner & Glazier (1992)
 
 F. Graner and J. A. Glazier, *Simulation of Biological Cell Sorting Using a
 Two-Dimensional Extended Potts Model*, Phys. Rev. Lett. **69**, 2013–2016 (1992),
@@ -31,11 +31,16 @@ published figures by eye** and are uncertain by roughly ±0.02 (Fig. 2a) and ±0
 Commands:
 
 ```bash
-tissue-sim sweep --experiment graner-glazier-1992 --seeds 42,43,44,45,46 --output results/sweep-gg1992
-tissue-sim sweep --experiment graner-glazier-1992-small --seeds 42,43,44,45,46 --output results/sweep-gg1992-small
-tissue-sim sweep --seeds 42,43,44 --dark-fraction 0.6 --output results/sensitivity-dark0.6
-tissue-sim sweep --seeds 42,43,44 --dark-fraction 0.4 --output results/sensitivity-dark0.4
+tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46 --output results/sweep-gg1992
+tissue-sim sweep projects/graner-glazier-1992-400-cells.yaml --seeds 42,43,44,45,46 --output results/sweep-gg1992-small
+tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44 --dark-fraction 0.6 --output results/sensitivity-dark0.6
+tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44 --dark-fraction 0.4 --output results/sensitivity-dark0.4
 ```
+
+The figures in this directory are named after the article's figures. A run writes the
+same plots as `figures/snapshots.svg` (Figure 1), `figures/boundaries_internal.svg`
+(Fig. 2a) and `figures/boundaries_edge.svg` (Fig. 2b), and a sweep writes
+`boundaries_internal_seeds.svg` and `boundaries_edge_seeds.svg`.
 
 Each run of 10 000 MCS took about 6 minutes, with five runs in parallel (42.8 M attempts/s
 per run with five concurrent runs; 61 M/s for a single run, see `docs/performance.md`).
@@ -118,8 +123,8 @@ The measured edge fractions support the estimate:
 | l–M | 0.050 ± 0.004 | 0.033 ± 0.002 | ≈ 0.03 |
 | l–M at 10⁴ MCS | 0.093 | 0.059 | ≈ 0.06 |
 
-The reference preset therefore uses 1024 cells. The 400-cell system is available as
-`graner-glazier-1992-small`. Its sorting is qualitatively identical: R² 0.975–0.997,
+The main project therefore uses 1024 cells. The 400-cell system is available as
+[`projects/graner-glazier-1992-400-cells.yaml`](../../../projects/graner-glazier-1992-400-cells.yaml). Its sorting is qualitatively identical: R² 0.975–0.997,
 with slopes −0.100, +0.056 and +0.044 per decade.
 
 ### 4.2 Cell type during equilibration (assumption, chosen on evidence)
@@ -148,11 +153,11 @@ made so far:
   | dark fraction | d–d at 1 MCS | l–l at 1 MCS | d–d at 10⁴ | l–l at 10⁴ | d–l at 10⁴ |
   |---|---|---|---|---|---|
   | 0.4 | 0.192 | 0.321 | 0.370 | 0.486 | 0.084 |
-  | 0.5 (preset; seeds 42–46) | 0.282 | 0.218 | 0.471 | 0.394 | 0.076 |
+  | 0.5 (project; seeds 42–46) | 0.282 | 0.218 | 0.471 | 0.394 | 0.076 |
   | 0.6 | 0.391 | 0.142 | 0.560 | 0.288 | 0.093 |
   | paper | ≈ 0.34 | ≈ 0.20 | ≈ 0.57 | ≈ 0.37 | ≈ 0.03 |
 
-  A dark fraction of 0.6 matches d–d at 10⁴ MCS but breaks l–l. The preset keeps the
+  A dark fraction of 0.6 matches d–d at 10⁴ MCS but breaks l–l. The project keeps the
   neutral 0.5 rather than tuning the composition.
 * **Partial sorting.** The late heterotypic fraction depends on whether light cells stay
   trapped inside the dark cluster. Seed 42 traps a large light region (d–l = 0.067 at
@@ -171,7 +176,7 @@ realisation versus our 5-seed mean.
 * **Snapshot-only annealing.** The paper says "displayed patterns and statistics are
   shown after two annealing steps". TissueSim anneals an isolated copy with its own
   random stream, so measuring never alters the primary run. Raw (unannealed) series are
-  exported alongside (`measurements_raw.csv`, `figure2*_raw.svg`).
+  exported alongside (`measurements_raw.csv`, `figures/boundaries_*_raw.svg`).
 * **Proposal distribution.** The target site is uniform over the lattice, and the source
   is drawn uniformly from its 8 neighbour directions.
 * **Boundary condition.** Periodic. The aggregate stays at least 36 sites away from its
