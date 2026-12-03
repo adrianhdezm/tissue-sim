@@ -10,7 +10,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tissue_sim_core::analysis::{LogFit, fit_log10, mean_std};
-use tissue_sim_core::{Initializer, Project, SimulationError, SimulationSnapshot};
+use tissue_sim_core::{AnalysisConfig, Initializer, Project, SimulationError, SimulationSnapshot};
 
 use crate::export::{self, Crop, Table};
 use crate::figures::{FitLine, LogTimePlot, Marker, Panel, Series, panel_grid_svg};
@@ -558,9 +558,15 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
             .unwrap_or(t)
     };
     let end = base.protocol.simulation_mcs;
-    let checkpoints: Vec<u64> = std::iter::successors(Some(1u64), |&t| t.checked_mul(10))
-        .take_while(|&t| t <= end)
-        .chain([end])
+    let requested: Vec<u64> = match &base.analysis.summary_mcs {
+        Some(times) => times.clone(),
+        None => std::iter::successors(Some(1u64), |&t| t.checked_mul(10))
+            .take_while(|&t| t <= end)
+            .chain([end])
+            .collect(),
+    };
+    let checkpoints: Vec<u64> = requested
+        .into_iter()
         .map(nearest)
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -707,7 +713,10 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
 
 /// Rebuilds `summary.{csv,json}` and the overlay figures of a sweep from its `seed-*`
 /// sub-directories (fits are recomputed from the saved annealed series).
-pub fn summarize(dir: &Path) -> Result<()> {
+/// Rebuilds a sweep summary from its per-seed outputs. With `analysis`, the fits and
+/// summary times of that analysis replace the ones saved with the runs (analysis never
+/// changes a trajectory, so the saved measurements stay valid).
+pub fn summarize(dir: &Path, analysis: Option<&AnalysisConfig>) -> Result<()> {
     let mut outcomes = Vec::new();
     let mut base: Option<Project> = None;
     for entry in fs::read_dir(dir).map_err(io_at(dir))? {
@@ -721,7 +730,11 @@ pub fn summarize(dir: &Path) -> Result<()> {
         }
         let project_path = path.join("project.yaml");
         let text = fs::read_to_string(&project_path).map_err(io_at(&project_path))?;
-        let project = Project::from_yaml(&text)?;
+        let mut project = Project::from_yaml(&text)?;
+        if let Some(analysis) = analysis {
+            project.analysis = analysis.clone();
+            project.validate()?;
+        }
         let table = Table::read_csv(&path.join("measurements_annealed.csv"))?;
         let fits = fits_of(&project, &table);
         outcomes.push(RunOutcome {

@@ -70,6 +70,10 @@ pub struct AnalysisConfig {
     /// Least-squares fits `y = a + b·log10(t)` over a time window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_fits: Option<LogFitConfig>,
+    /// Times (MCS) at which sweep summaries report the boundary fractions, each snapped to
+    /// the nearest sample time. Default: every decade (1, 10, 100, …) and the end of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_mcs: Option<Vec<u64>>,
 }
 
 /// Logarithmic fits of measurement columns against time.
@@ -99,7 +103,7 @@ impl LogFitConfig {
 impl AnalysisConfig {
     /// Whether no analysis is requested.
     pub fn is_empty(&self) -> bool {
-        self.log_fits.is_none()
+        self.log_fits.is_none() && self.summary_mcs.is_none()
     }
 }
 
@@ -155,6 +159,14 @@ impl Project {
                     format!("`{bad}` is not a measurement column"),
                 ));
             }
+        }
+        if let Some(times) = &self.analysis.summary_mcs
+            && (times.is_empty() || times.contains(&0))
+        {
+            return Err(SimulationError::invalid(
+                "analysis.summary_mcs",
+                "must list at least one time, all greater than 0 (log axis)",
+            ));
         }
         Ok(())
     }
@@ -367,6 +379,11 @@ mod tests {
             parse("name: x\nanalysis:\n  log_fits:\n    range_mcs: [1, 10]\n    columns: [nope]\n")
                 .is_err()
         );
+        assert!(parse("name: x\nanalysis:\n  summary_mcs: []\n").is_err());
+        assert!(parse("name: x\nanalysis:\n  summary_mcs: [0, 10]\n").is_err());
+        let times = parse("name: x\nanalysis:\n  summary_mcs: [1, 300]\n").unwrap();
+        assert_eq!(times.analysis.summary_mcs, Some(vec![1, 300]));
+        assert!(times.analysis.log_fits.is_none());
         let ok = parse("name: x\nanalysis:\n  log_fits:\n    range_mcs: [1, 10]\n").unwrap();
         assert_eq!(
             ok.analysis.log_fits.unwrap().columns,

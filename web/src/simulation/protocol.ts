@@ -41,6 +41,7 @@ export interface ProtocolConfig {
 /** Mirror of `tissue_sim_core::AnalysisConfig`. */
 export interface AnalysisConfig {
   log_fits?: { range_mcs: [number, number]; columns: string[] };
+  summary_mcs?: number[];
 }
 
 /** Mirror of `tissue_sim_core::Project`: the unit that is opened, saved and run. */
