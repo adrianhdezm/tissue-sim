@@ -36,15 +36,22 @@ export interface ProtocolConfig {
   snapshot_mcs: number[];
   samples_per_decade: number;
   sample_interval_mcs: number;
-  fit_range_mcs: [number, number];
 }
 
-/** Mirror of `tissue_sim_core::ExperimentConfig`. */
-export interface ExperimentConfig {
+/** Mirror of `tissue_sim_core::AnalysisConfig`. */
+export interface AnalysisConfig {
+  log_fits?: { range_mcs: [number, number]; columns: string[] };
+}
+
+/** Mirror of `tissue_sim_core::Project`: the unit that is opened, saved and run. */
+export interface Project {
+  version: number;
   name: string;
-  description: string;
+  description?: string;
+  reference?: string | null;
   simulation: SimulationConfig;
   protocol: ProtocolConfig;
+  analysis?: AnalysisConfig;
 }
 
 /** Mirror of `tissue_sim_core::Measurements` (keys in CSV column order). */
@@ -86,37 +93,49 @@ export interface Measurements {
   fragmented_cells: number;
 }
 
-export type Mode = 'reproduction' | 'exploration';
-
-/** Settings that only affect how the worker drives the engine. */
+/** Settings that only affect how the worker drives the engine (not saved in projects). */
 export interface RunSettings {
-  /** Stop (COMPLETED) when the clock reaches this many MCS. */
-  maxMcs: number;
   /** Target speed in MCS per wall-clock second; 0 = as fast as possible. */
   speedMcsPerSecond: number;
-  /** Measure on a copy annealed for `protocol.annealing_mcs` at T = 0 (paper convention). */
+  /** Measure on a copy annealed for `protocol.annealing_mcs` at T = 0. */
   annealedStatistics: boolean;
-  mode: Mode;
 }
 
-export type SimulationStatus = 'loading' | 'initializing' | 'paused' | 'running' | 'completed' | 'error';
+/**
+ * Lifecycle of a run: `initializing` builds the initial condition, `ready` waits at t = 0,
+ * `running` ⇄ `paused`, and a run ends as `completed` (reached the protocol duration) or
+ * `stopped` (ended by the user). An ended run cannot continue; starting again re-initialises.
+ */
+export type SimulationStatus =
+  | 'loading'
+  | 'initializing'
+  | 'ready'
+  | 'running'
+  | 'paused'
+  | 'stopped'
+  | 'completed'
+  | 'error';
 
 // ---------------------------------------------------------------- commands (main → worker)
 
 export type WorkerCommand =
-  | { type: 'INITIALIZE'; experiment: ExperimentConfig; settings: RunSettings }
+  | { type: 'LOAD'; project: Project; settings: RunSettings; autoplay?: boolean }
   | { type: 'PLAY' }
   | { type: 'PAUSE' }
   | { type: 'STEP'; mcs: number }
-  | { type: 'RESET'; experiment: ExperimentConfig; settings: RunSettings }
+  | { type: 'STOP' }
   | {
       type: 'UPDATE_PARAMETERS';
       temperature?: number;
       lambdaArea?: number;
+      durationMcs?: number;
       settings?: Partial<RunSettings>;
     }
+  | { type: 'SET_RECORD_INTERVAL'; intervalMcs: number }
   | { type: 'REQUEST_SNAPSHOT'; requestId: number; annealed: boolean }
   | { type: 'EXPORT_DATA'; requestId: number }
+  | { type: 'PARSE_PROJECT'; requestId: number; text: string }
+  | { type: 'SERIALIZE_PROJECT'; requestId: number; project: Project }
   | { type: 'FRAME_ACK' }
   | { type: 'DISPOSE' };
 
@@ -143,6 +162,15 @@ export interface FramePayload {
   stateHash: string;
 }
 
+/** A lattice state kept for replay and video export (taken at whole MCS). */
+export interface RecordPayload {
+  mcs: number;
+  lattice: Uint32Array;
+  cellTypes: Uint8Array;
+  width: number;
+  height: number;
+}
+
 export interface SnapshotPayload {
   requestId: number;
   annealed: boolean;
@@ -160,31 +188,36 @@ export interface ExportPayload {
   requestId: number;
   columns: string[];
   samples: Measurements[];
-  experiment: ExperimentConfig;
+  project: Project;
   settings: RunSettings;
   engineVersion: string;
   annealingMcs: number;
+  status: SimulationStatus;
+  mcs: number;
 }
 
 export type WorkerResponse =
-  | { type: 'PRESETS'; presets: ExperimentConfig[]; engineVersion: string }
+  | { type: 'ENGINE_READY'; engineVersion: string; defaultProject: Project; examples: Project[] }
   | {
       type: 'READY';
       engineVersion: string;
       width: number;
       height: number;
       attemptsPerMcs: number;
-      experiment: ExperimentConfig;
+      project: Project;
       columns: string[];
     }
   | { type: 'STATUS'; status: SimulationStatus; mcs: number }
   | { type: 'PROGRESS'; phase: 'loading' | 'equilibrating'; fraction: number }
   | ({ type: 'FRAME' } & FramePayload)
+  | ({ type: 'RECORD' } & RecordPayload)
   | { type: 'MEASUREMENTS'; sample: Measurements; annealed: boolean }
   | { type: 'COMPLETED'; mcs: number }
   | ({ type: 'SNAPSHOT' } & SnapshotPayload)
   | ({ type: 'EXPORT' } & ExportPayload)
-  | { type: 'ERROR'; message: string; command: WorkerCommand['type'] | null };
+  | { type: 'PROJECT'; requestId: number; project: Project }
+  | { type: 'PROJECT_YAML'; requestId: number; yaml: string }
+  | { type: 'ERROR'; message: string; command: WorkerCommand['type'] | null; requestId?: number };
 
 /** Cell type codes as sent in `cellTypes`. */
 export const CELL_TYPE = { medium: 0, dark: 1, light: 2 } as const;

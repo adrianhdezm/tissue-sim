@@ -1,25 +1,32 @@
 /**
  * Dedicated Web Worker hosting the WebAssembly engine. The main thread never runs Monte
- * Carlo work; it only exchanges typed messages with this worker.
+ * Carlo work; it only exchanges typed messages with this worker. Project files (YAML) are
+ * parsed and written by the Rust engine too, so the browser and the CLI share one format.
  */
 
 import init, {
   TissueSimulation,
+  defaultProject,
   engineVersion,
   measurementColumns,
-  presetJson,
-  presetNames,
+  parseProject,
+  projectToYaml,
   sampleTimes,
+  validateProject,
 } from '../../wasm/tissue_sim_wasm.js';
-import type {
-  ExperimentConfig,
-  ProtocolConfig,
-  SimulationConfig,
-  WorkerCommand,
-  WorkerResponse,
-} from './protocol';
+import type { Project, ProtocolConfig, SimulationConfig, WorkerCommand, WorkerResponse } from './protocol';
 
 import { type EngineFactory, SimulationRunner, errorMessage } from './runner';
+
+/** Example projects shipped with the app: the YAML files in the repository's `projects/`. */
+const EXAMPLE_FILES = import.meta.glob<string>('../../../projects/*.yaml', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+});
+
+/** Examples listed first, in this order; any other file follows alphabetically. */
+const EXAMPLE_ORDER = ['quick-demo', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];
 
 interface WorkerScope {
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
@@ -46,23 +53,45 @@ scope.onmessage = (event) => {
   else queue.push(command);
 };
 
+function loadExamples(parse: (text: string) => Project): Project[] {
+  const rank = (name: string): number => {
+    const i = EXAMPLE_ORDER.indexOf(name);
+    return i < 0 ? EXAMPLE_ORDER.length : i;
+  };
+  const projects: Project[] = [];
+  for (const [path, text] of Object.entries(EXAMPLE_FILES)) {
+    try {
+      projects.push(parse(text));
+    } catch (error) {
+      post({ type: 'ERROR', message: `Example ${path} is invalid: ${errorMessage(error)}`, command: null });
+    }
+  }
+  return projects.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+}
+
 post({ type: 'PROGRESS', phase: 'loading', fraction: 0 });
 
 init()
   .then(() => {
+    const parse = (text: string): Project => JSON.parse(parseProject(text)) as Project;
     const factory: EngineFactory = {
       create: (config: SimulationConfig) => new TissueSimulation(JSON.stringify(config)),
       sampleTimes: (protocol: ProtocolConfig) => Array.from(sampleTimes(JSON.stringify(protocol))),
+      validateProject: (project: Project) => {
+        validateProject(JSON.stringify(project));
+      },
+      parseProject: parse,
+      projectToYaml: (project: Project) => projectToYaml(JSON.stringify(project)),
       version: engineVersion(),
       columns: measurementColumns(),
     };
     runner = new SimulationRunner(factory, post);
     post({ type: 'PROGRESS', phase: 'loading', fraction: 1 });
     post({
-      type: 'PRESETS',
-      // Presets are defined once, in Rust (`ExperimentConfig::preset`).
-      presets: presetNames().map((name) => JSON.parse(presetJson(name)) as ExperimentConfig),
+      type: 'ENGINE_READY',
       engineVersion: factory.version,
+      defaultProject: JSON.parse(defaultProject()) as Project,
+      examples: loadExamples(parse),
     });
     for (const command of queue.splice(0)) runner.handle(command);
   })

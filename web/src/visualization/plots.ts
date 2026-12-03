@@ -46,7 +46,7 @@ export const PLOTS: readonly PlotSpec[] = [
   },
   {
     id: 'internal',
-    title: 'Internal boundaries (Fig. 2a)',
+    title: 'Internal boundaries (cell–cell)',
     yTitle: 'fraction of boundary length',
     traces: (s) => [
       { name: 'dark–light', ...series(s, 'fraction_dark_light'), color: HETERO, symbol: 'triangle-up' },
@@ -56,7 +56,7 @@ export const PLOTS: readonly PlotSpec[] = [
   },
   {
     id: 'external',
-    title: 'Edge boundaries (Fig. 2b)',
+    title: 'Edge boundaries (cell–medium)',
     yTitle: 'fraction of boundary length',
     traces: (s) => [
       { name: 'dark–medium', ...series(s, 'fraction_dark_medium'), color: DARK, symbol: 'square' },

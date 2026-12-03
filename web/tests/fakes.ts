@@ -4,7 +4,7 @@
  */
 
 import type { Engine, EngineFactory } from '../src/simulation/runner';
-import type { ExperimentConfig, Measurements, ProtocolConfig, RunSettings, WorkerResponse } from '../src/simulation/protocol';
+import type { Measurements, Project, ProtocolConfig, RunSettings, WorkerResponse } from '../src/simulation/protocol';
 
 export const APM = 1000; // attempts per MCS of the fake engine
 
@@ -99,15 +99,24 @@ export function makeFactory(engines: FakeEngine[] = []): EngineFactory & { engin
       return e;
     },
     sampleTimes: fakeSampleTimes,
+    validateProject: (p) => {
+      if (p.name.trim() === '') throw new Error('invalid parameter `name`: must not be empty');
+    },
+    parseProject: (text) => {
+      const p = JSON.parse(text) as Project;
+      if (!p.name) throw new Error('could not parse project: missing field `name`');
+      return p;
+    },
+    projectToYaml: (p) => `# TissueSim project\nname: ${p.name}\n`,
     version: '0.1.0-test',
     columns: Object.keys(measurement(0, 0, 0)),
   };
 }
 
-export function experiment(): ExperimentConfig {
+export function project(durationMcs = 50): Project {
   return {
+    version: 1,
     name: 'test',
-    description: '',
     simulation: {
       width: 10, height: 10, boundary_condition: 'periodic', neighborhood: 'moore', seed: 1,
       temperature: 10, lambda_area: 1, target_cell_area: 40,
@@ -115,12 +124,12 @@ export function experiment(): ExperimentConfig {
       attempts_per_site_per_mcs: 16,
       initialization: { cell_count: 4, dark_fraction: 0.5, equilibration_mcs: 3, equilibration_cell_type: 'dark', size_jitter: 0.25 },
     },
-    protocol: { simulation_mcs: 50, annealing_mcs: 2, snapshot_mcs: [0, 1, 50], samples_per_decade: 20, sample_interval_mcs: 0, fit_range_mcs: [5, 40] },
+    protocol: { simulation_mcs: durationMcs, annealing_mcs: 2, snapshot_mcs: [0, 1, 50].filter((t) => t <= durationMcs), samples_per_decade: 20, sample_interval_mcs: 0 },
   };
 }
 
 export function settings(over: Partial<RunSettings> = {}): RunSettings {
-  return { maxMcs: 50, speedMcsPerSecond: 0, annealedStatistics: true, mode: 'reproduction', ...over };
+  return { speedMcsPerSecond: 0, annealedStatistics: true, ...over };
 }
 
 /** Manual clock + scheduler. */

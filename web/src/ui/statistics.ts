@@ -19,7 +19,7 @@ interface Row {
 }
 
 const ROWS: Row[] = [
-  { key: 'mcs', label: 'Monte Carlo time', title: 'MCS since the start of sorting (1 MCS = 16 × sites attempts)' },
+  { key: 'mcs', label: 'Monte Carlo time', title: 'MCS since the start of the run (1 MCS = attempts per site × sites)' },
   { key: 'energy', label: 'Total energy H', title: 'Adhesion + area-constraint energy of the raw state' },
   { key: 'cells', label: 'Active cells', title: 'Cells occupying at least one site (dark / light)' },
   { key: 'area', label: 'Mean cell area', title: 'Mean area of active cells, in sites (target A)' },

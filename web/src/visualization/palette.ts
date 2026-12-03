@@ -1,6 +1,6 @@
 /** Colour schemes for lattice rendering. Presentation only — no simulation logic. */
 
-export type ColorMode = 'type' | 'cell' | 'paper';
+export type ColorMode = 'type' | 'cell' | 'grayscale';
 export type Rgb = readonly [number, number, number];
 
 /** Cell-type colouring: dark (cohesive) cells deep blue, light cells amber. */
@@ -10,19 +10,19 @@ const TYPE_COLORS: readonly Rgb[] = [
   [238, 178, 64], // light
 ];
 
-/** Grayscale reproduction of the paper's figures. */
-const PAPER_COLORS: readonly Rgb[] = [
+/** Grayscale: dark cells black, light cells grey, medium white (print-friendly). */
+const GRAYSCALE_COLORS: readonly Rgb[] = [
   [255, 255, 255], // medium: white
   [24, 24, 24], // dark: black
   [208, 208, 208], // light: light grey
 ];
 
 export const OUTLINE: Rgb = [90, 90, 90];
-export const OUTLINE_PAPER: Rgb = [112, 112, 112];
+export const OUTLINE_GRAYSCALE: Rgb = [112, 112, 112];
 
 /** Human-readable legend entries for a colour mode. */
 export function legend(mode: ColorMode): { label: string; color: Rgb }[] {
-  const colors = mode === 'paper' ? PAPER_COLORS : TYPE_COLORS;
+  const colors = mode === 'grayscale' ? GRAYSCALE_COLORS : TYPE_COLORS;
   if (mode === 'cell') {
     return [
       { label: 'Medium', color: TYPE_COLORS[0]! },
@@ -37,9 +37,9 @@ export function legend(mode: ColorMode): { label: string; color: Rgb }[] {
   ];
 }
 
-/** Colour of a cell type code (0 medium, 1 dark, 2 light) in `type` or `paper` mode. */
+/** Colour of a cell type code (0 medium, 1 dark, 2 light) in `type` or `grayscale` mode. */
 export function typeColor(mode: ColorMode, typeCode: number): Rgb {
-  const table = mode === 'paper' ? PAPER_COLORS : TYPE_COLORS;
+  const table = mode === 'grayscale' ? GRAYSCALE_COLORS : TYPE_COLORS;
   return table[typeCode] ?? table[0]!;
 }
 
