@@ -1,0 +1,125 @@
+import { DownloadIcon, FileCodeIcon, GitBranchIcon } from 'lucide-react';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { GROUPS, applyTexts, field, fieldTexts } from '@/project/fields';
+import { useDispatch, useEngine, useSlice } from '@/state/context';
+import type { StoredProject } from '@/state/library';
+import { activeProject } from '@/state/store';
+
+import { FieldInput, FieldValues } from './ProjectFields';
+
+const META = ['name', 'reference', 'description'] as const;
+
+/** The open project: its details (editable) and its model (fixed; change it with Adapt). */
+export function ConfigurationDialog() {
+  const dispatch = useDispatch();
+  const library = useSlice('library');
+  const stored = activeProject(library);
+  if (!stored) return null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) dispatch({ type: 'dialog/close' });
+      }}
+    >
+      <DialogContent className="h-[min(760px,calc(100dvh-4rem))] max-w-2xl">
+        <Configuration key={stored.id} stored={stored} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Configuration({ stored }: { stored: StoredProject }) {
+  const dispatch = useDispatch();
+  const engine = useEngine();
+  const library = useSlice('library');
+  const { project } = stored;
+  const initial = fieldTexts(project);
+  const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(META.map((id) => [id, initial[id] ?? ''])));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const parent = library.projects.find((p) => p.id === stored.parentId);
+  const dirty = META.some((id) => texts[id] !== initial[id]);
+
+  function save() {
+    const result = applyTexts(project, texts);
+    if (!result.ok) {
+      setErrors(result.errors);
+      return;
+    }
+    if (library.projects.some((p) => p.id !== stored.id && p.project.name === result.project.name)) {
+      setErrors({ name: 'A project with this name already exists.' });
+      return;
+    }
+    setErrors({});
+    engine.updateMeta(stored.id, result.project);
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Configuration</DialogTitle>
+        <DialogDescription>
+          Created {new Date(stored.createdAt).toLocaleDateString()}
+          {parent ? ` · adapted from ${parent.project.name}` : ''}. The model is fixed so results stay reproducible; adapt it to change parameters.
+        </DialogDescription>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            id="btn-adapt"
+            size="sm"
+            onClick={() => {
+              dispatch({ type: 'dialog/open', dialog: { kind: 'new', startFrom: stored.id } });
+            }}
+          >
+            <GitBranchIcon />
+            Adapt as new project
+          </Button>
+          <Button id="btn-view-yaml" size="sm" variant="outline" onClick={() => engine.showYaml(project)}>
+            <FileCodeIcon />
+            View YAML
+          </Button>
+          <Button id="btn-download-yaml" size="sm" variant="outline" onClick={() => engine.downloadYaml(project)}>
+            <DownloadIcon />
+            Download YAML
+          </Button>
+        </div>
+      </DialogHeader>
+      <DialogBody className="flex flex-col gap-6">
+        <section className="flex flex-col gap-4">
+          <h3 className="text-xs font-medium text-muted-foreground">Details</h3>
+          {META.map((id) => (
+            <FieldInput
+              key={id}
+              spec={field(id)}
+              value={texts[id] ?? ''}
+              error={errors[id]}
+              onChange={(text) => {
+                setTexts((t) => ({ ...t, [id]: text }));
+              }}
+            />
+          ))}
+        </section>
+        <div className="grid grid-cols-2 gap-4">
+          {GROUPS.map((g) => (
+            <FieldValues key={g.id} project={project} group={g.id} title={g.label} />
+          ))}
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button
+          variant="outline"
+          onClick={() => {
+            dispatch({ type: 'dialog/close' });
+          }}
+        >
+          Close
+        </Button>
+        <Button id="btn-save-details" disabled={!dirty} onClick={save}>
+          Save details
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}

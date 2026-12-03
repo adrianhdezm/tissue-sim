@@ -6,8 +6,8 @@ natively as a command-line tool and in the browser as WebAssembly in a Web Worke
 
 A simulation is described by a **project file**: a small YAML document with the
 lattice, the physics, the initial condition, the run protocol and optional analysis.
-Open a project in the browser, start, pause, continue or stop it, replay the run and
-export it as a video. Or run it from the command line to get measurements, snapshots
+Create or import a project in the browser, run it, replay the run and export it as a
+video. Or run it from the command line to get measurements, snapshots
 and figures. The same project and seed give the same trajectory, bit for bit, in both.
 
 The current model has two cell types with different adhesion (dark and light) in a
@@ -39,7 +39,7 @@ its results with the article.
 crates/tissue-sim-core   physics engine and the project format (no browser or CLI dependencies)
 crates/tissue-sim-cli    `tissue-sim` binary: new, validate, run, sweep, figures, summarize
 crates/tissue-sim-wasm   thin wasm-bindgen layer
-web/                     Vite + TypeScript simulation environment (worker, canvas, replay, Plotly)
+web/                     React + Vite simulation environment (worker, canvas, replay, charts)
 projects/                example projects
 docs/                    model, numerics, architecture, reproducibility, performance, case studies
 ```
@@ -120,24 +120,34 @@ pnpm run build       # static site in web/dist/, base path /tissue-sim/
 ```
 
 The engine runs in a dedicated Web Worker, so the page stays responsive during long
-runs. The app has four parts:
+runs. The interface is React with [Base UI](https://base-ui.com/) components styled
+like shadcn/ui, Tailwind CSS and Recharts. Application state lives in one reducer
+exposed through React context; the engine object outside React turns worker events
+into actions.
 
-* **Project.** Use New, Open… (or drop a `.yaml`/`.json` file on the page), the examples
-  menu and Save (downloads the YAML). The title shows the project name and marks
-  unsaved changes.
-* **Parameters.** An editor for every project field. Temperature, λ, the target area
-  and the run length apply live. Other changes take effect on *Apply & reset*.
-* **Run.** The controls are Start, Pause, Continue (Space toggles), Stop, Step *n*
-  MCS and Reset. Stop ends the run, and the next Start re-initialises from the same
-  seed. The lattice view supports zoom, pan, fullscreen, colouring by type, cell or
-  grayscale, and a boundary overlay. Live statistics include a state digest.
+* **Projects.** The sidebar lists your projects, kept in the browser (local storage);
+  the first visit adds the example projects. *New project* opens a form, prefilled from
+  the defaults or any project, or imports a project file (`.yaml`/`.json`). A project's
+  model is fixed once created, so its results stay reproducible: *Adapt…* in the
+  project menu (⋯) creates a new project prefilled with its parameters. The menu also
+  has *Configuration* (details, the fixed model, the YAML), *Export* and *Delete*.
+* **Run.** The timeline bar has Run/Pause (Space toggles), Step (1–1000 MCS), Stop,
+  Reset and Replay, the time line (log time by default) and the playback speed. Stop
+  ends the run; Reset starts it again from t = 0 with the same seed.
+* **Tissue view.** The lattice supports zoom, pan, fullscreen, colouring by type, cell
+  or grayscale, and a boundary overlay. The side panel shows progress, live statistics
+  (with a state digest) and the boundary fractions.
+* **Charts view.** Cell sorting, energy, edge boundaries, mean area and acceptance rate
+  over time. For a project with the same model as a published case study (seed aside),
+  the case-study curves are drawn underneath and a tile counts the samples identical
+  to it: the browser run of `graner-glazier-1992` with seed 42 reproduces the case
+  study's measurements exactly.
 * **Replay and export.** States are recorded at whole MCS while the run advances. The
   recording thins itself to stay within memory on long runs. After a pause, stop or
-  completion, scrub the timeline or replay it at 10/30/60 fps. *Export video* encodes
-  the recording as WebM with a time caption. *Export results* downloads a zip with
-  `project.yaml`, `measurements.csv`, `metadata.json` and the final state as JSON and
-  PNG. The plots (H, internal and edge boundary fractions, mean area, acceptance rate)
-  and the lattice also export individually.
+  completion, scrub the time line or replay it. *Export* in the project menu downloads
+  the project file, the measurements (CSV), run metadata, the lattice (PNG or JSON),
+  the replay as WebM with a time caption, or everything as a zip with `project.yaml`,
+  `measurements.csv`, `metadata.json` and the final state as JSON and PNG.
 
 Set `VITE_BASE=/` to host the app at a domain root. `.github/workflows/deploy.yml`
 publishes the app to GitHub Pages.

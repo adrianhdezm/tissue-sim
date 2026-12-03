@@ -38,8 +38,10 @@ tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46 --outp
 tissue-sim run projects/graner-glazier-1992.yaml --seed 7 --temperature 5 --output results/gg-t5
 ```
 
-In the web app, choose `graner-glazier-1992` from the examples menu, or
-`graner-glazier-1992-400-cells`, which is quicker.
+In the web app, open `graner-glazier-1992` in the project list, or
+`graner-glazier-1992-400-cells`, which is quicker. The Charts view draws this case
+study's curves under the run's and counts the samples identical to it; with seed 42
+the browser run matches `data/measurements_annealed_seed42.csv` exactly.
 
 ## Parameters
 

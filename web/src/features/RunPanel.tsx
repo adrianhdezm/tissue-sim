@@ -1,0 +1,201 @@
+import type { ReactNode } from 'react';
+
+import { Switch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from '@/lib/format';
+import { useEngine, useSlice } from '@/state/context';
+import { activeProject } from '@/state/store';
+import type { ColorMode } from '@/visualization/palette';
+
+/** Right-hand panel of the Tissue view: display options, progress and live statistics. */
+export function RunPanel() {
+  return (
+    <aside aria-label="Run" className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-border bg-sidebar">
+      <DisplaySection />
+      <ProgressSection />
+      <StatisticsSection />
+      <BoundariesSection />
+    </aside>
+  );
+}
+
+function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 border-b border-border px-4 py-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function DisplaySection() {
+  const engine = useEngine();
+  const { colorMode, outlines } = useSlice('view');
+  return (
+    <Section title="Display">
+      <ToggleGroup
+        id="color-mode"
+        aria-label="Colour cells by"
+        value={[colorMode]}
+        onValueChange={(value: string[]) => {
+          const mode = value[0] as ColorMode | undefined;
+          if (mode) engine.setColorMode(mode);
+        }}
+      >
+        <ToggleGroupItem value="type" id="color-type">
+          Type
+        </ToggleGroupItem>
+        <ToggleGroupItem value="cell" id="color-cell">
+          Cells
+        </ToggleGroupItem>
+        <ToggleGroupItem value="grayscale" id="color-grayscale">
+          Print
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <label className="flex items-center justify-between text-[13px]">
+        Cell boundaries
+        <Switch
+          id="outlines"
+          checked={outlines}
+          onCheckedChange={(on) => {
+            engine.setOutlines(on);
+          }}
+        />
+      </label>
+    </Section>
+  );
+}
+
+function ProgressSection() {
+  const { mcs } = useSlice('run');
+  const live = useSlice('live');
+  const duration = activeProject(useSlice('library'))?.project.protocol.simulation_mcs ?? 0;
+  const fraction = duration > 0 ? Math.min(1, mcs / duration) : 0;
+  return (
+    <Section title="Progress" aside={<span className="font-mono text-xs">{formatPercent(fraction, 0)}</span>}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(100 * fraction)} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full bg-foreground" style={{ width: `${(100 * fraction).toFixed(2)}%` }} />
+      </div>
+      <dl className="grid grid-cols-2 gap-y-1.5 text-[13px]">
+        <Stat id="stat-time" label="Time">
+          {formatTime(mcs)} MCS
+        </Stat>
+        <Stat id="stat-elapsed" label="Wall clock">
+          {live.elapsedSeconds > 0 ? formatDuration(live.elapsedSeconds) : '—'}
+        </Stat>
+        <Stat id="stat-speed" label="Copy attempts">
+          {live.attemptsPerSecond > 0 ? formatRate(live.attemptsPerSecond) : '—'}
+        </Stat>
+      </dl>
+    </Section>
+  );
+}
+
+function Stat({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd id={id} className="text-right font-mono tabular-nums">
+        {children}
+      </dd>
+    </>
+  );
+}
+
+function orDash(value: number | null, format: (v: number) => string): string {
+  return value === null ? '—' : format(value);
+}
+
+function StatisticsSection() {
+  const engine = useEngine();
+  const live = useSlice('live');
+  const { annealedStatistics } = useSlice('playback');
+  const cells =
+    live.activeCells === null ? '—' : `${formatInt(live.activeCells)} (${orDash(live.darkCells, formatInt)} / ${orDash(live.lightCells, formatInt)})`;
+  return (
+    <Section
+      title="Statistics"
+      aside={
+        <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Measure on a copy annealed at T = 0 (the published protocol)">
+          Annealed
+          <Switch
+            id="annealed"
+            checked={annealedStatistics}
+            onCheckedChange={(on) => {
+              engine.setPlayback({ annealedStatistics: on });
+            }}
+          />
+        </label>
+      }
+    >
+      <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-[13px]">
+        <Stat id="stat-cells" label="Cells (dark / light)">
+          {cells}
+        </Stat>
+        <Stat id="stat-energy" label="Energy H">
+          {orDash(live.energy, formatInt)}
+        </Stat>
+        <Stat id="stat-area" label="Mean area">
+          {orDash(live.meanArea, (v) => v.toFixed(1))}
+        </Stat>
+        <Stat id="stat-neighbors" label="Mean neighbours">
+          {orDash(live.meanNeighbors, (v) => v.toFixed(2))}
+        </Stat>
+        <Stat id="stat-fragmented" label="Fragmented cells">
+          {orDash(live.fragmentedCells, formatInt)}
+        </Stat>
+        <Stat id="stat-acceptance" label="Acceptance">
+          {orDash(live.acceptance, (v) => formatPercent(v))}
+        </Stat>
+        <Stat id="stat-hash" label="State hash">
+          <span title="Identical runs give identical hashes">{live.stateHash ? live.stateHash.slice(0, 10) : '—'}</span>
+        </Stat>
+      </dl>
+    </Section>
+  );
+}
+
+const BOUNDARIES = [
+  { key: 'fraction_dark_light', label: 'dark–light', color: 'var(--chart-hetero)' },
+  { key: 'fraction_dark_dark', label: 'dark–dark', color: 'var(--chart-dark)' },
+  { key: 'fraction_light_light', label: 'light–light', color: 'var(--chart-light)' },
+  { key: 'fraction_dark_medium', label: 'dark–medium', color: 'var(--chart-dark)' },
+  { key: 'fraction_light_medium', label: 'light–medium', color: 'var(--chart-light)' },
+] as const;
+
+function BoundariesSection() {
+  const { samples, annealed } = useSlice('measurements');
+  const last = samples.at(-1);
+  return (
+    <Section
+      title="Boundary length"
+      aside={
+        <span id="sample-count" className="text-xs text-muted-foreground">
+          {samples.length} samples{samples.length > 0 ? ` · ${annealed ? 'annealed' : 'raw'}` : ''}
+        </span>
+      }
+    >
+      {last ? (
+        <div className="flex flex-col gap-2">
+          {BOUNDARIES.map((b) => (
+            <div key={b.key} className="flex flex-col gap-1">
+              <div className="flex justify-between text-xs">
+                <span>{b.label}</span>
+                <span className="font-mono tabular-nums">{last[b.key].toFixed(3)}</span>
+              </div>
+              <div className="h-1 overflow-hidden rounded-full bg-muted">
+                <div className="h-full" style={{ width: `${(100 * last[b.key]).toFixed(1)}%`, background: b.color }} />
+              </div>
+            </div>
+          ))}
+          <p className="text-[11px] text-muted-foreground">At t = {formatTime(last.mcs)} MCS, fractions of total boundary length.</p>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">Measured at the protocol's sample times once the run starts.</p>
+      )}
+    </Section>
+  );
+}

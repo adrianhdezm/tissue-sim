@@ -3,11 +3,11 @@
 export type ColorMode = 'type' | 'cell' | 'grayscale';
 export type Rgb = readonly [number, number, number];
 
-/** Cell-type colouring: dark (cohesive) cells deep blue, light cells amber. */
+/** Cell-type colouring on the dark theme: dark (cohesive) cells blue, light cells amber. */
 const TYPE_COLORS: readonly Rgb[] = [
-  [246, 244, 239], // medium
-  [37, 62, 128], // dark
-  [238, 178, 64], // light
+  [24, 24, 27], // medium
+  [59, 130, 246], // dark
+  [245, 158, 11], // light
 ];
 
 /** Grayscale: dark cells black, light cells grey, medium white (print-friendly). */
@@ -17,7 +17,7 @@ const GRAYSCALE_COLORS: readonly Rgb[] = [
   [208, 208, 208], // light: light grey
 ];
 
-export const OUTLINE: Rgb = [90, 90, 90];
+export const OUTLINE: Rgb = [10, 10, 10];
 export const OUTLINE_GRAYSCALE: Rgb = [112, 112, 112];
 
 /** Human-readable legend entries for a colour mode. */
