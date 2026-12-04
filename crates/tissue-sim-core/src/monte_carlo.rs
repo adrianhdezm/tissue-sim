@@ -6,6 +6,10 @@
 //! 2. Draw a direction `d` uniformly from the neighbourhood offsets; the source site is
 //!    `s + d` (uniform proposal over neighbour directions; Graner & Glazier only
 //!    states that a site may flip "only to a spin belonging to one of its neighbors").
+//!    With a medium-nucleation probability p > 0, a uniform draw first decides whether
+//!    the attempt proposes the medium spin instead (probability p; nucleation of
+//!    medium-filled vacancies, Glazier & Graner 1993, Sec. II A 2); otherwise the
+//!    direction is drawn as above.
 //! 3. If the source does not exist (non-periodic edge) or carries the same spin, the
 //!    attempt is a null move.
 //! 4. Otherwise compute ΔH = ΔH_adhesion + ΔH_area locally and accept with the
@@ -26,10 +30,11 @@
 //!
 //! The generator is ChaCha8 (`rand_chacha`), seeded with `SeedableRng::seed_from_u64`.
 //! Each attempt draws, in order: one `u32` stream value (or more, on Lemire rejection)
-//! for the target site, one for the direction, and — only if 0 < P < 1 — one `u64` for
-//! the acceptance test. All arithmetic is integer except the acceptance test, whose
-//! `exp` comes from the pure-Rust `libm` crate so native and WebAssembly builds evaluate
-//! it identically.
+//! for the target site; only if the medium-nucleation probability is positive, one `u64`
+//! to decide nucleation; unless nucleating, one `u32` (or more) for the direction; and —
+//! only if 0 < P < 1 — one `u64` for the acceptance test. All arithmetic is integer
+//! except the acceptance test, whose `exp` comes from the pure-Rust `libm` crate so
+//! native and WebAssembly builds evaluate it identically.
 
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
@@ -104,6 +109,19 @@ pub(crate) struct Parameters {
     pub temperature: f64,
     pub lambda_area: f64,
     pub adhesion: AdhesionMatrix,
+    pub medium_nucleation_probability: f64,
+}
+
+impl Parameters {
+    /// The run's parameters, as configured.
+    pub fn from_config(config: &crate::config::SimulationConfig) -> Self {
+        Self {
+            temperature: config.temperature,
+            lambda_area: config.lambda_area,
+            adhesion: config.adhesion_matrix,
+            medium_nucleation_probability: config.medium_nucleation_probability,
+        }
+    }
 }
 
 /// Lattice, cell metadata and neighbour table: everything the dynamics mutates or reads.
@@ -154,14 +172,20 @@ impl State {
     #[inline]
     pub fn attempt(&mut self, params: &Parameters, rng: &mut SimRng) -> AttemptOutcome {
         let target = uniform_below(rng, self.lattice.len() as u32) as usize;
-        let direction = uniform_below(rng, self.neighbors.size() as u32) as usize;
         let around = self.neighbors.of(target);
-        let source = around[direction];
-        if source == NO_NEIGHBOR {
-            return AttemptOutcome::NoNeighbor;
-        }
+        let nucleate = params.medium_nucleation_probability > 0.0
+            && uniform_unit(rng) < params.medium_nucleation_probability;
+        let new = if nucleate {
+            CellId::MEDIUM
+        } else {
+            let direction = uniform_below(rng, self.neighbors.size() as u32) as usize;
+            let source = around[direction];
+            if source == NO_NEIGHBOR {
+                return AttemptOutcome::NoNeighbor;
+            }
+            self.lattice.get(source as usize)
+        };
         let old = self.lattice.get(target);
-        let new = self.lattice.get(source as usize);
         if old == new {
             return AttemptOutcome::SameCell;
         }

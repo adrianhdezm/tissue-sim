@@ -13,10 +13,10 @@
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::cell::{CellId, CellType, Cells};
-use crate::config::{SimulationConfig, validate_lambda, validate_temperature};
+use crate::config::{CellTyping, SimulationConfig, validate_lambda, validate_temperature};
 use crate::error::Result;
 use crate::hamiltonian::{EnergyBreakdown, total_energy};
-use crate::initialization::{Initializer, assign_types};
+use crate::initialization::{Initializer, assign_types, assign_types_by_position};
 use crate::lattice::Lattice;
 use crate::measurements::Measurements;
 use crate::monte_carlo::{AttemptOutcome, Parameters, SimRng, State};
@@ -46,11 +46,7 @@ impl Simulation {
     }
 
     pub(crate) fn from_parts(config: SimulationConfig, state: State, rng: SimRng) -> Self {
-        let params = Parameters {
-            temperature: config.temperature,
-            lambda_area: config.lambda_area,
-            adhesion: config.adhesion_matrix,
-        };
+        let params = Parameters::from_config(&config);
         Self {
             attempts_per_mcs: config.attempts_per_mcs(),
             config,
@@ -64,13 +60,41 @@ impl Simulation {
         }
     }
 
-    /// Ends equilibration: assigns cell types and restarts the clock.
+    /// Starts equilibration: uses the equilibration overrides of the initial condition,
+    /// if any, in place of the run's temperature, λ and contact energies. Medium
+    /// nucleation is a property of the run only: the initial aggregate never nucleates.
+    pub(crate) fn begin_equilibration(&mut self) {
+        self.params.medium_nucleation_probability = 0.0;
+        let init = &self.config.initialization;
+        if let Some(t) = init.equilibration_temperature {
+            self.params.temperature = t;
+        }
+        if let Some(l) = init.equilibration_lambda_area {
+            self.params.lambda_area = l;
+        }
+        if let Some(m) = init.equilibration_adhesion_matrix {
+            self.params.adhesion = m;
+        }
+    }
+
+    /// Ends equilibration: restores the run's parameters, assigns cell types and their
+    /// target areas, and restarts the clock.
     pub(crate) fn begin_sorting(&mut self) {
-        assign_types(
-            &mut self.state.cells,
-            self.config.initialization.dark_fraction,
-            &mut self.rng,
-        );
+        self.params = Parameters::from_config(&self.config);
+        let init = &self.config.initialization;
+        match init.typing {
+            CellTyping::Random => {
+                assign_types(&mut self.state.cells, init.dark_fraction, &mut self.rng)
+            }
+            CellTyping::ByPosition => assign_types_by_position(
+                &mut self.state.cells,
+                &self.state.lattice,
+                init.dark_fraction,
+                init.light_side,
+            ),
+        }
+        let areas = CellType::ALL.map(|t| self.config.target_area(t));
+        self.state.cells.set_target_areas(areas);
         self.equilibration_attempts = self.attempts;
         self.attempts = 0;
         self.accepted = 0;
@@ -140,10 +164,12 @@ impl Simulation {
     /// The copy uses its own generator, seeded deterministically from the run seed and the
     /// current attempt count, so the primary simulation's state and random stream are not
     /// touched. The copy's counters are reset to the primary's values so it reports the
-    /// same time; [`Simulation::annealing_mcs`] records the annealing.
+    /// same time; [`Simulation::annealing_mcs`] records the annealing. The annealing never
+    /// nucleates medium: it only removes thermal fluctuations from what is measured.
     pub fn annealed(&self, mcs: u32) -> Simulation {
         let mut copy = self.clone();
         copy.params.temperature = 0.0;
+        copy.params.medium_nucleation_probability = 0.0;
         copy.rng = SimRng::seed_from_u64(annealing_seed(self.config.seed, self.attempts));
         copy.run_attempts(mcs as u64 * self.attempts_per_mcs);
         copy.attempts = self.attempts;

@@ -98,7 +98,14 @@ analysis:                          # optional; never changes the trajectory
 ```
 
 Only `name` is required. Every other field falls back to the default shown above, and
-`analysis` is off unless given. `tissue-sim new my.yaml` writes the defaults, and
+`analysis` is off unless given. A few options are omitted from the example because they
+are off by default: per-type target areas (`target_cell_area_dark`,
+`target_cell_area_light`), `medium_nucleation_probability`, equilibration with other
+parameters than the run (`initialization.equilibration_temperature`,
+`equilibration_lambda_area`, `equilibration_adhesion_matrix`) and typing by position
+(`initialization.typing: by_position`, `light_side`); see
+[the model](docs/mathematical-model.md#8-options-for-glazier--graner-1993).
+`tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
 
@@ -248,8 +255,6 @@ have yet.
 These are possible future extensions:
 
 * more cell types
-* a target area per cell type, and typing the initial aggregate by position (needed for
-  the engulfment and cavity experiments of Glazier & Graner 1993)
 * proliferation and death
 * differentiation
 * motility and chemotaxis
