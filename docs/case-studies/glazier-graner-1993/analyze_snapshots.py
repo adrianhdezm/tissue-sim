@@ -7,7 +7,8 @@ The CLI measures boundary lengths with a Cauchy–Crofton estimator and reports 
 * the total boundary length as the *number of mismatched next-nearest-neighbour
   bonds* (Figs. 5a, 8a, 13a, 15c, 16a);
 * the third and fourth topological moments μ₃, μ₄ (Tables I–III);
-* qualitative features of the patterns (clusters, monolayers, detached cells).
+* qualitative features of the patterns (clusters, monolayers, detached cells,
+  medium-filled cavities).
 
 This script computes them from the snapshot JSON files that `tissue-sim run` writes
 (`snapshots/tNNNNN_{raw,annealed}.json`). It needs only Python 3 and NumPy.
@@ -93,6 +94,11 @@ def moments(neigh, suffix=""):
 
 def components(mask: np.ndarray) -> int:
     """Number of 4-connected components of `mask` on the periodic lattice."""
+    return len(component_sizes(mask))
+
+
+def component_sizes(mask: np.ndarray) -> list[int]:
+    """Sizes (sites) of the 4-connected components of `mask`, largest first."""
     h, w = mask.shape
     parent = np.arange(h * w)
 
@@ -112,8 +118,11 @@ def components(mask: np.ndarray) -> int:
             ri, rj = find(i), find(j)
             if ri != rj:
                 parent[ri] = rj
-    roots = {find(i) for i in idx[mask].tolist()}
-    return len(roots)
+    sizes: dict[int, int] = {}
+    for i in idx[mask].tolist():
+        r = find(i)
+        sizes[r] = sizes.get(r, 0) + 1
+    return sorted(sizes.values(), reverse=True)
 
 
 def analyse(path: Path) -> dict:
@@ -125,6 +134,7 @@ def analyse(path: Path) -> dict:
     cells = [c for c in np.unique(spins).tolist() if c != 0]
     isolated = [c for c in cells if neigh.get(c, set()) <= {0}]
     touching_medium = [c for c in cells if 0 in neigh.get(c, set())]
+    medium = component_sizes(site_types == MEDIUM)
     row = {
         "file": path.name,
         "mcs": snap["mcs"],
@@ -143,7 +153,9 @@ def analyse(path: Path) -> dict:
         "dark_clusters": components(site_types == DARK),
         "light_clusters": components(site_types == LIGHT),
         "aggregate_pieces": components(site_types != MEDIUM),
-        "medium_pieces": components(site_types == MEDIUM),
+        "medium_pieces": len(medium),
+        # Medium enclosed by the aggregate: every piece but the largest (the exterior).
+        "cavity_sites": sum(medium[1:]),
     }
     return row
 
@@ -166,7 +178,7 @@ def main(argv=None) -> int:
     cols = [
         "mcs", "bonds_total", "bfrac_dd", "bfrac_ll", "bfrac_dl", "bfrac_dM", "bfrac_lM",
         "n_mean", "mu2", "mu3", "mu4", "n_mean_moore", "mu2_moore", "mu4_moore", "cells", "dark_clusters", "light_clusters",
-        "dark_at_medium", "isolated_light", "isolated_dark", "aggregate_pieces", "medium_pieces",
+        "dark_at_medium", "isolated_light", "isolated_dark", "aggregate_pieces", "medium_pieces", "cavity_sites",
     ]
     for run, rows in out.items():
         print(f"## {run}")
