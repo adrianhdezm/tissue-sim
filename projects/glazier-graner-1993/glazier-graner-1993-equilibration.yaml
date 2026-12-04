@@ -34,6 +34,8 @@ simulation:
     equilibration_mcs: 0           # [published] the run itself is the equilibration
     equilibration_cell_type: light # [published]
     size_jitter: 0.25              # [choice] "an arbitrary pattern, here rectangular cells"
+    typing: by_position            # [choice] draws no random numbers, so at 400 MCS this run
+                                   #   is the initial pattern of every other project
 protocol:
   simulation_mcs: 700              # [published] length of Fig. 5
   annealing_mcs: 10                # [published] "ten MCS of T = 0 annealing" (Fig. 5)

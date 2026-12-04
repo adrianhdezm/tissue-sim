@@ -4,8 +4,8 @@
 #
 #   docs/case-studies/glazier-graner-1993/run_all.sh [OUTPUT_DIR] [JOBS]
 #
-# OUTPUT_DIR defaults to results/gg93, JOBS (parallel runs) to 4. The 33 runs take
-# about 25 minutes on 4 cores. The tables in data/ are written into OUTPUT_DIR; the
+# OUTPUT_DIR defaults to results/gg93, JOBS (parallel runs) to 4. The 38 runs take
+# about 30 minutes on 4 cores. The tables in data/ are written into OUTPUT_DIR; the
 # curated copies in docs/case-studies/glazier-graner-1993/data/ came from these
 # commands (see the case-study README).
 set -euo pipefail
@@ -15,11 +15,19 @@ JOBS=${2:-4}
 BIN=${TISSUE_SIM:-./target/release/tissue-sim}
 P=projects/glazier-graner-1993/glazier-graner-1993
 HERE=docs/case-studies/glazier-graner-1993
-mkdir -p "$OUT"
+mkdir -p "$OUT/projects"
+
+# Fig. 28 at other nucleation probabilities (there is no command-line override for it).
+for p in 0.05 0.1 0.3; do
+  sed "s/^  medium_nucleation_probability: 0.2 /  medium_nucleation_probability: $p /" \
+    "$P-vacancy-nucleation.yaml" > "$OUT/projects/vacancy-nucleation-p$p.yaml"
+  grep -q "medium_nucleation_probability: $p " "$OUT/projects/vacancy-nucleation-p$p.yaml"
+done
 
 jobs() {
   # label  project  [overrides]
   echo "cell-sorting $P-cell-sorting.yaml"
+  echo "engulfment $P-engulfment.yaml"
   echo "position-reversal $P-position-reversal.yaml"
   echo "checkerboard $P-checkerboard.yaml"
   echo "partial-sorting $P-partial-sorting.yaml"
@@ -27,6 +35,10 @@ jobs() {
   echo "light-dark-dispersal $P-light-dark-dispersal.yaml"
   echo "extreme-partial-sorting $P-extreme-partial-sorting.yaml"
   echo "equilibration $P-equilibration.yaml"
+  echo "vacancy-nucleation $P-vacancy-nucleation.yaml"
+  for p in 0.05 0.1 0.3; do
+    echo "vacancy-nucleation-p$p $OUT/projects/vacancy-nucleation-p$p.yaml"
+  done
   # Fig. 2: T = 0 annealing of the equilibrated pattern, k MCS (applied to a copy).
   for k in 0 1 2 5 10 20 40; do
     echo "anneal-$k $P-equilibration.yaml --mcs 400 --snapshots 400 --annealing-mcs $k"
@@ -59,8 +71,9 @@ jobs | xargs -P "$JOBS" -L 1 bash -c 'run_one "$@"' _
 cd "$OUT"
 A=$OLDPWD/$HERE/analyze_snapshots.py
 S=$OLDPWD/$HERE/sweep_table.py
-python3 -I "$A" --json equilibration checkerboard cell-sorting position-reversal partial-sorting \
-  light-dispersal light-dark-dispersal extreme-partial-sorting checker-T0 checker-T2 checker-T5 \
+python3 -I "$A" --json equilibration checkerboard cell-sorting engulfment position-reversal \
+  partial-sorting light-dispersal light-dark-dispersal extreme-partial-sorting vacancy-nucleation \
+  vacancy-nucleation-p0.05 vacancy-nucleation-p0.1 vacancy-nucleation-p0.3 checker-T0 checker-T2 checker-T5 \
   checker-T15 checker-T40 sort-T2 sort-T5 sort-T15 sort-T20 sort-T40 sort-T80 \
   sort-T5-lambda0.1 sort-T5-lambda0.2 sort-T5-lambda0.5 sort-T5-lambda1 sort-T5-lambda2 \
   sort-T5-lambda5 sort-T5-lambda10 > snapshot_statistics.json

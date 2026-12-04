@@ -1,0 +1,53 @@
+# TissueSim project: engulfment, Figs. 18–19 (Sec. III C) of
+# J. A. Glazier & F. Graner, Phys. Rev. E 47, 2128 (1993).
+#
+# Comments mark where each value comes from:
+#   [published]  stated in the article
+#   [choice]     not stated in the article; chosen for this project
+# The case study that uses this project is in
+# docs/case-studies/glazier-graner-1993/.
+version: 1
+name: glazier-graner-1993-engulfment
+description: >-
+  The aggregate starts with its upper half light and its lower half dark; the
+  light cells spread around the more cohesive dark cells (the sorting energies).
+reference: "J. A. Glazier and F. Graner, Phys. Rev. E 47, 2128 (1993), doi:10.1103/PhysRevE.47.2128"
+simulation:
+  width: 300                       # [choice] lattice size
+  height: 300                      # [choice]
+  boundary_condition: periodic     # [choice] with a medium margin around the aggregate
+  neighborhood: moore              # [published] next-nearest neighbours
+  seed: 42                         # [choice]
+  temperature: 10.0                # [published]
+  lambda_area: 1.0                 # [published] λ = 1
+  target_cell_area: 40             # [published] A = 40
+  adhesion_matrix:                 # [published] rows/columns: medium, dark, light
+    - [0.0, 16.0, 16.0]            #   J(d,M) = J(l,M) = 16
+    - [16.0, 2.0, 11.0]            #   J(d,d) = 2, J(d,l) = 11
+    - [16.0, 11.0, 14.0]           #   J(l,l) = 14
+  attempts_per_site_per_mcs: 16    # [published] 1 MCS = 16 × sites copy attempts
+  initialization:
+    cell_count: 1024               # [choice] ≈10³ cells (Sec. II A)
+    dark_fraction: 0.5             # [published] upper half light, lower half dark
+    equilibration_mcs: 400         # [published] Sec. II D 3: one initial pattern for all
+    equilibration_cell_type: light # [published] cells of a single type, J = 2, J(cell, M) = 8,
+    equilibration_temperature: 5.0 #   T = 5, λ = 1 (Figs. 4–5), whatever the run's own J, T, λ
+    equilibration_lambda_area: 1.0
+    equilibration_adhesion_matrix:
+      - [0.0, 8.0, 8.0]
+      - [8.0, 2.0, 2.0]
+      - [8.0, 2.0, 2.0]
+    size_jitter: 0.25              # [choice]
+    typing: by_position            # [published] typed by position, not at random
+    light_side: top                # [published]
+protocol:
+  simulation_mcs: 10000            # [published] Fig. 18(d)
+  annealing_mcs: 2                 # [published] T = 0 annealing before each measurement
+  snapshot_mcs: [0, 1000, 5000, 10000]  # [published] Fig. 18 (a)–(d)
+  samples_per_decade: 20           # [choice]
+  sample_interval_mcs: 0           # [choice]
+analysis:
+  log_fits:
+    range_mcs: [10, 10000]         # [choice] Fig. 19 is logarithmic in time
+    columns: [fraction_light_medium, fraction_dark_medium]
+  summary_mcs: [1, 10, 100, 1000, 5000, 10000]  # [choice]

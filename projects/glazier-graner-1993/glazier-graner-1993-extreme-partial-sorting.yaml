@@ -29,8 +29,14 @@ simulation:
   initialization:
     cell_count: 1024               # [choice] ≈10³ cells (Sec. II A)
     dark_fraction: 0.5             # [choice] "random assignment of cell types"
-    equilibration_mcs: 400         # [published] Sec. II D 3 (but see the case study)
-    equilibration_cell_type: dark  # [choice]
+    equilibration_mcs: 400         # [published] Sec. II D 3: one initial pattern for all
+    equilibration_cell_type: light # [published] cells of a single type, J = 2, J(cell, M) = 8,
+    equilibration_temperature: 5.0 #   T = 5, λ = 1 (Figs. 4–5), whatever the run's own J, T, λ
+    equilibration_lambda_area: 1.0
+    equilibration_adhesion_matrix:
+      - [0.0, 8.0, 8.0]
+      - [8.0, 2.0, 2.0]
+      - [8.0, 2.0, 2.0]
     size_jitter: 0.25              # [choice]
 protocol:
   simulation_mcs: 2000             # [published] Fig. 27
