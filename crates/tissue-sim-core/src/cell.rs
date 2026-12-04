@@ -200,6 +200,23 @@ impl Cells {
         }
     }
 
+    /// Sets the target area of one cell.
+    #[inline]
+    pub(crate) fn set_target_area(&mut self, id: CellId, area: u32) {
+        debug_assert!(!id.is_medium());
+        self.target_areas[id.index()] = area;
+    }
+
+    /// Appends a new, empty cell (used by cell division) and returns its id.
+    pub(crate) fn add_cell(&mut self, cell_type: CellType, target_area: u32) -> CellId {
+        debug_assert!(cell_type != CellType::Medium);
+        let id = CellId::new(self.types.len() as u32);
+        self.types.push(cell_type);
+        self.areas.push(0);
+        self.target_areas.push(target_area);
+        id
+    }
+
     #[inline]
     pub(crate) fn transfer_site(&mut self, from: CellId, to: CellId) {
         self.areas[from.index()] -= 1;

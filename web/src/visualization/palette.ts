@@ -1,6 +1,37 @@
 /** Colour schemes for lattice rendering. Presentation only — no simulation logic. */
 
-export type ColorMode = 'type' | 'cell' | 'grayscale';
+export type ColorMode = 'type' | 'cell' | 'grayscale' | FieldMode;
+/** Colour by a morphogenesis field (only for projects that have it). */
+export type FieldMode = 'activator' | 'sam';
+
+export const FIELD_MODES: readonly FieldMode[] = ['activator', 'sam'];
+
+export function isFieldMode(mode: ColorMode): mode is FieldMode {
+  return (FIELD_MODES as readonly string[]).includes(mode);
+}
+
+/** Sequential ramp for field values (low → high), readable on the dark theme. */
+const FIELD_RAMP: readonly Rgb[] = [
+  [24, 24, 27],
+  [30, 64, 120],
+  [20, 150, 160],
+  [130, 200, 90],
+  [250, 220, 60],
+];
+
+/** Colour of a field value already normalised to [0, 1]. */
+export function fieldColor(t: number): Rgb {
+  const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)) * (FIELD_RAMP.length - 1);
+  const i = Math.min(FIELD_RAMP.length - 2, Math.floor(x));
+  const f = x - i;
+  const a = FIELD_RAMP[i]!;
+  const b = FIELD_RAMP[i + 1]!;
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * f),
+    Math.round(a[1] + (b[1] - a[1]) * f),
+    Math.round(a[2] + (b[2] - a[2]) * f),
+  ];
+}
 export type Rgb = readonly [number, number, number];
 
 /** Cell-type colouring on the dark theme: dark (cohesive) cells blue, light cells amber. */
@@ -23,6 +54,14 @@ export const OUTLINE_GRAYSCALE: Rgb = [112, 112, 112];
 /** Human-readable legend entries for a colour mode. */
 export function legend(mode: ColorMode): { label: string; color: Rgb }[] {
   const colors = mode === 'grayscale' ? GRAYSCALE_COLORS : TYPE_COLORS;
+  if (isFieldMode(mode)) {
+    const name = mode === 'sam' ? 'SAM' : 'Activator';
+    return [
+      { label: `${name}: low`, color: fieldColor(0) },
+      { label: 'mid', color: fieldColor(0.5) },
+      { label: 'high (scaled per frame)', color: fieldColor(1) },
+    ];
+  }
   if (mode === 'cell') {
     return [
       { label: 'Medium', color: TYPE_COLORS[0]! },

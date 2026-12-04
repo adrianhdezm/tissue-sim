@@ -21,14 +21,16 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `lattice` | Row-major `Vec<CellId>` and index/coordinate conversion. Read-only outside the crate |
 | `neighborhood` | Moore and von Neumann offsets, periodic and non-periodic edges, the shared neighbour table |
 | `hamiltonian` | `AdhesionMatrix` (symmetry is validated), full H and the local ΔH |
-| `monte_carlo` | RNG helpers, the acceptance rule, a single attempt (`State::attempt`) |
-| `initialization` | Square tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |
+| `monte_carlo` | RNG helpers, the acceptance rule, a single attempt (`State::attempt`, and `attempt_with` over a `Coupling`) |
+| `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |
 | `simulation` | The public `Simulation`: running, time, annealed copies, invariants, state hash |
 | `measurements` | Observables, the Crofton boundary estimator, CSV columns |
 | `snapshot` | A serialisable lattice state |
 | `analysis` | Logarithmic fits and statistics across seeds |
 | `config` | `SimulationConfig`, `InitializationConfig`, `ProtocolConfig`: defaults and validation |
 | `project` | `Project` (name, description, reference, simulation, protocol, `analysis`): the YAML/JSON project format |
+| `morphogenesis` | The optional CompuCell sub-models (Izaguirre et al. 2004): configuration and validation, the growing domain, SAM, haptotaxis, differentiation, growth and division, and their measurements |
+| `reaction_diffusion` | (private) The Schnakenberg solver on a coarse grid: integrated rows, forward Euler, bilinear sampling |
 
 ### Invariants and encapsulation
 
@@ -70,8 +72,9 @@ let yaml = project.to_yaml();                    // commented header, readable l
 * Every struct uses `#[serde(default, deny_unknown_fields)]`. Omitted fields take
   the documented defaults, and misspelt fields are errors.
 * Options added after the first release (per-type target areas, `medium_nucleation_probability`,
-  the equilibration overrides, `typing` and `light_side`) are omitted from the YAML
-  while unset, so older projects are written, and run, exactly as before.
+  the equilibration overrides, `typing` and `light_side`, `initialization.region` and the
+  `morphogenesis` block) are omitted from the YAML while unset, so older projects are
+  written, and run, exactly as before.
 * `analysis` holds post-processing that does not affect the trajectory: `log_fits`
   (fit window and columns) and `summary_mcs` (the times reported by sweep summaries).
   It is omitted from the YAML when empty. Because it never changes a run,
@@ -82,25 +85,40 @@ let yaml = project.to_yaml();                    // commented header, readable l
 * `slug()` turns the name into a file-system-friendly stem for output directories and
   downloads. The web app applies the same rule.
 
+### The coupling of the dynamics to other models
+
+`State::attempt_with<C: Coupling>` runs one Monte Carlo attempt with two hooks: an
+admissibility test of the target site (`allows`) and an extra term of ΔH (`delta`).
+`Coupling::ACTIVE` is a compile-time constant. Plain projects use `Uncoupled`
+(`ACTIVE = false`), for which the compiler removes both hooks, so their attempts are the
+code of 0.1.0 and their trajectories are bitwise unchanged (the determinism fixture
+checks it). `Morphogenesis::coupling()` returns a `DomainCoupling`: refused copies beyond
+the domain tip, and the haptotaxis term −(μ_new − μ_old)·SAM.
+
+`Simulation::run_attempts` keeps the plain path as it was. With a morphogenesis block it
+cuts batches at whole MCS and runs the biology step there (`Morphogenesis::step`), so a
+run gives the same trajectory however it is split into calls. The biology mutates the
+lattice and the cells only through crate-private methods (`Cells::add_cell`,
+`set_target_area`, `set_type`), and `verify_invariants()` also checks the morphogenesis
+state (growth bookkeeping in step with the cell list, cells only inside the domain,
+finite fields).
+
 ### Extension points (not implemented)
 
 * **New cell types:** add an enum variant, increase `CellType::COUNT` and extend the
-  matrix.
-* **New energy terms** (perimeter, chemotaxis, …): add a term to `hamiltonian` and to
-  `State::delta_energy`.
-* **Constraints on attempts** (connectivity): add a check in `State::attempt`.
-* **Proliferation or death:** `Cells` is already dense and grows by push, and
-  disappearance is already tracked.
-
-None of these exist yet, and no generic abstraction was added for them.
+  matrix (and `TypeValues`).
+* **New energy terms** (perimeter, chemotaxis to a diffusing field, …): add a term to
+  `hamiltonian` and to `State::delta_energy`, or a field to a `Coupling`.
+* **Constraints on attempts** (connectivity): add a check in `State::attempt`, or in
+  `Coupling::allows`.
 
 ## `crates/tissue-sim-cli`
 
 | File | Responsibility |
 |---|---|
 | `main.rs` | clap commands (`new`, `validate`, `run`, `sweep`, `figures`, `summarize`) and parameter overrides on top of a project |
-| `commands.rs` | The protocol loop of a run (samples, snapshots, optional fits), output directories, sweeps on threads, summaries |
-| `export.rs` | JSON, CSV tables, PNG rendering of snapshots |
+| `commands.rs` | The protocol loop of a run (samples, snapshots, optional fits), output directories, sweeps on threads, summaries; for morphogenesis projects also `morphogenesis.csv`, field PNGs and `figures/morphogenesis.svg` |
+| `export.rs` | JSON, CSV tables, PNG rendering of snapshots and of fields (grayscale) |
 | `figures.rs` | Self-contained SVG figures (log-time plots and the panel grid) |
 
 Independent seeds run in parallel threads. Each simulation stays sequential, which keeps
@@ -134,6 +152,8 @@ Free functions handle the project format, so the web app never parses YAML itsel
 | `getMeasurements()`, `annealedState(m)` | `measurements`, `annealed(m)` |
 | `setTemperature`, `setAreaConstraint` | `set_temperature`, `set_lambda_area` |
 | `stateHash()` | `state_hash` |
+| `fieldNames()`, `getField(name)` | `field_names`, `field` (a `Float32Array` per site, or `undefined`) |
+| `getMorphogenesis()` | `morphogenesis` (measurements, or `null` for plain projects) |
 | `free()` (generated) | drop |
 
 ## `web/`
@@ -196,6 +216,10 @@ plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
   files.
 * **Speed limit.** An optional cap on MCS per second. It changes pacing only, never the
   dynamics.
+* **Fields.** For a project with a morphogenesis block, frames also carry the activator
+  and SAM fields (transferred buffers), and the run panel offers *Activator* and *SAM*
+  colour modes, drawn with a 5-stop ramp scaled to each frame's range. Recordings keep
+  lattices only, so a replay shows cell colours.
 
 The main thread never runs Monte Carlo work. The scheduling logic (`runner.ts`) is
 tested with a fake engine in Vitest, as are the recording, the project editor and the

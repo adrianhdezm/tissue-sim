@@ -35,9 +35,9 @@ pub enum SimulationError {
 }
 
 impl SimulationError {
-    pub(crate) fn invalid(parameter: &str, reason: impl Into<String>) -> Self {
+    pub(crate) fn invalid(parameter: impl AsRef<str>, reason: impl Into<String>) -> Self {
         Self::InvalidParameter {
-            parameter: parameter.to_owned(),
+            parameter: parameter.as_ref().to_owned(),
             reason: reason.into(),
         }
     }

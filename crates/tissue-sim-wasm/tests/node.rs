@@ -34,6 +34,27 @@ fn matches_native_determinism_fixture() {
 }
 
 #[wasm_bindgen_test]
+fn matches_native_morphogenesis_fixture() {
+    let config = include_str!("../../tissue-sim-core/tests/fixtures/morphogenesis_config.json");
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tissue-sim-core/tests/fixtures/morphogenesis_expected.json"
+    ))
+    .unwrap();
+    let key = |k: &str| expected[k].to_string().trim_matches('"').to_owned();
+    let mut sim = TissueSimulation::new(config).unwrap();
+    while !sim.advance_initialization(777.0).unwrap() {}
+    assert_eq!(sim.state_hash(), key("hash_after_init"));
+    sim.run_attempts(1_234.0).unwrap();
+    sim.run_until_mcs(key("run_mcs").parse().unwrap()).unwrap();
+    assert_eq!(sim.state_hash(), key("hash_after_run"));
+    assert_eq!(sim.accepted().to_string(), key("accepted_after_run"));
+    assert_eq!(sim.field_names(), vec!["activator", "inhibitor", "sam"]);
+    assert_eq!(sim.get_field("activator").unwrap().length(), 40 * 60);
+    assert!(sim.get_field("nope").is_none());
+    assert!(!sim.get_morphogenesis().unwrap().is_null());
+}
+
+#[wasm_bindgen_test]
 fn lattice_and_types_have_expected_shape() {
     let mut sim = TissueSimulation::new(CONFIG).unwrap();
     while !sim.advance_initialization(1e7).unwrap() {}

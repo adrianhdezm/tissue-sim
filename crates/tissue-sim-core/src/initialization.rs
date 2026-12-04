@@ -36,6 +36,13 @@ pub(crate) fn row_count(cell_count: u32) -> u32 {
     ((cell_count as f64).sqrt().round() as u32).clamp(1, cell_count.max(1))
 }
 
+/// Number of horizontal bands used to tile `cell_count` cells into `region`: the band
+/// count that makes the rectangles closest to square, clamped to `[1, min(N, height)]`.
+pub(crate) fn region_row_count(cell_count: u32, region: crate::config::Region) -> u32 {
+    let ideal = (cell_count as f64 * region.height as f64 / region.width.max(1) as f64).sqrt();
+    (ideal.round() as u32).clamp(1, cell_count.max(1).min(region.height.max(1)))
+}
+
 /// Cut positions `0 = c_0 < c_1 < … < c_parts = length` with jittered interior cuts.
 /// Requires `parts ≤ length`. Draws exactly `parts − 1` uniforms.
 fn partition(length: u32, parts: u32, jitter: f64, rng: &mut impl Rng) -> Vec<u32> {
@@ -54,22 +61,24 @@ fn partition(length: u32, parts: u32, jitter: f64, rng: &mut impl Rng) -> Vec<u3
     cuts
 }
 
-/// Builds the tiled square aggregate (step 1) with every cell of the equilibration type.
+/// Builds the tiled aggregate (step 1: the centred square, or `initialization.region`) with every cell of the equilibration type.
 pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rng) -> State {
     let init = &config.initialization;
     let n = init.cell_count;
-    let side = config.aggregate_side();
-    let rows = row_count(n);
+    let rect = config.aggregate_rect();
+    let rows = match init.region {
+        Some(region) => region_row_count(n, region),
+        None => row_count(n),
+    };
     let (base, extra) = (n / rows, n % rows);
-    let x0 = (config.width - side) / 2;
-    let y0 = (config.height - side) / 2;
+    let (x0, y0) = (rect.x, rect.y);
 
     let mut lattice = Lattice::new(config.width, config.height);
-    let row_cuts = partition(side, rows, init.size_jitter, rng);
+    let row_cuts = partition(rect.height, rows, init.size_jitter, rng);
     let mut next_id = 1u32;
     for r in 0..rows {
         let columns = base + u32::from(r < extra);
-        let col_cuts = partition(side, columns, init.size_jitter, rng);
+        let col_cuts = partition(rect.width, columns, init.size_jitter, rng);
         for c in 0..columns as usize {
             let id = CellId::new(next_id);
             for y in row_cuts[r as usize]..row_cuts[r as usize + 1] {

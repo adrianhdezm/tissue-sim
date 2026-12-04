@@ -1,0 +1,74 @@
+# TissueSim project
+#
+# Avian limb skeletal patterning with the CompuCell multi-model approach:
+# J. A. Izaguirre et al., "COMPUCELL, a multi-model framework for simulation of
+# morphogenesis", Bioinformatics 20(7), 1129–1137 (2004), Sec. 4 and Table 2.
+#
+# Provenance of every value:  [P] published (Table 2 / text)   [C] chosen here
+# Cell types: light = non-condensing mesenchyme, dark = condensing (precartilage).
+# See docs/case-studies/izaguirre-2004/ for the comparison with the article.
+version: 1
+name: izaguirre-2004-limb
+description: >-
+  Limb bud growing from a band of non-condensing mesenchyme. A Schnakenberg
+  activator–inhibitor pre-pattern forms in an active zone below the tip; cells that
+  sense activator above threshold condense, secrete SAM and move up its gradient.
+reference: J. A. Izaguirre et al., Bioinformatics 20, 1129 (2004)
+simulation:
+  width: 100                       # [C] 1/4 of the paper's 400 x 1200 CPM lattice per axis
+  height: 300                      # [C] (PD : AP = 3 : 1 as in the paper)
+  boundary_condition: non_periodic # [C] the limb walls
+  neighborhood: moore              # [C]
+  seed: 1
+  temperature: 7.0                 # [P] T = 7
+  lambda_area: 3.0                 # [P] lambda = 3
+  target_cell_area: 16             # [P] S_target = 16
+  adhesion_matrix:                 # rows/columns: medium, dark (condensing), light (non-condensing)
+    - [0.0, 0.2, 0.2]              # [P] J(medium, any cell) = 0.2
+    - [0.2, 0.5, 7.0]              # [P] J(condensing, condensing) = 0.5
+    - [0.2, 7.0, 7.0]              # [P] J(non-condensing, any cell) = 7
+  attempts_per_site_per_mcs: 16    # [C] TissueSim's MCS convention
+  initialization:
+    cell_count: 113                # [C] 60 % of the initial band at A = 16 ([P] density 60 %)
+    dark_fraction: 0.0             # [P] all cells start non-condensing
+    equilibration_mcs: 20          # [C]
+    equilibration_cell_type: light
+    size_jitter: 0.25
+    region: { x: 0, y: 270, width: 100, height: 30 }   # [C] band at the proximal edge (Fig. 2a)
+  morphogenesis:
+    proximal_side: bottom          # [P] proximal at the bottom, distal at the top (Fig. 2)
+    domain:
+      initial_length: 30           # [C]
+      growth_per_mcs: 0.0482       # [C] reaches the lattice height at ~8 600 MCS
+      start_mcs: 3000              # [C] lets the proximal pre-pattern form first
+    reaction_diffusion:
+      grid_scale: 2                # [C] RD grid 50 x 150 ([P] RD grid 4x coarser, 100 x 300)
+      dx: 0.02                     # [C] keeps the paper's domain of 1 x 3 ([P] dx = 0.01 on 100 x 300)
+      dt: 1.0e-5                   # [C] dt*d/dx^2 = 0.18 ([P] 2e-6 at dx = 0.01: 0.14)
+      steps_per_mcs: 200           # [C] RD time per MCS 2e-3 ([P] ratio CPM:RD 1:5 in Table 2, 1:50 in text)
+      a: 0.017                     # [P]
+      b: 1.015                     # [P]
+      diffusion_activator: 1.0     # [P] eq. 5
+      diffusion_inhibitor: 7.1     # [P] d = 7.1
+      gamma:                       # [P] gamma(y) = 80 / 200 / 800 over the proximal / middle / distal third
+        - [0, 80.0]
+        - [100, 200.0]
+        - [200, 800.0]
+      initial_noise: 0.05          # [C]
+      active_zone: { length: 12, apical_length: 10 }   # [C] the paper's active and apical zones (Sec. 4)
+    sam:
+      secretion: { dark: 0.005 }   # [P] SAM production 0.005 units/step by condensing cells
+    haptotaxis: { dark: 25.0 }     # [P] mu = 25 for condensing cells
+    growth:
+      doubling_mcs: { light: 85.0 }  # [P] doubling 85 MCS; [C] condensing cells do not divide
+      target_density: 0.6          # [P] target cell density 60 %
+    differentiation:
+      from: light
+      to: dark
+      threshold: 1.27              # [C] ([P] 0.75 lies below the steady state u* = 1.032, see the case study)
+protocol:
+  simulation_mcs: 10000            # [C]
+  annealing_mcs: 0                 # [C] the paper shows raw states
+  snapshot_mcs: [0, 3000, 5000, 7000, 10000]
+  samples_per_decade: 10
+  sample_interval_mcs: 250

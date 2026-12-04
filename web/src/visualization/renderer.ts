@@ -3,7 +3,8 @@
  * zoom and pan. Draws exactly the ids and types received from the worker.
  */
 
-import { type ColorMode, OUTLINE, OUTLINE_GRAYSCALE, cellColor, typeColor } from './palette';
+import type { FieldName } from '../simulation/protocol';
+import { type ColorMode, OUTLINE, OUTLINE_GRAYSCALE, cellColor, fieldColor, isFieldMode, typeColor } from './palette';
 
 export interface LatticeFrame {
   /** Row-major cell ids (0 = medium). */
@@ -11,6 +12,8 @@ export interface LatticeFrame {
   cellTypes: Uint8Array;
   width: number;
   height: number;
+  /** Morphogenesis fields sampled at every site (live frames of such projects only). */
+  fields?: Partial<Record<FieldName, Float32Array>>;
 }
 
 /**
@@ -20,6 +23,18 @@ export interface LatticeFrame {
  */
 export function rasterize(frame: LatticeFrame, mode: ColorMode, outlines: boolean, scale: number): ImageData {
   const { lattice, cellTypes, width, height } = frame;
+  // A field mode colours each site by the field, scaled to the frame's range; frames
+  // without that field (replay, plain projects) fall back to the type colours.
+  const field = isFieldMode(mode) ? frame.fields?.[mode] : undefined;
+  let lo = Infinity;
+  let hi = -Infinity;
+  if (field) {
+    for (const v of field) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  const span = hi > lo ? hi - lo : 1;
   const pw = width * scale;
   const ph = height * scale;
   const data = new Uint8ClampedArray(pw * ph * 4);
@@ -39,7 +54,7 @@ export function rasterize(frame: LatticeFrame, mode: ColorMode, outlines: boolea
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const id = lattice[y * width + x]!;
-      const base = colorOf(id);
+      const base = field ? fieldColor((field[y * width + x]! - lo) / span) : colorOf(id);
       const differsRight = drawOutlines && x + 1 < width && lattice[y * width + x + 1] !== id;
       const differsDown = drawOutlines && y + 1 < height && lattice[(y + 1) * width + x] !== id;
       for (let dy = 0; dy < scale; dy++) {

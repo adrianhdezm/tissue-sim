@@ -34,6 +34,9 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 function DisplaySection() {
   const engine = useEngine();
   const { colorMode, outlines } = useSlice('view');
+  const morphogenesis = activeProject(useSlice('library'))?.project.simulation.morphogenesis;
+  const hasActivator = morphogenesis?.reaction_diffusion !== undefined;
+  const hasSam = morphogenesis?.sam !== undefined;
   return (
     <Section title="Display">
       <ToggleGroup
@@ -54,6 +57,16 @@ function DisplaySection() {
         <ToggleGroupItem value="grayscale" id="color-grayscale">
           Print
         </ToggleGroupItem>
+        {hasActivator && (
+          <ToggleGroupItem value="activator" id="color-activator">
+            Activator
+          </ToggleGroupItem>
+        )}
+        {hasSam && (
+          <ToggleGroupItem value="sam" id="color-sam">
+            SAM
+          </ToggleGroupItem>
+        )}
       </ToggleGroup>
       <label className="flex items-center justify-between text-[13px]">
         Cell boundaries

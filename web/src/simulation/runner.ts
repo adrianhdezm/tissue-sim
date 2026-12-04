@@ -9,6 +9,7 @@
  */
 
 import type {
+  FieldName,
   Measurements,
   Project,
   ProtocolConfig,
@@ -39,6 +40,9 @@ export interface Engine {
   accepted(): number;
   attemptsPerMcs(): number;
   stateHash(): string;
+  /** Morphogenesis fields (absent from engines without the extension). */
+  fieldNames?(): string[];
+  getField?(name: string): Float32Array | undefined;
   free(): void;
 }
 
@@ -548,6 +552,15 @@ export class SimulationRunner {
       measurements = engine.getMeasurements();
       this.lastFrameMeasurementAt = now;
     }
+    const fields: Partial<Record<FieldName, Float32Array>> = {};
+    const transfer: Transferable[] = [lattice.buffer, cellTypes.buffer];
+    for (const name of engine.fieldNames?.() ?? []) {
+      const values = engine.getField?.(name);
+      if (values) {
+        fields[name as FieldName] = values;
+        transfer.push(values.buffer);
+      }
+    }
     const window = this.rateWindow;
     const first = window[0];
     const last = window[window.length - 1];
@@ -570,8 +583,9 @@ export class SimulationRunner {
         measurements,
         initializing: !ready,
         stateHash: engine.stateHash(),
+        ...(transfer.length > 2 ? { fields } : {}),
       },
-      [lattice.buffer, cellTypes.buffer],
+      transfer,
     );
   }
 }

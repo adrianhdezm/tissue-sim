@@ -17,6 +17,11 @@
 //! # Ok::<(), tissue_sim_core::SimulationError>(())
 //! ```
 //!
+//! The optional [`morphogenesis`] module couples the dynamics to the sub-models of
+//! CompuCell (Izaguirre et al., *Bioinformatics* **20**, 1129 (2004)): reaction–diffusion,
+//! a secreted matrix with haptotaxis, growth and division, differentiation and a growing
+//! domain. A project without a `morphogenesis` block runs the plain model, bit for bit.
+//!
 //! The crate has no dependency on browsers, JavaScript or command-line libraries.
 
 #![warn(missing_docs)]
@@ -30,19 +35,27 @@ pub mod initialization;
 pub mod lattice;
 pub mod measurements;
 pub mod monte_carlo;
+pub mod morphogenesis;
 pub mod neighborhood;
 pub mod project;
+mod reaction_diffusion;
 pub mod simulation;
 pub mod snapshot;
 
 pub use cell::{CellId, CellType, Cells};
-pub use config::{CellTyping, InitializationConfig, ProtocolConfig, Side, SimulationConfig};
+pub use config::{
+    CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,
+};
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, EnergyBreakdown};
 pub use initialization::Initializer;
 pub use lattice::Lattice;
 pub use measurements::Measurements;
 pub use monte_carlo::AttemptOutcome;
+pub use morphogenesis::{
+    ActiveZone, DifferentiationConfig, DomainConfig, GrowthConfig, MorphogenesisConfig,
+    MorphogenesisMeasurements, ReactionDiffusionConfig, SamConfig, TypeValues,
+};
 pub use neighborhood::{BoundaryCondition, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use simulation::Simulation;
