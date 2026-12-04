@@ -12,17 +12,17 @@
     "Boundary length: Cauchy-Crofton weighted 8-neighbour pair count (axial pi/8, diagonal pi/(8 sqrt 2)), independent of the Hamiltonian neighbourhood",
     "Initial condition: jittered rectangular tiling of a square aggregate, homotypic equilibration, exact-count random typing, clock reset to t=0"
   ],
-  "final_state_hash": "83a9604c61f1588f",
-  "git_commit": "c6e58c8e6913",
+  "final_state_hash": "a8d9a32ba2023246",
+  "git_commit": "5f4929aa0ab4-dirty",
   "performance": {
-    "attempts_per_second": 45842918.657120064,
+    "attempts_per_second": 39610505.72611109,
     "equilibration_attempts": 576000000,
-    "initialization_seconds": 15.329504946,
-    "measurement_seconds": 3.9087078210000006,
+    "initialization_seconds": 13.075129053,
+    "measurement_seconds": 4.558909119,
     "samples": 77,
     "sorting_attempts": 19440000000,
-    "sorting_seconds": 424.05676971400004,
-    "total_seconds": 443.29574814
+    "sorting_seconds": 490.778889177,
+    "total_seconds": 508.413864229
   },
   "platform": {
     "arch": "x86_64",

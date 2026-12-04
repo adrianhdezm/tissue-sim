@@ -1,26 +1,26 @@
 {
   "annealed": {
     "fraction_dark_dark": {
-      "intercept": 0.28832946556656414,
+      "intercept": 0.2775875065917218,
       "observations": 57,
-      "r_squared": 0.9913953159781967,
-      "slope": 0.0398190696212613,
+      "r_squared": 0.9779071550651431,
+      "slope": 0.04601741280502209,
       "t_max": 2000.0,
       "t_min": 1.0
     },
     "fraction_dark_light": {
-      "intercept": 0.3944862633070891,
+      "intercept": 0.4116055620111907,
       "observations": 57,
-      "r_squared": 0.9945638436379377,
-      "slope": -0.07720728123087427,
+      "r_squared": 0.9823592882329405,
+      "slope": -0.08724451945964565,
       "t_max": 2000.0,
       "t_min": 1.0
     },
     "fraction_light_light": {
-      "intercept": 0.2572294102613016,
+      "intercept": 0.2505757357948819,
       "observations": 57,
-      "r_squared": 0.9963738966749055,
-      "slope": 0.037424845613089064,
+      "r_squared": 0.98792941660744,
+      "slope": 0.0411141238691482,
       "t_max": 2000.0,
       "t_min": 1.0
     }
@@ -32,26 +32,26 @@
   ],
   "raw": {
     "fraction_dark_dark": {
-      "intercept": 0.33044080538200005,
+      "intercept": 0.32050583535470417,
       "observations": 57,
-      "r_squared": 0.9894470766397607,
-      "slope": 0.04178311046126126,
+      "r_squared": 0.9748510027888623,
+      "slope": 0.04769987371062479,
       "t_max": 2000.0,
       "t_min": 1.0
     },
     "fraction_dark_light": {
-      "intercept": 0.3717256125570912,
+      "intercept": 0.38796774173513676,
       "observations": 57,
-      "r_squared": 0.9929569907272129,
-      "slope": -0.07428287233042555,
+      "r_squared": 0.980776153252319,
+      "slope": -0.08371334159955725,
       "t_max": 2000.0,
       "t_min": 1.0
     },
     "fraction_light_light": {
-      "intercept": 0.24167988350885816,
+      "intercept": 0.2350653863582885,
       "observations": 57,
-      "r_squared": 0.9948606339465776,
-      "slope": 0.032976958370664104,
+      "r_squared": 0.9877064272158623,
+      "slope": 0.03640313581245149,
       "t_max": 2000.0,
       "t_min": 1.0
     }

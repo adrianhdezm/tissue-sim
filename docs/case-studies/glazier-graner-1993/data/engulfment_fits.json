@@ -1,0 +1,45 @@
+{
+  "annealed": {
+    "fraction_dark_medium": {
+      "intercept": 0.039303475557266716,
+      "observations": 62,
+      "r_squared": 0.7779553177714025,
+      "slope": -0.006620197759569165,
+      "t_max": 10000.0,
+      "t_min": 10.0
+    },
+    "fraction_light_medium": {
+      "intercept": 0.020684092586587155,
+      "observations": 62,
+      "r_squared": 0.7665196757340411,
+      "slope": 0.006441459717814441,
+      "t_max": 10000.0,
+      "t_min": 10.0
+    }
+  },
+  "model": "y = intercept + slope * log10(t / MCS)",
+  "range_mcs": [
+    10,
+    10000
+  ],
+  "raw": {
+    "fraction_dark_medium": {
+      "intercept": 0.032139358708255475,
+      "observations": 62,
+      "r_squared": 0.7848092602384913,
+      "slope": -0.005446206980299749,
+      "t_max": 10000.0,
+      "t_min": 10.0
+    },
+    "fraction_light_medium": {
+      "intercept": 0.017057842066333803,
+      "observations": 62,
+      "r_squared": 0.7557146057483286,
+      "slope": 0.005284402791927538,
+      "t_max": 10000.0,
+      "t_min": 10.0
+    }
+  },
+  "seed": 42,
+  "series": "annealed"
+}
