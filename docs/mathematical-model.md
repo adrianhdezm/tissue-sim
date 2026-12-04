@@ -168,3 +168,95 @@ does not set them runs exactly as before.
   and whether a cavity forms depends on it (see the 1993 case study). Proposals are then no
   longer symmetric between a site and its neighbour, so detailed balance with respect to
   exp(−H/T) no longer holds exactly **[D]**.
+
+## 9. Morphogenesis (Izaguirre et al. 2004)
+
+The optional `simulation.morphogenesis` block adds the multi-model approach of
+J. A. Izaguirre et al., *Bioinformatics* **20**, 1129 (2004) (CompuCell). In this
+section **[P]** means stated in *that* article. With respect to the 1992 model all of it
+is **[E]**. A project without the block runs exactly as described in §§1–8; with it,
+§§1–4 still hold, extended as follows. See also
+[`compucell-comparison.md`](compucell-comparison.md) and the
+[limb case study](case-studies/izaguirre-2004/reproduction.md).
+
+### 9.1 Geometry
+
+* The limb grows away from `proximal_side` (default `bottom`). A site has a *lateral*
+  coordinate (across the limb) and a *distal* one (distance in sites from the proximal
+  edge) **[A]**.
+* `initialization.region` makes the initial aggregate tile a rectangle (the band of
+  mesenchyme the limb grows from) instead of the centred square; the tiling has
+  round(√(N·h/w)) rows **[A]**.
+* **Domain.** At the end of MCS t the domain length is
+  L(t) = min(L₀ + g · max(0, t − t₀), distal length) **[A]** (the paper grows the
+  domain without giving a rate **[P]**). A copy into a site whose distal coordinate is
+  ≥ ⌊L⌋ is refused before ΔH is computed, without an acceptance draw **[A]**.
+
+### 9.2 Hamiltonian: haptotaxis
+
+The paper's eq. (3) adds E = μ(σ)·C(x) for chemotaxis/haptotaxis **[P]**. With the sign
+that makes cells move *up* the SAM gradient (“condensing cells … adhere to SAM” **[P]**),
+TissueSim adds
+
+```
+H_hapt = − Σ_sites μ(τ(σ(i))) · SAM(i)
+ΔH_hapt = − (μ(τ′) − μ(τ)) · SAM(s)     for a copy of σ′ into site s held by σ
+```
+
+**[A]**: the potential is per site and depends only on the type, so the change of a
+copy is local and exact; the tests check that the local ΔH (adhesion + area + haptotaxis)
+equals the change of the full H. μ(condensing) = 25 **[P]**.
+
+### 9.3 Fields
+
+* **Schnakenberg RD** (eq. 5) **[P]**:
+  ∂u/∂t = γ(a − u + u²v) + D_u∇²u, ∂v/∂t = γ(b − u²v) + D_v∇²v, with D_u = 1,
+  D_v = d. Published: a = 0.017, b = 1.015, d = 7.1; γ = 80, 200, 800 in the proximal,
+  middle and distal thirds **[P]**. Homogeneous steady state u* = a + b,
+  v* = b/(a + b)² **[D]**.
+* **Grid.** One grid cell covers `grid_scale` × `grid_scale` sites (the paper: 4
+  **[P]**). Five-point Laplacian, forward Euler, no-flux edges **[P]**. The validator
+  requires dt · max(D_u, D_v)/dx² ≤ 1/4 **[D]**. γ is evaluated at the centre of each
+  grid row **[A]**.
+* **Integrated rows.** Without `active_zone`, every row inside the domain. With it, the
+  rows covering distal positions [L − apical − length, L − apical) **[A]** (the paper's
+  apical, active and frozen zones **[P]**, sizes not given). Every other row keeps its
+  values.
+* **Initial state.** u*, v* multiplied by 1 + η·U(−1, 1) independently per grid cell and
+  field, drawn at t = 0 from the simulation's stream **[A]**.
+* **Sampling.** The lattice reads the grid by bilinear interpolation at site centres,
+  clamped at the edges **[A]** (“interpolating the coarser spatial grid” **[P]**).
+* **SAM.** One value per lattice site. Each MCS: SAM ← (1 − decay)·SAM + s(τ) at every
+  site, where τ is the type of the cell holding the site **[A]**; s(condensing) = 0.005
+  **[P]**.
+
+### 9.4 Biology step
+
+Once at the end of every whole MCS of the run (t ≥ 1), never during the equilibration of
+the initial aggregate or the T = 0 annealing of a measured copy **[A]**, in this order
+**[A]** (the paper's Algorithm 1 interleaves RD and CPM steps **[P]**):
+
+1. the domain length is updated (9.1);
+2. `steps_per_mcs` RD steps on the integrated rows (the paper: 5 in Table 2, 50 in the
+   text **[P]**);
+3. SAM decay and secretion;
+4. **differentiation** (Algorithm 4 **[P]**): a cell of type `from` whose *mean
+   activator over its sites* exceeds `threshold` becomes type `to` **[A]**, keeping any
+   growth it had;
+5. **growth and division** (Algorithm 3 **[P]**): if the cell density (occupied sites /
+   domain sites) is below `target_density` **[A]**, every cell of a type with doubling
+   time τ_d > 0 raises its target area by A/τ_d per MCS up to 2A **[A]**. A cell whose
+   area reaches 2A divides: a breadth-first search through its 4-connected sites, from a
+   boundary site drawn uniformly at random, assigns the first ⌊area/2⌋ sites visited to
+   a new cell of the same type **[P]** (BFS) / **[A]** (start and size); both cells get
+   the target area A. If the search cannot reach that many sites (a fragmented cell), the
+   cell does not divide that step **[A]**.
+
+### 9.5 What the paper does not let us use as published
+
+* The differentiation threshold 0.75 **[P]** is below u* = 1.032 **[D]**, so it would
+  turn every cell at once; the case study uses 1.27.
+* The two CPM:RD ratios (1:5, 1:50) **[P]** at dt = 2e-6 make the patterns form far
+  more slowly than the domain grows; the case study uses 2e-3 RD time units per MCS.
+
+The case study discusses both.

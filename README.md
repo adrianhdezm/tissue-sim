@@ -16,6 +16,13 @@ the parameters of **F. Graner & J. A. Glazier, *Phys. Rev. Lett.* 69, 2013 (1992
 and the [case study](docs/case-studies/graner-glazier-1992/reproduction.md) compares
 its results with the article.
 
+An optional **morphogenesis** block adds the multi-model approach of CompuCell
+(**J. A. Izaguirre et al., *Bioinformatics* 20, 1129 (2004)**): a Schnakenberg
+reaction–diffusion pre-pattern, a secreted extracellular matrix with haptotaxis, cell
+growth and division, differentiation and a growing domain. Projects without it run
+exactly as before. See the [comparison with CompuCell](docs/compucell-comparison.md)
+and the [limb case study](docs/case-studies/izaguirre-2004/).
+
 ![Sorting with the Graner–Glazier project, seed 42](docs/case-studies/graner-glazier-1992/figures/snapshots_seed42.svg)
 
 ## Highlights
@@ -104,7 +111,13 @@ are off by default: per-type target areas (`target_cell_area_dark`,
 parameters than the run (`initialization.equilibration_temperature`,
 `equilibration_lambda_area`, `equilibration_adhesion_matrix`) and typing by position
 (`initialization.typing: by_position`, `light_side`); see
-[the model](docs/mathematical-model.md#8-options-for-glazier--graner-1993).
+[the model](docs/mathematical-model.md#8-options-for-glazier--graner-1993). The initial
+aggregate can tile a rectangle instead of the centred square
+(`initialization.region: {x, y, width, height}`), and the `simulation.morphogenesis`
+block adds the CompuCell sub-models, each optional: `domain`, `reaction_diffusion`,
+`sam`, `haptotaxis`, `growth` and `differentiation`; see
+[§9 of the model](docs/mathematical-model.md#9-morphogenesis-izaguirre-et-al-2004) and
+the commented [limb project](projects/izaguirre-2004/izaguirre-2004-limb.yaml).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -117,6 +130,7 @@ The examples in [`projects/`](projects):
 | [`graner-glazier-1992-400-cells.yaml`](projects/graner-glazier-1992-400-cells.yaml) | 200², 400 | 10 000 MCS | The published parameters on a smaller aggregate |
 | [`graner-glazier-1992.yaml`](projects/graner-glazier-1992.yaml) | 300², 1024 | 10 000 MCS | The published parameters; every value is marked as published or chosen |
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
+| [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
 
 ## Web application
 
@@ -144,7 +158,8 @@ into actions.
   Reset and Replay, the time line (log time by default) and the playback speed. Stop
   ends the run; Reset starts it again from t = 0 with the same seed.
 * **Tissue view.** The lattice supports zoom, pan, fullscreen, colouring by type, cell
-  or grayscale, and a boundary overlay. The side panel shows progress, live statistics
+  or grayscale, and a boundary overlay. Projects with a morphogenesis block can also be
+  coloured by the activator or SAM field. The side panel shows progress, live statistics
   (with a state digest) and the boundary fractions.
 * **Charts view.** Cell sorting, energy, edge boundaries, mean area and acceptance rate
   over time. For a project with the same model as a published case study (seed aside),
@@ -194,6 +209,8 @@ Each run directory contains:
 | `snapshots/tNNNNN_{raw,annealed}.{json,png}` | Lattices at the snapshot times |
 | `fits.json` | Logarithmic fits with slope, R² and n (only when the project has `analysis.log_fits`) |
 | `figures/snapshots*.svg`, `boundaries_internal*.svg`, `boundaries_edge*.svg` | Snapshot panel and boundary-fraction plots |
+| `morphogenesis.csv` | Domain length, density, divisions, differentiations, activator range, SAM and haptotaxis energy at every sample time (morphogenesis projects only) |
+| `snapshots/tNNNNN_{activator,sam}.png`, `figures/morphogenesis.svg` | The fields at the snapshot times, and a panel of cells, SAM and activator (morphogenesis projects only) |
 
 A sweep writes one such directory per seed (`seed-42/`, …) plus `summary.csv`,
 `summary.json` and the per-seed boundary plots. The summary lists the fits and the
@@ -241,9 +258,23 @@ reversal, partial sorting and dispersal reproduce the article. The exceptions: t
 initial aggregate rounds more slowly, sorting at T = 80 loses cells too slowly, and the
 cavity of Fig. 28 needs a vacancy-nucleation rate that the article does not give.
 
+## Case study: Izaguirre et al. (2004)
+
+[`projects/izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml)
+applies the CompuCell model to the skeletal pattern of the avian limb, with the
+published CPM, SAM, haptotaxis and reaction–diffusion parameters. The
+[case study](docs/case-studies/izaguirre-2004/) runs seeds 1–4: as in the article, the
+number of skeletal elements increases from the middle third (2) to the distal third
+(3–4), set by γ. The single proximal element (humerus) does not form; linear stability
+analysis shows that the published parameters do not select it, and the article's
+differentiation threshold (0.75) lies below the steady state, so the case study uses
+1.27. Both points are documented rather than tuned away.
+
 ## Known limitations
 
 * Two cell types (dark and light) plus medium. The adhesion matrix is 3 × 3.
+* The morphogenesis fields are not stored in the web app's replay recording; a replay
+  shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the
   RNG consumption or the floating-point order. The determinism fixture makes any such
   change explicit.
@@ -256,15 +287,16 @@ cavity of Fig. 28 needs a vacancy-nucleation rate that the article does not give
 These are possible future extensions:
 
 * more cell types
-* proliferation and death
-* differentiation
-* motility and chemotaxis
+* cell death
+* motility and chemotaxis to a diffusing field
 * perimeter and connectivity constraints
 * polarity
-* extracellular matrix
-* reaction–diffusion fields
+* other reaction–diffusion systems
 * 3D lattices
 * side-by-side comparison of runs
+
+Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and
+reaction–diffusion fields are available through the morphogenesis block.
 
 ## Documentation
 
@@ -275,6 +307,8 @@ These are possible future extensions:
 * [Performance measurements](docs/performance.md)
 * [Case study: Graner & Glazier (1992)](docs/case-studies/graner-glazier-1992/)
 * [Case study: Glazier & Graner (1993)](docs/case-studies/glazier-graner-1993/)
+* [CompuCell (Izaguirre et al. 2004) and TissueSim](docs/compucell-comparison.md)
+* [Case study: Izaguirre et al. (2004)](docs/case-studies/izaguirre-2004/)
 
 ## License
 

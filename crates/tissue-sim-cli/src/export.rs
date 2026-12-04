@@ -192,6 +192,48 @@ pub fn render_rgb(
     (pw, ph, rgb)
 }
 
+/// Renders a field sampled at every lattice site (row-major) as grayscale: white at
+/// `lo`, black at `hi` (the convention of Izaguirre et al. 2004, Fig. 2).
+pub fn render_field(
+    values: &[f64],
+    width: u32,
+    height: u32,
+    crop: Crop,
+    scale: u32,
+    lo: f64,
+    hi: f64,
+) -> (u32, u32, Vec<u8>) {
+    debug_assert_eq!(values.len(), (width * height) as usize);
+    let (cw, ch) = (crop.x1 - crop.x0, crop.y1 - crop.y0);
+    let (pw, ph) = (cw * scale, ch * scale);
+    let span = if hi > lo { hi - lo } else { 1.0 };
+    let mut rgb = Vec::with_capacity((pw * ph * 3) as usize);
+    for py in 0..ph {
+        let y = crop.y0 + py / scale;
+        for px in 0..pw {
+            let x = crop.x0 + px / scale;
+            let v = ((values[(y * width + x) as usize] - lo) / span).clamp(0.0, 1.0);
+            let g = (255.0 * (1.0 - v)).round() as u8;
+            rgb.extend_from_slice(&[g, g, g]);
+        }
+    }
+    (pw, ph, rgb)
+}
+
+/// Writes the morphogenesis observables as CSV.
+pub fn write_morphogenesis_csv(
+    path: &Path,
+    rows: &[tissue_sim_core::MorphogenesisMeasurements],
+) -> io::Result<()> {
+    let mut out = tissue_sim_core::MorphogenesisMeasurements::csv_header();
+    out.push('\n');
+    for row in rows {
+        out.push_str(&row.csv_row());
+        out.push('\n');
+    }
+    fs::write(path, out)
+}
+
 /// Encodes RGB pixels as PNG.
 pub fn encode_png(width: u32, height: u32, rgb: &[u8]) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();

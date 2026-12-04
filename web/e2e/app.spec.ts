@@ -305,3 +305,35 @@ test('graner-glazier-1992 reproduces the published case study exactly', async ({
   expect(lines.length).toBeGreaterThan(10);
   expect(lines).toEqual(reference.slice(0, lines.length));
 });
+
+test('morphogenesis projects show their fields; plain projects do not offer them', async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator('#color-activator')).toHaveCount(0);
+  await expect(page.locator('#color-sam')).toHaveCount(0);
+
+  const limb = readFileSync(fileURLToPath(new URL('../../projects/izaguirre-2004/izaguirre-2004-limb.yaml', import.meta.url)));
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.locator('#tab-import').click();
+  await page.locator('#file-input').setInputFiles({ name: 'limb.yaml', mimeType: 'application/x-yaml', buffer: limb });
+  await expect(page.locator('#import-summary')).toContainText('izaguirre-2004-limb');
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#project-name')).toHaveText('izaguirre-2004-limb');
+  await waitStatus(page, 'Ready', 0);
+  await expect(page.locator('#stat-cells')).toHaveText(/^113 /);
+
+  await page.locator('#btn-step').click();
+  await waitStatus(page, 'Paused', 1);
+  // Type colours use a handful of colours; the activator ramp uses many.
+  const distinctColours = () =>
+    page.locator('#lattice').evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      const seen = new Set<number>();
+      for (let i = 0; i < data.length; i += 4) seen.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+      return seen.size;
+    });
+  await page.locator('#color-type').click();
+  const typeColours = await distinctColours();
+  await page.locator('#color-activator').click();
+  await expect.poll(distinctColours).toBeGreaterThan(typeColours + 20);
+  await expect(page.locator('#color-sam')).toBeVisible();
+});

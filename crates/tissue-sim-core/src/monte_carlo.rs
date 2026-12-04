@@ -39,7 +39,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 
-use crate::cell::{CellId, Cells};
+use crate::cell::{CellId, CellType, Cells};
 use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, adhesion_delta_over, area_delta};
 use crate::lattice::Lattice;
 use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
@@ -143,6 +143,8 @@ pub enum AttemptOutcome {
     Rejected,
     /// Move evaluated and accepted.
     Accepted,
+    /// The target site lies outside the domain cells may occupy (morphogenesis domain).
+    OutsideDomain,
 }
 
 impl State {
@@ -171,6 +173,19 @@ impl State {
     /// One Metropolis copy attempt.
     #[inline]
     pub fn attempt(&mut self, params: &Parameters, rng: &mut SimRng) -> AttemptOutcome {
+        self.attempt_with(params, &Uncoupled, rng)
+    }
+
+    /// One Metropolis copy attempt with an extra coupling (domain restriction and a
+    /// potential-energy term). With [`Uncoupled`] this compiles to exactly the plain
+    /// attempt: the same arithmetic and the same random numbers.
+    #[inline]
+    pub fn attempt_with<C: Coupling>(
+        &mut self,
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+    ) -> AttemptOutcome {
         let target = uniform_below(rng, self.lattice.len() as u32) as usize;
         let around = self.neighbors.of(target);
         let nucleate = params.medium_nucleation_probability > 0.0
@@ -189,7 +204,10 @@ impl State {
         if old == new {
             return AttemptOutcome::SameCell;
         }
-        let delta = adhesion_delta_over(
+        if C::ACTIVE && !coupling.allows(target) {
+            return AttemptOutcome::OutsideDomain;
+        }
+        let mut delta = adhesion_delta_over(
             &self.lattice,
             &self.cells,
             around,
@@ -197,6 +215,9 @@ impl State {
             old,
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new);
+        if C::ACTIVE {
+            delta += coupling.delta(target, self.cells.cell_type(old), self.cells.cell_type(new));
+        }
         if accept(delta, params.temperature, rng) {
             self.apply_copy(target, new);
             AttemptOutcome::Accepted
@@ -207,13 +228,52 @@ impl State {
 
     /// Runs `attempts` attempts and returns how many were accepted.
     pub fn run(&mut self, params: &Parameters, rng: &mut SimRng, attempts: u64) -> u64 {
+        self.run_with(params, &Uncoupled, rng, attempts)
+    }
+
+    /// [`State::run`] with a coupling.
+    pub fn run_with<C: Coupling>(
+        &mut self,
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+        attempts: u64,
+    ) -> u64 {
         let mut accepted = 0;
         for _ in 0..attempts {
-            if self.attempt(params, rng) == AttemptOutcome::Accepted {
+            if self.attempt_with(params, coupling, rng) == AttemptOutcome::Accepted {
                 accepted += 1;
             }
         }
         accepted
+    }
+}
+
+/// Extra terms that couple the copy dynamics to other sub-models (the morphogenesis
+/// extension): a restriction of the sites cells may occupy, and a potential energy
+/// that depends on the type occupying a site.
+pub trait Coupling {
+    /// Whether the coupling does anything; `false` removes it at compile time.
+    const ACTIVE: bool;
+    /// Whether a copy into `site` is allowed.
+    fn allows(&self, site: usize) -> bool;
+    /// Energy change of replacing a cell of type `old` by one of type `new` at `site`.
+    fn delta(&self, site: usize, old: CellType, new: CellType) -> f64;
+}
+
+/// No coupling: the plain Cellular Potts dynamics.
+#[derive(Clone, Copy, Debug)]
+pub struct Uncoupled;
+
+impl Coupling for Uncoupled {
+    const ACTIVE: bool = false;
+    #[inline(always)]
+    fn allows(&self, _site: usize) -> bool {
+        true
+    }
+    #[inline(always)]
+    fn delta(&self, _site: usize, _old: CellType, _new: CellType) -> f64 {
+        0.0
     }
 }
 

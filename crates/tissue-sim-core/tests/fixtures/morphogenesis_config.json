@@ -1,0 +1,33 @@
+{
+  "width": 40,
+  "height": 60,
+  "boundary_condition": "non_periodic",
+  "neighborhood": "moore",
+  "seed": 20261204,
+  "temperature": 7.0,
+  "lambda_area": 3.0,
+  "target_cell_area": 16,
+  "adhesion_matrix": [[0.0, 0.2, 0.2], [0.2, 0.5, 7.0], [0.2, 7.0, 7.0]],
+  "attempts_per_site_per_mcs": 4,
+  "initialization": {
+    "cell_count": 30,
+    "dark_fraction": 0.0,
+    "equilibration_mcs": 2,
+    "equilibration_cell_type": "light",
+    "size_jitter": 0.25,
+    "region": { "x": 0, "y": 46, "width": 40, "height": 14 }
+  },
+  "morphogenesis": {
+    "proximal_side": "bottom",
+    "domain": { "initial_length": 20, "growth_per_mcs": 2.0, "start_mcs": 1 },
+    "reaction_diffusion": {
+      "grid_scale": 2, "dx": 0.05, "dt": 5e-5, "steps_per_mcs": 20,
+      "gamma": [[0, 80.0], [30, 800.0]], "initial_noise": 0.05,
+      "active_zone": { "length": 8, "apical_length": 2 }
+    },
+    "sam": { "secretion": { "dark": 0.5 }, "decay": 0.01 },
+    "haptotaxis": { "dark": 25.0 },
+    "growth": { "doubling_mcs": { "light": 4.0 }, "target_density": 0.7 },
+    "differentiation": { "from": "light", "to": "dark", "threshold": 1.04 }
+  }
+}

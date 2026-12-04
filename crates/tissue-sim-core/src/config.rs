@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::cell::CellType;
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
+use crate::morphogenesis::MorphogenesisConfig;
 use crate::neighborhood::{BoundaryCondition, Neighborhood};
 
 /// Largest lattice accepted (sites). Keeps indices in `u32` and memory bounded.
@@ -57,6 +58,25 @@ pub struct SimulationConfig {
     pub medium_nucleation_probability: f64,
     /// Initial condition (aggregate geometry and type assignment).
     pub initialization: InitializationConfig,
+    /// Optional multi-model extension (CompuCell, Izaguirre et al. 2004): reaction–diffusion
+    /// fields, a secreted substrate, haptotaxis, growth and division, differentiation and a
+    /// growing domain. `None` (the default): the plain Cellular Potts model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub morphogenesis: Option<MorphogenesisConfig>,
+}
+
+/// A rectangle of lattice sites (row 0 is the top).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Region {
+    /// First column.
+    pub x: u32,
+    /// First row.
+    pub y: u32,
+    /// Number of columns.
+    pub width: u32,
+    /// Number of rows.
+    pub height: u32,
 }
 
 /// How cell types are assigned to the equilibrated aggregate.
@@ -126,6 +146,10 @@ pub struct InitializationConfig {
     /// `by_position`.
     #[serde(skip_serializing_if = "is_default")]
     pub light_side: Side,
+    /// Rectangle tiled with the initial cells; `None` tiles a square of side
+    /// `round(√(N·A))` centred in the lattice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<Region>,
 }
 
 /// When a run ends and when it is measured.
@@ -165,6 +189,7 @@ impl Default for SimulationConfig {
             attempts_per_site_per_mcs: 16,
             medium_nucleation_probability: 0.0,
             initialization: InitializationConfig::default(),
+            morphogenesis: None,
         }
     }
 }
@@ -182,6 +207,7 @@ impl Default for InitializationConfig {
             size_jitter: 0.25,
             typing: CellTyping::Random,
             light_side: Side::Top,
+            region: None,
         }
     }
 }
@@ -221,6 +247,21 @@ impl SimulationConfig {
         let target = self.target_area(self.initialization.equilibration_cell_type);
         let area = self.initialization.cell_count as f64 * target as f64;
         area.sqrt().round().max(1.0) as u32
+    }
+
+    /// The rectangle `(x, y, width, height)` tiled by the initial cells: the configured
+    /// `region`, or the centred square of side [`SimulationConfig::aggregate_side`].
+    pub fn aggregate_rect(&self) -> Region {
+        if let Some(region) = self.initialization.region {
+            return region;
+        }
+        let side = self.aggregate_side();
+        Region {
+            x: self.width.saturating_sub(side) / 2,
+            y: self.height.saturating_sub(side) / 2,
+            width: side,
+            height: side,
+        }
     }
 
     /// Checks every parameter; returns the first violation found.
@@ -268,7 +309,11 @@ impl SimulationConfig {
                 "must be at least 1",
             ));
         }
-        self.validate_initialization()
+        self.validate_initialization()?;
+        if let Some(morphogenesis) = &self.morphogenesis {
+            morphogenesis.validate(self)?;
+        }
+        Ok(())
     }
 
     fn validate_initialization(&self) -> Result<()> {
@@ -316,6 +361,9 @@ impl SimulationConfig {
                 "must lie in [0, 0.5]",
             ));
         }
+        if let Some(region) = init.region {
+            return self.validate_region(region);
+        }
         let side = self.aggregate_side();
         let rows = crate::initialization::row_count(init.cell_count);
         let max_per_row = init.cell_count.div_ceil(rows);
@@ -332,6 +380,35 @@ impl SimulationConfig {
                     "the initial {side}×{side} aggregate does not fit in a {}×{} lattice with a medium margin",
                     self.width, self.height
                 ),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl SimulationConfig {
+    fn validate_region(&self, region: Region) -> Result<()> {
+        let field = "initialization.region";
+        if region.width == 0 || region.height == 0 {
+            return Err(SimulationError::invalid(
+                field,
+                "width and height must be at least 1",
+            ));
+        }
+        if region.x as u64 + region.width as u64 > self.width as u64
+            || region.y as u64 + region.height as u64 > self.height as u64
+        {
+            return Err(SimulationError::invalid(
+                field,
+                "must lie inside the lattice",
+            ));
+        }
+        let n = self.initialization.cell_count;
+        let rows = crate::initialization::region_row_count(n, region);
+        if n.div_ceil(rows) > region.width {
+            return Err(SimulationError::invalid(
+                field,
+                format!("too small to tile {n} cells with rectangles of at least one site"),
             ));
         }
         Ok(())

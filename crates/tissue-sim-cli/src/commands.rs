@@ -65,6 +65,30 @@ pub const CONVENTIONS: &[&str] = &[
     "Initial condition: jittered rectangular tiling of a square aggregate, homotypic equilibration, exact-count random typing, clock reset to t=0",
 ];
 
+/// Added to [`CONVENTIONS`] for projects that set `initialization.region`.
+pub const REGION_CONVENTION: &str = "Initial region: the aggregate tiles initialization.region instead of the centred square; rows = round(sqrt(N h / w))";
+
+/// Added to [`CONVENTIONS`] for projects with a morphogenesis block.
+pub const MORPHOGENESIS_CONVENTIONS: &[&str] = &[
+    "Morphogenesis: biology runs once per whole MCS of the run (never during equilibration or annealing), in the order domain growth, RD, SAM, differentiation, growth/division",
+    "Domain: copies into sites at distal distance >= the domain length are rejected before dH is computed (no acceptance draw)",
+    "Haptotaxis: H += -sum over sites of mu(type) * SAM(site); dH = -(mu_new - mu_old) * SAM(target)",
+    "RD: forward Euler, 5-point Laplacian, no-flux edges, only rows inside the domain / active zone integrated; bilinear sampling at site centres; initial state u*, v* times (1 + noise U(-1,1)) from the run RNG at t=0",
+    "Differentiation: mean activator over a cell's sites >= threshold; division: at area >= 2 A, BFS from a random boundary site, the first floor(area/2) sites form the daughter",
+];
+
+/// The conventions recorded for `project`.
+fn conventions(project: &Project) -> Vec<&'static str> {
+    let mut all = CONVENTIONS.to_vec();
+    if project.simulation.initialization.region.is_some() {
+        all.push(REGION_CONVENTION);
+    }
+    if project.simulation.morphogenesis.is_some() {
+        all.extend_from_slice(MORPHOGENESIS_CONVENTIONS);
+    }
+    all
+}
+
 /// Wall-clock statistics of a run.
 #[derive(Debug, Clone, Serialize)]
 pub struct Performance {
@@ -151,6 +175,8 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
     let protocol = &project.protocol;
     let times = protocol.sample_times();
     let (mut raw, mut annealed) = (Vec::new(), Vec::new());
+    let mut morphogenesis = Vec::new();
+    let mut field_snapshots: Vec<FieldSnapshot> = Vec::new();
     let mut snapshots: Vec<(u64, SimulationSnapshot, SimulationSnapshot)> = Vec::new();
     let (mut sorting_seconds, mut measurement_seconds) = (0.0, 0.0);
     let end = protocol.simulation_mcs as f64;
@@ -163,6 +189,17 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         let copy = sim.annealed(protocol.annealing_mcs);
         raw.push(sim.measurements());
         annealed.push(copy.measurements());
+        if let Some(m) = sim.morphogenesis() {
+            morphogenesis.push(m);
+        }
+        if protocol.snapshot_mcs.contains(&t) && !sim.field_names().is_empty() {
+            let fields = sim
+                .field_names()
+                .into_iter()
+                .filter_map(|name| Some((name, sim.field(name)?)))
+                .collect();
+            field_snapshots.push((t, fields));
+        }
         if protocol.snapshot_mcs.contains(&t) {
             let (r, a) = (sim.snapshot(), copy.snapshot());
             for (tag, s) in [("raw", &r), ("annealed", &a)] {
@@ -187,6 +224,11 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
     export::write_measurements_csv(&dir.join("measurements_raw.csv"), &raw).map_err(io_at(dir))?;
     export::write_measurements_csv(&dir.join("measurements_annealed.csv"), &annealed)
         .map_err(io_at(dir))?;
+    if !morphogenesis.is_empty() {
+        let path = dir.join("morphogenesis.csv");
+        export::write_morphogenesis_csv(&path, &morphogenesis).map_err(io_at(&path))?;
+        write_morphogenesis_figure(dir, project, &snapshots, &field_snapshots)?;
+    }
 
     let performance = Performance {
         initialization_seconds,
@@ -208,7 +250,7 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         "attempts_per_mcs": sim.attempts_per_mcs(),
         "sample_times_mcs": times,
         "final_state_hash": format!("{:016x}", sim.state_hash()),
-        "conventions": CONVENTIONS,
+        "conventions": conventions(project),
         "performance": performance,
         "platform": { "os": std::env::consts::OS, "arch": std::env::consts::ARCH },
     });
@@ -234,6 +276,91 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         annealed: Table::from_measurements(&annealed),
         fits,
     })
+}
+
+/// Fields sampled at every lattice site at one snapshot time.
+type FieldSnapshot = (u64, Vec<(&'static str, Vec<f64>)>);
+
+/// Writes a PNG per field and snapshot time (`snapshots/tNNNNN_<field>.png`, black = the
+/// largest value of that field over all snapshots) and `figures/morphogenesis.svg`: one
+/// row per snapshot time with the cells, SAM and activator side by side (the layout of
+/// Izaguirre et al. 2004, Fig. 2).
+fn write_morphogenesis_figure(
+    dir: &Path,
+    project: &Project,
+    snapshots: &[(u64, SimulationSnapshot, SimulationSnapshot)],
+    fields: &[FieldSnapshot],
+) -> Result<()> {
+    let mut ranges: Vec<(&str, f64, f64)> = Vec::new();
+    for (_, list) in fields {
+        for (name, values) in list {
+            let (lo, hi) = values
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| {
+                    (a.min(v), b.max(v))
+                });
+            match ranges.iter_mut().find(|r| r.0 == *name) {
+                Some(r) => (r.1, r.2) = (r.1.min(lo), r.2.max(hi)),
+                None => ranges.push((name, lo, hi)),
+            }
+        }
+    }
+    let scale = 2;
+    let mut panels = Vec::new();
+    let mut columns = 1;
+    for (t, raw, _) in snapshots {
+        let crop = Crop::full(raw);
+        let (w, h, rgb) = export::render_rgb(raw, crop, scale, true);
+        let png = export::encode_png(w, h, &rgb)?;
+        let mut row = vec![Panel {
+            label: format!("cells, t = {t} MCS"),
+            png,
+            width: w,
+            height: h,
+        }];
+        if let Some((_, list)) = fields.iter().find(|(ft, _)| ft == t) {
+            for wanted in ["sam", "activator"] {
+                let Some((name, values)) = list.iter().find(|(n, _)| *n == wanted) else {
+                    continue;
+                };
+                let &(_, lo, hi) = ranges.iter().find(|r| r.0 == *name).expect("range");
+                let (w, h, rgb) =
+                    export::render_field(values, raw.width, raw.height, crop, scale, lo, hi);
+                let png = export::encode_png(w, h, &rgb)?;
+                let path = dir.join(format!("snapshots/t{t:05}_{name}.png"));
+                fs::write(&path, &png).map_err(io_at(&path))?;
+                row.push(Panel {
+                    label: format!("{}, t = {t} MCS", if *name == "sam" { "SAM" } else { name }),
+                    png,
+                    width: w,
+                    height: h,
+                });
+            }
+        }
+        columns = columns.max(row.len());
+        panels.extend(row);
+    }
+    let caption: Vec<String> = ranges
+        .iter()
+        .map(|(name, lo, hi)| format!("{name}: white = {lo:.3}, black = {hi:.3}"))
+        .chain([format!(
+            "{}: {}x{} lattice, seed {}; dark cells = condensing, light cells = non-condensing",
+            project.name,
+            project.simulation.width,
+            project.simulation.height,
+            project.simulation.seed
+        )])
+        .collect();
+    let svg = panel_grid_svg(
+        &format!("{}: cells, SAM and activator", project.name),
+        &panels,
+        columns,
+        180.0,
+        &caption,
+    );
+    let path = dir.join("figures/morphogenesis.svg");
+    fs::write(&path, svg).map_err(io_at(&path))?;
+    Ok(())
 }
 
 /// Logarithmic fits requested by `analysis.log_fits`, keyed by measurement column (in

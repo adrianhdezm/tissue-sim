@@ -207,6 +207,36 @@ impl TissueSimulation {
         to_js(&self.current().measurements())
     }
 
+    /// Names of the continuous fields of the morphogenesis extension (`activator`,
+    /// `inhibitor`, `sam`); empty for a plain project.
+    #[wasm_bindgen(js_name = fieldNames)]
+    pub fn field_names(&self) -> Vec<String> {
+        self.current()
+            .field_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// A field sampled at every lattice site (row-major), as a new `Float32Array`, or
+    /// `undefined` if the project has no such field.
+    #[wasm_bindgen(js_name = getField)]
+    pub fn get_field(&self, name: &str) -> Option<js_sys::Float32Array> {
+        let values = self.current().field(name)?;
+        let narrow: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+        Some(js_sys::Float32Array::from(narrow.as_slice()))
+    }
+
+    /// Observables of the morphogenesis extension as a plain object, or `null` for a
+    /// plain project.
+    #[wasm_bindgen(js_name = getMorphogenesis)]
+    pub fn get_morphogenesis(&self) -> Result<JsValue, JsError> {
+        match self.current().morphogenesis() {
+            Some(m) => to_js(&m),
+            None => Ok(JsValue::NULL),
+        }
+    }
+
     /// A copy annealed for `mcs` MCS at T = 0 (the simulation itself is untouched). Returns `{ lattice: Uint32Array, cellTypes: Uint8Array, measurements }`.
     #[wasm_bindgen(js_name = annealedState)]
     pub fn annealed_state(&self, mcs: u32) -> Result<JsValue, JsError> {

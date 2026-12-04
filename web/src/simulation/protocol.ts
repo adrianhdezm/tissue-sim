@@ -36,9 +36,48 @@ export interface SimulationConfig {
     equilibration_adhesion_matrix?: number[][];
     size_jitter: number;
     typing?: 'random' | 'by_position';
-    light_side?: 'top' | 'bottom' | 'left' | 'right';
+    light_side?: Side;
+    /** Rectangle tiled with the initial cells; omitted means a centred square. */
+    region?: { x: number; y: number; width: number; height: number };
   };
+  /** Multi-model morphogenesis extension (CompuCell); omitted for the plain model. */
+  morphogenesis?: MorphogenesisConfig;
 }
+
+export type Side = 'top' | 'bottom' | 'left' | 'right';
+
+/** A value per biological cell type. */
+export interface TypeValues {
+  dark?: number;
+  light?: number;
+}
+
+/** Mirror of `tissue_sim_core::MorphogenesisConfig` (every block optional). */
+export interface MorphogenesisConfig {
+  proximal_side?: Side;
+  domain?: { initial_length: number; growth_per_mcs?: number; start_mcs?: number };
+  reaction_diffusion?: {
+    grid_scale?: number;
+    dx?: number;
+    dt?: number;
+    steps_per_mcs?: number;
+    a?: number;
+    b?: number;
+    diffusion_activator?: number;
+    diffusion_inhibitor?: number;
+    /** `[from (sites from the proximal edge), γ]` pairs. */
+    gamma?: [number, number][];
+    initial_noise?: number;
+    active_zone?: { length: number; apical_length?: number };
+  };
+  sam?: { secretion?: TypeValues; decay?: number };
+  haptotaxis?: TypeValues;
+  growth?: { doubling_mcs?: TypeValues; target_density?: number };
+  differentiation?: { from?: CellTypeName; to?: CellTypeName; threshold?: number };
+}
+
+/** Continuous fields of the morphogenesis extension that the tissue view can show. */
+export type FieldName = 'activator' | 'inhibitor' | 'sam';
 
 /** Mirror of `tissue_sim_core::ProtocolConfig`. */
 export interface ProtocolConfig {
@@ -172,6 +211,8 @@ export interface FramePayload {
   initializing: boolean;
   /** FNV-1a digest of lattice, types and counters (identical across native and WASM). */
   stateHash: string;
+  /** Morphogenesis fields sampled at every site (row-major); absent for plain projects. */
+  fields?: Partial<Record<FieldName, Float32Array>>;
 }
 
 /** A lattice state kept for replay and video export (taken at whole MCS). */

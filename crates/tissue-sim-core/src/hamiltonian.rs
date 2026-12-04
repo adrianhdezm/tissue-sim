@@ -101,13 +101,21 @@ pub struct EnergyBreakdown {
     pub adhesion: f64,
     /// Elastic area-constraint energy.
     pub area: f64,
+    /// Haptotaxis potential energy −Σ_sites μ(τ)·C (morphogenesis extension; 0 otherwise).
+    #[serde(default)]
+    pub haptotaxis: f64,
 }
 
 impl EnergyBreakdown {
     /// Total Hamiltonian.
     #[inline]
     pub fn total(&self) -> f64 {
-        self.adhesion + self.area
+        let plain = self.adhesion + self.area;
+        if self.haptotaxis == 0.0 {
+            plain
+        } else {
+            plain + self.haptotaxis
+        }
     }
 }
 
@@ -122,6 +130,7 @@ pub fn total_energy(
     EnergyBreakdown {
         adhesion: adhesion_energy(lattice, cells, neighbors, adhesion),
         area: area_energy(cells, lambda_area),
+        haptotaxis: 0.0,
     }
 }
 
