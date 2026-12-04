@@ -1,0 +1,44 @@
+# TissueSim project: global equilibration of a square aggregate of rectangular cells
+# of one type, Figs. 4 and 5 (Sec. II D 3) of
+# J. A. Glazier & F. Graner, Phys. Rev. E 47, 2128 (1993).
+#
+# Comments mark where each value comes from:
+#   [published]  stated in the article
+#   [choice]     not stated in the article; chosen for this project
+# The case study that uses this project is in
+# docs/case-studies/glazier-graner-1993/.
+version: 1
+name: glazier-graner-1993-equilibration
+description: >-
+  A square aggregate of rectangular cells of a single type rounds up and its
+  topology equilibrates (J = 2, J(cell, M) = 8, T = 5); the initial condition
+  of every other experiment in the article.
+reference: "J. A. Glazier and F. Graner, Phys. Rev. E 47, 2128 (1993), doi:10.1103/PhysRevE.47.2128"
+simulation:
+  width: 300                       # [choice] lattice size
+  height: 300                      # [choice]
+  boundary_condition: periodic     # [choice] with a medium margin around the aggregate
+  neighborhood: moore              # [published] next-nearest neighbours
+  seed: 42                         # [choice]
+  temperature: 5.0                 # [published] T = 5
+  lambda_area: 1.0                 # [published] λ = 1
+  target_cell_area: 40             # [published] A = 40
+  adhesion_matrix:                 # [published] one cell type: J(l,l) = 2, J(l,M) = 8
+    - [0.0, 8.0, 8.0]              #   rows/columns: medium, dark, light; the dark row
+    - [8.0, 2.0, 2.0]              #   repeats the light values, so the type does not
+    - [8.0, 2.0, 2.0]              #   matter (all cells are light)
+  attempts_per_site_per_mcs: 16    # [published]
+  initialization:
+    cell_count: 1024               # [choice] ≈10³ cells (Sec. II A)
+    dark_fraction: 0.0             # [published] a single cell type
+    equilibration_mcs: 0           # [published] the run itself is the equilibration
+    equilibration_cell_type: light # [published]
+    size_jitter: 0.25              # [choice] "an arbitrary pattern, here rectangular cells"
+    typing: by_position            # [choice] draws no random numbers, so at 400 MCS this run
+                                   #   is the initial pattern of every other project
+protocol:
+  simulation_mcs: 700              # [published] length of Fig. 5
+  annealing_mcs: 10                # [published] "ten MCS of T = 0 annealing" (Fig. 5)
+  snapshot_mcs: [0, 400, 700]      # [published] Fig. 4(a), 4(b)
+  samples_per_decade: 10           # [choice]
+  sample_interval_mcs: 35          # [choice] Fig. 5 samples every ≈35 MCS

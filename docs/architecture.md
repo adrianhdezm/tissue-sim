@@ -69,6 +69,9 @@ let yaml = project.to_yaml();                    // commented header, readable l
   rather than misread.
 * Every struct uses `#[serde(default, deny_unknown_fields)]`. Omitted fields take
   the documented defaults, and misspelt fields are errors.
+* Options added after the first release (per-type target areas, `medium_nucleation_probability`,
+  the equilibration overrides, `typing` and `light_side`) are omitted from the YAML
+  while unset, so older projects are written, and run, exactly as before.
 * `analysis` holds post-processing that does not affect the trajectory: `log_fits`
   (fit window and columns) and `summary_mcs` (the times reported by sweep summaries).
   It is omitted from the YAML when empty. Because it never changes a run,

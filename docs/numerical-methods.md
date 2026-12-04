@@ -14,9 +14,10 @@
 
 ```
 target    ← uniform_below(W·H)
-direction ← uniform_below(k)              (k = 8 for Moore)
-source    ← table[target·k + direction]
-if source missing or σ(source) = σ(target): null move
+if p > 0 and uniform_unit() < p: new ← medium     (p = medium_nucleation_probability, t ≥ 0)
+else: direction ← uniform_below(k)       (k = 8 for Moore)
+      new ← σ(table[target·k + direction]); null move if that source is missing
+if new = σ(target): null move
 ΔH ← ΔH_adh (8 lookups) + ΔH_area (2 cells)
 accept with the rule of mathematical-model.md §4; if accepted, write σ and update 2 areas
 ```
@@ -39,7 +40,11 @@ measurements and tests.
 * **exp.** Computed with the pure-Rust `libm` crate, so native and WebAssembly builds
   evaluate the same function bit-for-bit.
 * **Stream order.** The tiling jitter (one draw per interior cut), then the equilibration
-  attempts, then the Fisher–Yates shuffle that assigns types, then the sorting attempts.
+  attempts, then the Fisher–Yates shuffle that assigns types (none with
+  `typing: by_position`), then the sorting attempts. A positive
+  `medium_nucleation_probability` adds one `uniform_unit()` per attempt before the
+  direction. Options left unset change nothing in the stream, so existing projects keep
+  their trajectories bit for bit.
 * **Annealing copies.** Each copy uses a separate generator seeded with
   `splitmix64(seed ⊕ splitmix64(attempts ⊕ c))`, so measuring never perturbs the
   primary stream.
@@ -58,8 +63,8 @@ Wall-clock time and render frames never enter the dynamics.
 
 ## Annealed measurements
 
-`Simulation::annealed(m)` clones the state, sets T = 0, gives the clone its own
-generator, runs m MCS, and copies back the primary's attempt counters, so the copy
+`Simulation::annealed(m)` clones the state, sets T = 0 (and turns medium nucleation
+off), gives the clone its own generator, runs m MCS, and copies back the primary's attempt counters, so the copy
 reports the same time. The CLI and the web app measure every sample on such a copy;
 the raw state is measured too. Tests check that the primary's state hash and generator
 are unchanged and that continuing the primary gives the same trajectory as a twin that

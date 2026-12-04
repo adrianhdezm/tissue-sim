@@ -36,7 +36,7 @@ pub mod simulation;
 pub mod snapshot;
 
 pub use cell::{CellId, CellType, Cells};
-pub use config::{InitializationConfig, ProtocolConfig, SimulationConfig};
+pub use config::{CellTyping, InitializationConfig, ProtocolConfig, Side, SimulationConfig};
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, EnergyBreakdown};
 pub use initialization::Initializer;

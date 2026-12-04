@@ -17,15 +17,26 @@ export interface SimulationConfig {
   temperature: number;
   lambda_area: number;
   target_cell_area: number;
+  /** Per-type target areas; omitted means `target_cell_area`. */
+  target_cell_area_dark?: number;
+  target_cell_area_light?: number;
   /** Rows/columns: medium, dark, light. */
   adhesion_matrix: number[][];
   attempts_per_site_per_mcs: number;
+  /** Probability that an attempt proposes the medium spin (nucleation of vacancies). */
+  medium_nucleation_probability?: number;
   initialization: {
     cell_count: number;
     dark_fraction: number;
     equilibration_mcs: number;
     equilibration_cell_type: CellTypeName;
+    /** Equilibration overrides; omitted means the run's value. */
+    equilibration_temperature?: number;
+    equilibration_lambda_area?: number;
+    equilibration_adhesion_matrix?: number[][];
     size_jitter: number;
+    typing?: 'random' | 'by_position';
+    light_side?: 'top' | 'bottom' | 'left' | 'right';
   };
 }
 

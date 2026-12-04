@@ -24,7 +24,7 @@
 use rand_chacha::rand_core::{Rng, SeedableRng};
 
 use crate::cell::{CellId, CellType, Cells};
-use crate::config::SimulationConfig;
+use crate::config::{Side, SimulationConfig};
 use crate::error::Result;
 use crate::lattice::Lattice;
 use crate::monte_carlo::{SimRng, State, uniform_unit};
@@ -82,7 +82,11 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
         }
     }
 
-    let mut cells = Cells::new(n, init.equilibration_cell_type, config.target_cell_area);
+    let mut cells = Cells::new(
+        n,
+        init.equilibration_cell_type,
+        config.target_area(init.equilibration_cell_type),
+    );
     for &id in lattice.sites() {
         cells.add_site(id);
     }
@@ -117,6 +121,54 @@ pub(crate) fn assign_types(cells: &mut Cells, dark_fraction: f64, rng: &mut impl
     }
 }
 
+/// Step 3 with `typing: by_position`: the `N − round(dark_fraction · N)` cells whose
+/// centroids lie nearest `light_side` become light, the others dark (ties broken by id).
+/// Draws no random numbers.
+pub(crate) fn assign_types_by_position(
+    cells: &mut Cells,
+    lattice: &Lattice,
+    dark_fraction: f64,
+    light_side: Side,
+) {
+    let n = cells.len();
+    let (mut sum_x, mut sum_y, mut count) = (vec![0u64; n], vec![0u64; n], vec![0u64; n]);
+    for (i, id) in lattice.sites().iter().enumerate() {
+        let (x, y) = lattice.coords(i);
+        let k = id.index();
+        sum_x[k] += x as u64;
+        sum_y[k] += y as u64;
+        count[k] += 1;
+    }
+    // Distance from the light side, as an exact rational compared by cross-multiplication.
+    let key = |id: CellId| -> (u64, u64) {
+        let k = id.index();
+        let c = count[k].max(1);
+        match light_side {
+            Side::Top => (sum_y[k], c),
+            Side::Bottom => ((lattice.height() as u64 - 1) * c - sum_y[k], c),
+            Side::Left => (sum_x[k], c),
+            Side::Right => ((lattice.width() as u64 - 1) * c - sum_x[k], c),
+        }
+    };
+    let mut ids: Vec<CellId> = cells.ids().collect();
+    ids.sort_by(|&a, &b| {
+        let ((na, da), (nb, db)) = (key(a), key(b));
+        (na as u128 * db as u128)
+            .cmp(&(nb as u128 * da as u128))
+            .then(a.cmp(&b))
+    });
+    let dark = (dark_fraction * ids.len() as f64).round() as usize;
+    let light = ids.len() - dark;
+    for (k, &id) in ids.iter().enumerate() {
+        let t = if k < light {
+            CellType::Light
+        } else {
+            CellType::Dark
+        };
+        cells.set_type(id, t);
+    }
+}
+
 /// Incremental builder for the reference initial condition, so that the 400 MCS
 /// equilibration can be spread over many short calls (e.g. in a Web Worker).
 ///
@@ -135,8 +187,10 @@ impl Initializer {
         let mut rng = SimRng::seed_from_u64(config.seed);
         let state = tile_square_aggregate(&config, &mut rng);
         let total = config.initialization.equilibration_mcs as u64 * config.attempts_per_mcs();
+        let mut simulation = Simulation::from_parts(config, state, rng);
+        simulation.begin_equilibration();
         Ok(Self {
-            simulation: Simulation::from_parts(config, state, rng),
+            simulation,
             total,
             remaining: total,
         })

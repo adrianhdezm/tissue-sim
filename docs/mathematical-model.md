@@ -127,8 +127,44 @@ project differ only in size: 200 × 200 sites and 400 cells.
 
 ## 7. Extensions present in 0.1.0
 
-All of these are **[E]** and none is part of the published model:
+All of these are **[E]** with respect to the 1992 model. The options added for
+Glazier & Graner, *Phys. Rev. E* **47**, 2128 (1993) are described in §8.
 
 * The von Neumann neighbourhood and non-periodic boundaries, available as options.
 * Extra observables: ⟨n⟩ and μ₂ of interior cells, counts of fragmented cells, and mean
   area by cell type.
+
+## 8. Options for Glazier & Graner (1993)
+
+The 1993 article uses the same Hamiltonian and dynamics, and four options that the
+1992 model does not need. All are off unless set in the project, and a project that
+does not set them runs exactly as before.
+
+* **Per-type target areas** (`target_cell_area_dark`, `target_cell_area_light`). The
+  paper's Eq. (2) already writes A_τ(σ) **[P]**. During equilibration every cell has the
+  equilibration type and its area; the aggregate side is round(√(N·A)) with that area
+  **[A]**. On typing, each cell takes the target area of its new type **[A]**. Used for
+  the vacancy-nucleation experiment (A_l = 20, A_d = 40, Fig. 28).
+* **Typing by position** (`initialization.typing: by_position`, `light_side`). The cells
+  whose centroids lie nearest `light_side` become light, the rest dark; the number of
+  dark cells is still round(dark_fraction · N) **[A]**. Draws no random numbers. Used
+  for engulfment ("upper half light, lower half dark", Figs. 18–19 **[P]**). Lattice
+  row 0 is the top of the rendered images.
+* **Equilibration overrides** (`initialization.equilibration_temperature`,
+  `equilibration_lambda_area`, `equilibration_adhesion_matrix`). The paper equilibrates
+  one homotypic aggregate (J = 2, J(cell, M) = 8, T = 5, λ = 1) and uses it, randomly
+  typed, as the initial condition of every experiment **[P]**. With the overrides the
+  initial condition no longer depends on the run's T, λ or J, so all runs of a
+  temperature or λ series with the same seed start from the same pattern **[D]**: the
+  equilibration attempts consume the same random numbers whatever the run's parameters.
+  The run's parameters take over at t = 0.
+* **Medium nucleation** (`medium_nucleation_probability: p`). The paper's dynamics copy
+  only a neighbour's spin, which "suppress[es] the nucleation of heterogeneous spins";
+  Fig. 28 is run with "the constraint on vacancy nucleation removed" **[P]**. The paper
+  does not say how, nor how often. In TissueSim each attempt proposes the medium spin
+  with probability p, and a neighbour's spin otherwise **[A]**, from t = 0 on; the
+  equilibration of the initial aggregate and the T = 0 annealing before a measurement
+  never nucleate **[A]**. p is a free parameter,
+  and whether a cavity forms depends on it (see the 1993 case study). Proposals are then no
+  longer symmetric between a site and its neighbour, so detailed balance with respect to
+  exp(−H/T) no longer holds exactly **[D]**.

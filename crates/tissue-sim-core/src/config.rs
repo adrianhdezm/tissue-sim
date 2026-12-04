@@ -37,14 +37,61 @@ pub struct SimulationConfig {
     pub temperature: f64,
     /// Area-constraint strength λ.
     pub lambda_area: f64,
-    /// Target area A of every biological cell (sites).
+    /// Target area A of every biological cell (sites), unless a per-type value is given.
     pub target_cell_area: u32,
+    /// Target area of dark cells; `None` uses `target_cell_area`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_cell_area_dark: Option<u32>,
+    /// Target area of light cells; `None` uses `target_cell_area`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_cell_area_light: Option<u32>,
     /// Symmetric contact energies J(τ, τ′), indexed medium/dark/light.
     pub adhesion_matrix: AdhesionMatrix,
     /// Copy attempts per lattice site that make up one Monte Carlo step (MCS).
     pub attempts_per_site_per_mcs: u32,
+    /// Probability that a copy attempt proposes the medium spin instead of a neighbour's,
+    /// whatever the neighbours are (nucleation of medium-filled vacancies). Applies from
+    /// t = 0, not during the equilibration of the initial aggregate. 0 (the default): a
+    /// site only copies a neighbour's spin.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub medium_nucleation_probability: f64,
     /// Initial condition (aggregate geometry and type assignment).
     pub initialization: InitializationConfig,
+}
+
+/// How cell types are assigned to the equilibrated aggregate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellTyping {
+    /// A uniformly random choice of exactly `round(dark_fraction · N)` dark cells.
+    #[default]
+    Random,
+    /// The cells whose centroids lie nearest `light_side` are light, the rest dark, with
+    /// the same exact count of dark cells.
+    ByPosition,
+}
+
+/// A side of the aggregate (lattice row 0 is the top).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    /// Smallest row index.
+    #[default]
+    Top,
+    /// Largest row index.
+    Bottom,
+    /// Smallest column index.
+    Left,
+    /// Largest column index.
+    Right,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// Initial condition: a square aggregate of rectangular cells, equilibrated as a single
@@ -60,9 +107,25 @@ pub struct InitializationConfig {
     pub equilibration_mcs: u32,
     /// Type carried by every cell during equilibration (dark or light).
     pub equilibration_cell_type: CellType,
+    /// Temperature during equilibration; `None` uses the run's temperature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equilibration_temperature: Option<f64>,
+    /// Area-constraint strength during equilibration; `None` uses the run's λ.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equilibration_lambda_area: Option<f64>,
+    /// Contact energies during equilibration; `None` uses the run's matrix.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equilibration_adhesion_matrix: Option<AdhesionMatrix>,
     /// Relative jitter of the rectangle cut positions (0 = identical rectangles, 0.5 =
     /// maximal).
     pub size_jitter: f64,
+    /// How cell types are assigned after equilibration.
+    #[serde(skip_serializing_if = "is_default")]
+    pub typing: CellTyping,
+    /// Side of the aggregate that receives the light cells when `typing` is
+    /// `by_position`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub light_side: Side,
 }
 
 /// When a run ends and when it is measured.
@@ -96,8 +159,11 @@ impl Default for SimulationConfig {
             temperature: 10.0,
             lambda_area: 1.0,
             target_cell_area: 40,
+            target_cell_area_dark: None,
+            target_cell_area_light: None,
             adhesion_matrix: AdhesionMatrix::default(),
             attempts_per_site_per_mcs: 16,
+            medium_nucleation_probability: 0.0,
             initialization: InitializationConfig::default(),
         }
     }
@@ -110,7 +176,12 @@ impl Default for InitializationConfig {
             dark_fraction: 0.5,
             equilibration_mcs: 400,
             equilibration_cell_type: CellType::Dark,
+            equilibration_temperature: None,
+            equilibration_lambda_area: None,
+            equilibration_adhesion_matrix: None,
             size_jitter: 0.25,
+            typing: CellTyping::Random,
+            light_side: Side::Top,
         }
     }
 }
@@ -135,9 +206,20 @@ impl SimulationConfig {
         self.attempts_per_site_per_mcs as u64 * self.width as u64 * self.height as u64
     }
 
-    /// Side length (sites) of the initial square aggregate: `round(√(N·A))`.
+    /// Target area of cells of type `cell_type` (0 for the medium, which has none).
+    pub fn target_area(&self, cell_type: CellType) -> u32 {
+        match cell_type {
+            CellType::Medium => 0,
+            CellType::Dark => self.target_cell_area_dark.unwrap_or(self.target_cell_area),
+            CellType::Light => self.target_cell_area_light.unwrap_or(self.target_cell_area),
+        }
+    }
+
+    /// Side length (sites) of the initial square aggregate: `round(√(N·A))`, with A the
+    /// target area of the equilibration cell type.
     pub fn aggregate_side(&self) -> u32 {
-        let area = self.initialization.cell_count as f64 * self.target_cell_area as f64;
+        let target = self.target_area(self.initialization.equilibration_cell_type);
+        let area = self.initialization.cell_count as f64 * target as f64;
         area.sqrt().round().max(1.0) as u32
     }
 
@@ -164,13 +246,22 @@ impl SimulationConfig {
         }
         validate_temperature(self.temperature)?;
         validate_lambda(self.lambda_area)?;
-        if self.target_cell_area == 0 {
-            return Err(SimulationError::invalid(
-                "target_cell_area",
-                "must be at least 1",
-            ));
+        for (field, area) in [
+            ("target_cell_area", Some(self.target_cell_area)),
+            ("target_cell_area_dark", self.target_cell_area_dark),
+            ("target_cell_area_light", self.target_cell_area_light),
+        ] {
+            if area == Some(0) {
+                return Err(SimulationError::invalid(field, "must be at least 1"));
+            }
         }
         self.adhesion_matrix.validate()?;
+        if !(0.0..1.0).contains(&self.medium_nucleation_probability) {
+            return Err(SimulationError::invalid(
+                "medium_nucleation_probability",
+                "must lie in [0, 1)",
+            ));
+        }
         if self.attempts_per_site_per_mcs == 0 {
             return Err(SimulationError::invalid(
                 "attempts_per_site_per_mcs",
@@ -193,6 +284,25 @@ impl SimulationConfig {
                 "initialization.dark_fraction",
                 "must lie in [0, 1]",
             ));
+        }
+        if let Some(t) = init.equilibration_temperature {
+            validate_temperature(t).map_err(|_| {
+                SimulationError::invalid(
+                    "initialization.equilibration_temperature",
+                    "must be a finite number ≥ 0",
+                )
+            })?;
+        }
+        if let Some(l) = init.equilibration_lambda_area {
+            validate_lambda(l).map_err(|_| {
+                SimulationError::invalid(
+                    "initialization.equilibration_lambda_area",
+                    "must be a finite number ≥ 0",
+                )
+            })?;
+        }
+        if let Some(m) = &init.equilibration_adhesion_matrix {
+            m.validate()?;
         }
         if init.equilibration_cell_type == CellType::Medium {
             return Err(SimulationError::invalid(

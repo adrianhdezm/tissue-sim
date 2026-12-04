@@ -193,6 +193,13 @@ impl Cells {
         self.types[id.index()] = cell_type;
     }
 
+    /// Sets every cell's target area from its type (`areas` indexed by type).
+    pub(crate) fn set_target_areas(&mut self, areas: [u32; CellType::COUNT]) {
+        for (target, cell_type) in self.target_areas.iter_mut().zip(&self.types) {
+            *target = areas[cell_type.index()];
+        }
+    }
+
     #[inline]
     pub(crate) fn transfer_site(&mut self, from: CellId, to: CellId) {
         self.areas[from.index()] -= 1;

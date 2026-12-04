@@ -1,0 +1,21 @@
+## anneal-0
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	45698	0.000	0.950	0.000	0.000	0.050	6.020	0.669	0.072	1.264	6.214	0.714	1.584	1024	0	1	0	0	0	1	1	0
+## anneal-1
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	38396	0.000	0.942	0.000	0.000	0.058	5.948	0.575	0.045	0.982	6.038	0.588	1.007	1024	0	1	0	0	0	1	1	0
+## anneal-2
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	37932	0.000	0.941	0.000	0.000	0.059	5.977	0.576	0.049	0.958	6.010	0.576	0.953	1024	0	1	0	0	0	1	1	0
+## anneal-5
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	37537	0.000	0.940	0.000	0.000	0.060	5.981	0.567	0.052	0.936	6.009	0.569	0.932	1024	0	1	0	0	0	1	1	0
+## anneal-10
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	37313	0.000	0.940	0.000	0.000	0.060	5.980	0.527	0.031	0.803	6.013	0.531	0.790	1024	0	1	0	0	0	1	1	0
+## anneal-20
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	37196	0.000	0.940	0.000	0.000	0.060	5.980	0.518	0.050	0.757	6.011	0.518	0.752	1024	0	1	0	0	0	1	1	0
+## anneal-40
+mcs	bonds_total	bfrac_dd	bfrac_ll	bfrac_dl	bfrac_dM	bfrac_lM	n_mean	mu2	mu3	mu4	n_mean_moore	mu2_moore	mu4_moore	cells	dark_clusters	light_clusters	dark_at_medium	isolated_light	isolated_dark	aggregate_pieces	medium_pieces	cavity_sites
+400.000	37093	0.000	0.940	0.000	0.000	0.060	5.979	0.491	0.023	0.675	6.012	0.489	0.671	1024	0	1	0	0	0	1	1	0

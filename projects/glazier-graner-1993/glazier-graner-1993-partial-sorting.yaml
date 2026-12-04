@@ -1,0 +1,51 @@
+# TissueSim project: partial cell sorting, Figs. 22–24 (Sec. III E) of
+# J. A. Glazier & F. Graner, Phys. Rev. E 47, 2128 (1993).
+#
+# Comments mark where each value comes from:
+#   [published]  stated in the article
+#   [choice]     not stated in the article; chosen for this project
+# The case study that uses this project is in
+# docs/case-studies/glazier-graner-1993/.
+version: 1
+name: glazier-graner-1993-partial-sorting
+description: >-
+  Exchanging J(l,l) and J(l,d) raises the heterotypic surface tension
+  (γ(l,d) = 7.5): clusters form but no light monolayer, and sorting stays partial.
+reference: "J. A. Glazier and F. Graner, Phys. Rev. E 47, 2128 (1993), doi:10.1103/PhysRevE.47.2128"
+simulation:
+  width: 300                       # [choice] lattice size
+  height: 300                      # [choice]
+  boundary_condition: periodic     # [choice] with a medium margin around the aggregate
+  neighborhood: moore              # [published] next-nearest neighbours
+  seed: 42                         # [choice]
+  temperature: 5.0                 # [published]
+  lambda_area: 1.0                 # [published] λ = 1
+  target_cell_area: 40             # [published] A = 40
+  adhesion_matrix:                 # [published] rows/columns: medium, dark, light
+    - [0.0, 16.0, 16.0]            #   J(d,M) = J(l,M) = 16
+    - [16.0, 2.0, 14.0]            #   J(d,d) = 2, J(d,l) = 14
+    - [16.0, 14.0, 11.0]           #   J(l,l) = 11
+  attempts_per_site_per_mcs: 16    # [published] 1 MCS = 16 × sites copy attempts
+  initialization:
+    cell_count: 1024               # [choice] ≈10³ cells (Sec. II A)
+    dark_fraction: 0.5             # [choice] "random assignment of cell types"
+    equilibration_mcs: 400         # [published] Sec. II D 3: one initial pattern for all
+    equilibration_cell_type: light # [published] cells of a single type, J = 2, J(cell, M) = 8,
+    equilibration_temperature: 5.0 #   T = 5, λ = 1 (Figs. 4–5), whatever the run's own J, T, λ
+    equilibration_lambda_area: 1.0
+    equilibration_adhesion_matrix:
+      - [0.0, 8.0, 8.0]
+      - [8.0, 2.0, 2.0]
+      - [8.0, 2.0, 2.0]
+    size_jitter: 0.25              # [choice]
+protocol:
+  simulation_mcs: 2000             # [published] length of Figs. 22 and 23
+  annealing_mcs: 2                 # [published] T = 0 annealing before each measurement
+  snapshot_mcs: [0, 10, 100, 1000, 2000]  # [published] Fig. 22 (a)–(d)
+  samples_per_decade: 20           # [choice]
+  sample_interval_mcs: 0           # [choice]
+analysis:
+  log_fits:
+    range_mcs: [1, 2000]           # [published] "logarithmic at all times" (Fig. 23a)
+    columns: [fraction_dark_dark, fraction_light_light, fraction_dark_light]
+  summary_mcs: [1, 10, 100, 1000, 2000]  # [choice]

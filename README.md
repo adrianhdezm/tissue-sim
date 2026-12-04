@@ -98,7 +98,14 @@ analysis:                          # optional; never changes the trajectory
 ```
 
 Only `name` is required. Every other field falls back to the default shown above, and
-`analysis` is off unless given. `tissue-sim new my.yaml` writes the defaults, and
+`analysis` is off unless given. A few options are omitted from the example because they
+are off by default: per-type target areas (`target_cell_area_dark`,
+`target_cell_area_light`), `medium_nucleation_probability`, equilibration with other
+parameters than the run (`initialization.equilibration_temperature`,
+`equilibration_lambda_area`, `equilibration_adhesion_matrix`) and typing by position
+(`initialization.typing: by_position`, `light_side`); see
+[the model](docs/mathematical-model.md#8-options-for-glazier--graner-1993).
+`tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
 
@@ -109,6 +116,7 @@ The examples in [`projects/`](projects):
 | [`quick-demo.yaml`](projects/quick-demo.yaml) | 120², 144 | 2 000 MCS | Sorting in a few seconds; the default in the web app |
 | [`graner-glazier-1992-400-cells.yaml`](projects/graner-glazier-1992-400-cells.yaml) | 200², 400 | 10 000 MCS | The published parameters on a smaller aggregate |
 | [`graner-glazier-1992.yaml`](projects/graner-glazier-1992.yaml) | 300², 1024 | 10 000 MCS | The published parameters; every value is marked as published or chosen |
+| [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 
 ## Web application
 
@@ -218,6 +226,21 @@ results over seeds 42–46: the logarithmic sorting fits give R² ≥ 0.982 in a
 against R² > 0.97 in the article, and the edge fractions match. Two quantitative
 differences remain open, and the case study documents them rather than tuning them away.
 
+## Case study: Glazier & Graner (1993)
+
+J. A. Glazier & F. Graner, *Phys. Rev. E* 47, 2128 (1993) simulate 14 experiments with
+the same model by changing the contact energies, T, λ or the initial condition. The
+[case study](docs/case-studies/glazier-graner-1993/) lists them
+([experiments.md](docs/case-studies/glazier-graner-1993/experiments.md)), runs all of
+them from the projects in
+[`projects/glazier-graner-1993/`](projects/glazier-graner-1993/), all from one shared
+initial pattern as in the article, and compares the results
+([reproduction.md](docs/case-studies/glazier-graner-1993/reproduction.md)). The
+checkerboard, cell sorting (with its temperature and λ series), engulfment, position
+reversal, partial sorting and dispersal reproduce the article. The exceptions: the
+initial aggregate rounds more slowly, sorting at T = 80 loses cells too slowly, and the
+cavity of Fig. 28 needs a vacancy-nucleation rate that the article does not give.
+
 ## Known limitations
 
 * Two cell types (dark and light) plus medium. The adhesion matrix is 3 × 3.
@@ -251,6 +274,7 @@ These are possible future extensions:
 * [Reproducibility protocol](docs/reproducibility.md)
 * [Performance measurements](docs/performance.md)
 * [Case study: Graner & Glazier (1992)](docs/case-studies/graner-glazier-1992/)
+* [Case study: Glazier & Graner (1993)](docs/case-studies/glazier-graner-1993/)
 
 ## License
 
