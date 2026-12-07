@@ -65,3 +65,13 @@ this. Not done on purpose:
 * GPU offload is not needed at these sizes.
 * A different RNG consumption, such as drawing the target and direction from one 64-bit
   word, would change every published trajectory.
+
+## Throughput across refactors
+
+`scripts/compare-throughput.sh BASE CAND PROJECT [MCS] [REPEATS]` runs two CLI builds
+alternately on one project and compares the median attempts per second.
+
+| Change | Project | Candidate / baseline | Notes |
+|---|---|---|---|
+| Extension points (`model`: terms, constraints, watchers, steppables) | `graner-glazier-1992-400-cells`, 300 MCS × 5 | 0.997 | plain path, monomorphised as before |
+| Same | `izaguirre-2004-limb`, 2000 MCS × 9 | 0.964 | extended path; within the run-to-run spread (±10%) of the shared Linux VM used |

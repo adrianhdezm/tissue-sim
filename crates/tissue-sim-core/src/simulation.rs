@@ -19,8 +19,9 @@ use crate::hamiltonian::{EnergyBreakdown, total_energy};
 use crate::initialization::{Initializer, assign_types, assign_types_by_position};
 use crate::lattice::Lattice;
 use crate::measurements::Measurements;
+use crate::model::Model;
 use crate::monte_carlo::{AttemptOutcome, Coupling, Parameters, SimRng, State};
-use crate::morphogenesis::{Morphogenesis, MorphogenesisMeasurements};
+use crate::morphogenesis::MorphogenesisMeasurements;
 use crate::snapshot::SimulationSnapshot;
 
 /// A Cellular Potts simulation. Fields are private so the lattice can only change through
@@ -36,8 +37,9 @@ pub struct Simulation {
     attempts_per_mcs: u64,
     equilibration_attempts: u64,
     annealing_mcs: u32,
-    /// Morphogenesis extension (`None` for the plain Cellular Potts model).
-    morph: Option<Box<Morphogenesis>>,
+    /// Extensions (energy terms, constraints, watchers, steppables); `None` for the plain
+    /// Cellular Potts model.
+    model: Option<Box<Model>>,
     /// Whether biology steps run at MCS boundaries (from t = 0 on, never while
     /// equilibrating or annealing).
     biology: bool,
@@ -51,11 +53,14 @@ impl Simulation {
         Ok(Initializer::new(config)?.finish())
     }
 
-    pub(crate) fn from_parts(config: SimulationConfig, state: State, rng: SimRng) -> Self {
+    pub(crate) fn from_parts(config: SimulationConfig, mut state: State, rng: SimRng) -> Self {
         let params = Parameters::from_config(&config);
-        let morph = Morphogenesis::new(&config, &state.cells).map(Box::new);
+        let model = Model::new(&config, &state.cells).map(Box::new);
+        if let Some(model) = &model {
+            state.trackers = model.trackers(&state);
+        }
         Self {
-            morph,
+            model,
             biology: false,
             attempts_per_mcs: config.attempts_per_mcs(),
             config,
@@ -107,8 +112,8 @@ impl Simulation {
         self.equilibration_attempts = self.attempts;
         self.attempts = 0;
         self.accepted = 0;
-        if let Some(morph) = &mut self.morph {
-            morph.begin(&mut self.rng);
+        if let Some(model) = &mut self.model {
+            model.begin(&mut self.rng);
             self.biology = true;
         }
     }
@@ -122,11 +127,11 @@ impl Simulation {
 
     /// One copy attempt.
     pub fn attempt_update(&mut self) -> AttemptOutcome {
-        let outcome = match &self.morph {
+        let outcome = match &self.model {
             None => self.state.attempt(&self.params, &mut self.rng),
-            Some(morph) => self
+            Some(model) => self
                 .state
-                .attempt_with(&self.params, &morph.coupling(), &mut self.rng),
+                .attempt_with(&self.params, &model.coupling(), &mut self.rng),
         };
         self.attempts += 1;
         if outcome == AttemptOutcome::Accepted {
@@ -136,11 +141,11 @@ impl Simulation {
         outcome
     }
 
-    /// Runs `attempts` copy attempts. With morphogenesis, a biology step runs each time
-    /// the clock completes a whole MCS, so the trajectory does not depend on how a run is
+    /// Runs `attempts` copy attempts. With a model, its steppables run each time the
+    /// clock completes a whole MCS, so the trajectory does not depend on how a run is
     /// split into calls.
     pub fn run_attempts(&mut self, attempts: u64) {
-        if self.morph.is_none() {
+        if self.model.is_none() {
             self.accepted += self.state.run(&self.params, &mut self.rng, attempts);
             self.attempts += attempts;
             return;
@@ -157,10 +162,10 @@ impl Simulation {
                 state,
                 params,
                 rng,
-                morph,
+                model,
                 ..
             } = self;
-            let coupling = morph.as_deref().expect("morphogenesis").coupling();
+            let coupling = model.as_deref().expect("model").coupling();
             self.accepted += state.run_with(params, &coupling, rng, chunk);
             self.attempts += chunk;
             remaining -= chunk;
@@ -168,18 +173,11 @@ impl Simulation {
         }
     }
 
-    /// Runs the biology step if the clock just completed an MCS.
+    /// Runs the model's steppables if the clock just completed an MCS.
     fn after_attempts(&mut self) {
         if self.biology && self.attempts % self.attempts_per_mcs == 0 {
-            let morph = self
-                .morph
-                .as_deref_mut()
-                .expect("biology implies morphogenesis");
-            morph.step(
-                &mut self.state.lattice,
-                &mut self.state.cells,
-                &mut self.rng,
-            );
+            let model = self.model.as_deref_mut().expect("biology implies a model");
+            model.step(&mut self.state, &mut self.rng);
         }
     }
 
@@ -258,8 +256,14 @@ impl Simulation {
             &self.params.adhesion,
             self.params.lambda_area,
         );
-        if let Some(morph) = &self.morph {
-            energy.haptotaxis = morph.haptotaxis_energy(&self.state.lattice, &self.state.cells);
+        if let Some(model) = &self.model {
+            for (name, value) in model.energies(&self.state) {
+                match name {
+                    "haptotaxis" => energy.haptotaxis = value,
+                    "surface" => energy.surface = value,
+                    _ => unreachable!("every term has a breakdown field"),
+                }
+            }
         }
         energy
     }
@@ -272,39 +276,34 @@ impl Simulation {
             return 0.0;
         }
         let plain = self.state.delta_energy(&self.params, site, old, new);
-        match &self.morph {
+        match &self.model {
             None => plain,
-            Some(morph) => {
-                let cells = &self.state.cells;
-                plain
-                    + morph
-                        .coupling()
-                        .delta(site, cells.cell_type(old), cells.cell_type(new))
+            Some(model) => {
+                let around = self.state.neighbors.of(site);
+                plain + model.coupling().delta(&self.state, site, around, old, new)
             }
         }
     }
 
     /// Observables of the morphogenesis extension (`None` without it).
     pub fn morphogenesis(&self) -> Option<MorphogenesisMeasurements> {
-        self.morph
-            .as_ref()
-            .map(|m| m.measurements(&self.state.lattice, &self.state.cells))
+        self.model.as_ref()?.measurements(&self.state)
     }
 
     /// Names of the continuous fields of the morphogenesis extension (`activator`,
     /// `inhibitor`, `sam`), empty without it.
     pub fn field_names(&self) -> Vec<&'static str> {
-        self.morph.as_ref().map_or(Vec::new(), |m| m.field_names())
+        self.model.as_ref().map_or(Vec::new(), |m| m.field_names())
     }
 
     /// A field sampled at every lattice site, row-major (`None` if it does not exist).
     pub fn field(&self, name: &str) -> Option<Vec<f64>> {
-        self.morph.as_ref()?.field(name)
+        self.model.as_ref()?.field(name)
     }
 
     /// Current length of the morphogenesis domain (`None` without the extension).
     pub fn domain_length(&self) -> Option<f64> {
-        self.morph.as_ref().map(|m| m.domain_length())
+        self.model.as_ref()?.domain_length()
     }
 
     /// Configuration in effect (reflects runtime temperature/λ changes).
@@ -391,8 +390,8 @@ impl Simulation {
         }
         hash.write(&self.attempts.to_le_bytes());
         hash.write(&self.accepted.to_le_bytes());
-        if let Some(morph) = &self.morph {
-            morph.hash_into(&mut |bytes| hash.write(bytes));
+        if let Some(model) = &self.model {
+            model.hash_into(&mut |bytes| hash.write(bytes));
         }
         hash.finish()
     }
@@ -430,9 +429,13 @@ impl Simulation {
         if self.accepted > self.attempts {
             return Err("more accepted than attempted updates".into());
         }
-        if let Some(morph) = &self.morph {
-            morph.verify(&self.state.lattice, cells)?;
+        if let Some(model) = &self.model {
+            model.verify(&self.state.lattice, cells)?;
         }
+        let state = &self.state;
+        state
+            .trackers
+            .verify(&state.lattice, &state.cells, &state.neighbors)?;
         Ok(())
     }
 
@@ -495,7 +498,7 @@ mod tests {
         let local = sim.delta_energy(site, new);
         let before = sim.energy().total();
         let mut copy = sim.clone();
-        copy.state_mut().apply_copy(site, new);
+        copy.state_mut().apply_copy_tracked(site, new);
         let after = copy.energy().total();
         let global = after - before;
         let scale = 1.0 + before.abs();
@@ -563,6 +566,117 @@ mod tests {
                 assert!(sim.verify_invariants().is_ok(), "round {round}");
             }
         }
+    }
+
+    /// Every combination of extension terms, on every neighbourhood and boundary: the
+    /// local ΔH equals the change of the full H, accepted ΔH add up to the change of H,
+    /// and every watcher equals its recomputation.
+    #[test]
+    fn extension_terms_match_full_recomputation() {
+        use crate::config::SurfaceConstraintConfig;
+        use crate::morphogenesis::{MorphogenesisConfig, SamConfig, TypeValues};
+        let surface = || SurfaceConstraintConfig {
+            lambda: 0.35,
+            target: TypeValues {
+                dark: 21.5,
+                light: 30.0,
+            },
+        };
+        let haptotaxis = || MorphogenesisConfig {
+            sam: Some(SamConfig {
+                secretion: TypeValues {
+                    dark: 0.4,
+                    light: 0.1,
+                },
+                decay: 0.02,
+            }),
+            haptotaxis: TypeValues {
+                dark: 2.5,
+                light: -0.75,
+            },
+            ..MorphogenesisConfig::default()
+        };
+        let mut seed = 500;
+        for nb in [Neighborhood::Moore, Neighborhood::VonNeumann] {
+            for bc in [BoundaryCondition::Periodic, BoundaryCondition::NonPeriodic] {
+                for (with_surface, with_haptotaxis) in [(true, false), (true, true), (false, true)]
+                {
+                    seed += 1;
+                    let mut config = small_config(seed);
+                    config.neighborhood = nb;
+                    config.boundary_condition = bc;
+                    config.temperature = 6.0;
+                    config.surface_constraint = with_surface.then(surface);
+                    config.morphogenesis = with_haptotaxis.then(haptotaxis);
+                    let mut sim = Simulation::new(config).unwrap();
+                    sim.run(2);
+                    sim.verify_invariants().unwrap();
+                    assert_eq!(sim.energy().surface != 0.0, with_surface);
+                    let mut rng = SimRng::seed_from_u64(seed);
+                    let (n_sites, n_cells) = (sim.lattice().len() as u32, sim.cells().len() as u32);
+                    for _ in 0..150 {
+                        let site = uniform_below(&mut rng, n_sites) as usize;
+                        let dir = uniform_below(&mut rng, sim.state.neighbors.size() as u32);
+                        let src = sim.state.neighbors.get(site, dir as usize);
+                        if src != crate::neighborhood::NO_NEIGHBOR {
+                            let new = sim.lattice().get(src as usize);
+                            assert_local_matches_global(&sim, site, new);
+                        }
+                        let new = CellId::new(uniform_below(&mut rng, n_cells));
+                        assert_local_matches_global(&sim, site, new);
+                    }
+                    // Within one MCS fields are static: accepted ΔH add up to ΔH_total.
+                    let start = sim.energy().total();
+                    let mut sum = 0.0;
+                    for _ in 0..3_000 {
+                        let before = sim.clone();
+                        if sim.attempt_update() == AttemptOutcome::Accepted {
+                            let site = (0..sim.lattice().len())
+                                .find(|&s| before.lattice().get(s) != sim.lattice().get(s))
+                                .unwrap();
+                            sum += before.delta_energy(site, sim.lattice().get(site));
+                        }
+                    }
+                    let end = sim.energy().total();
+                    assert!(
+                        (end - start - sum).abs() < 1e-6 * (1.0 + start.abs()),
+                        "{nb:?} {bc:?} surface={with_surface}: {} vs {sum}",
+                        end - start
+                    );
+                    sim.verify_invariants().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn surface_constraint_rounds_cells() {
+        // A strong surface constraint with a small target makes cells more compact: the
+        // total surface drops below that of the same run without it.
+        use crate::config::SurfaceConstraintConfig;
+        use crate::morphogenesis::TypeValues;
+        let run = |surface: Option<SurfaceConstraintConfig>| {
+            let mut config = small_config(77);
+            config.surface_constraint = surface;
+            let mut sim = Simulation::new(config).unwrap();
+            sim.run(20);
+            sim.verify_invariants().unwrap();
+            let s = crate::model::watchers::SurfaceTracker::recount(
+                sim.lattice(),
+                sim.cells(),
+                &sim.state.neighbors,
+            );
+            s[1..].iter().map(|&x| x as f64).sum::<f64>()
+        };
+        let free = run(None);
+        let constrained = run(Some(SurfaceConstraintConfig {
+            lambda: 2.0,
+            target: TypeValues {
+                dark: 10.0,
+                light: 10.0,
+            },
+        }));
+        assert!(constrained < free, "{constrained} vs {free}");
     }
 
     #[test]

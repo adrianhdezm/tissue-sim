@@ -118,6 +118,8 @@ block adds the CompuCell sub-models, each optional: `domain`, `reaction_diffusio
 `sam`, `haptotaxis`, `growth` and `differentiation`; see
 [§9 of the model](docs/mathematical-model.md#9-morphogenesis-izaguirre-et-al-2004) and
 the commented [limb project](projects/izaguirre-2004/izaguirre-2004-limb.yaml).
+`simulation.surface_constraint: {lambda, target: {dark, light}}` adds CompuCell3D's
+surface term ([§10](docs/mathematical-model.md#10-surface-constraint-cickovski-et-al-2005)).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.

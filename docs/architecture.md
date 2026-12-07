@@ -103,14 +103,52 @@ lattice and the cells only through crate-private methods (`Cells::add_cell`,
 state (growth bookkeeping in step with the cell list, cells only inside the domain,
 finite fields).
 
-### Extension points (not implemented)
+### Extension points (`model`)
 
-* **New cell types:** add an enum variant, increase `CellType::COUNT` and extend the
-  matrix (and `TypeValues`).
-* **New energy terms** (perimeter, chemotaxis to a diffusing field, …): add a term to
-  `hamiltonian` and to `State::delta_energy`, or a field to a `Coupling`.
-* **Constraints on attempts** (connectivity): add a check in `State::attempt`, or in
-  `Coupling::allows`.
+Extensions follow the simulation objects of CompuCell3D (Cickovski et al. 2005, §4,
+Fig. 3). A `Model` exists only when a project enables one: the `morphogenesis` block or
+`surface_constraint`. Without one, attempts run the plain, monomorphised code
+(`attempt_with::<Uncoupled>`), and the golden digests check that it is unchanged.
+
+| CompuCell3D | Runs | TissueSim (`crates/tissue-sim-core/src/model/`) |
+|---|---|---|
+| Energy function | every attempt | `terms::EnergyTerm`, implemented by the enum `Term` (haptotaxis, surface) |
+| (domain restriction) | every attempt | `terms::Constraint` (domain) |
+| Cell-change watcher | every accepted copy | `watchers::CellWatcher`, collected in `Trackers` (surface) |
+| Steppable | every whole MCS of the run | `steppables::Steppable`, implemented by the enum `Step` (domain growth, RD, secretion, differentiation, growth and division) |
+| Stepper | every attempt | not used: structural changes happen only between MCS, through `CellEditor` |
+| Plugin | — | a project block that switches parts on |
+
+* **Order.** In an attempt: the core ΔH (adhesion, area), then the constraints in list
+  order (the first refusal ends the attempt), then the terms, added in list order. After
+  an accepted copy: the watchers, then the lattice write. At every whole MCS: the step
+  counter, then the steppables in list order. The list order is fixed by `Model::new`,
+  so the floating-point sum, and therefore the trajectory, is defined.
+* **Dispatch.** Terms, constraints and steppables are enums. That means a `match`
+  with no virtual call, and it works in WebAssembly. Each enum implements its trait, which
+  is the specification a new part must meet.
+* **Shared state.** Parts communicate only through `World`: the geometry, the domain,
+  the fields (RD grid, SAM) and the per-cell bookkeeping (growth). Watchers live in
+  `State` next to the lattice, so the copy dynamics can update them.
+* **Changing cells.** Steppables change cells only through `CellEditor` (`move_site`,
+  `add_cell`, `set_type`, `set_target_area`). It keeps the lattice, the areas and every
+  watcher consistent.
+* **Verification.** `extension_terms_match_full_recomputation` (in `simulation.rs`) runs
+  every combination of terms on every neighbourhood and boundary. It checks that the
+  local ΔH equals the change in the full H, that accepted ΔH add up to the change in H,
+  and that every watcher equals its recomputation (`verify_invariants`).
+
+#### Adding an energy term
+
+1. Add a variant to `Term`, with `delta` (the local ΔH of one copy) and `total` (its
+   share of H, computed from scratch). Give it a field in `EnergyBreakdown`.
+2. If it needs a per-cell quantity, add a watcher to `Trackers` (implementing
+   `CellWatcher`) and switch it on in `Model::trackers`.
+3. Add its configuration: validated, `#[serde(default, deny_unknown_fields)]`, omitted
+   from the YAML while unset. Append the term in `Model::new`.
+4. Add it to the generator of `extension_terms_match_full_recomputation`.
+
+Steppables and constraints follow the same pattern, with `Step` and `Constraint`.
 
 ## `crates/tissue-sim-cli`
 

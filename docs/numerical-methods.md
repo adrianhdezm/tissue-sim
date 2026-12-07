@@ -25,6 +25,16 @@ accept with the rule of mathematical-model.md §4; if accepted, write σ and upd
 The hot loop does not allocate. Full Hamiltonian recomputation is used only for
 measurements and tests.
 
+With an extension (the `model` module), the attempt does three more things:
+* It checks the constraints after the null-move tests. A refused copy draws no
+  acceptance number.
+* It adds the extra terms' ΔH to the core ΔH: first their sum in list order, starting
+  from −0.0 (the IEEE additive identity, so one term adds exactly its own value), then
+  that sum to the core ΔH.
+* On acceptance, it updates the watchers before the lattice write.
+
+None of this consumes random numbers.
+
 ## Random numbers: the reproducibility contract
 
 * **Generator.** ChaCha8 (`rand_chacha` 0.10), seeded with

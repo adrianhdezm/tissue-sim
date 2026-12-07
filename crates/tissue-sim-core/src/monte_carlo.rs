@@ -39,9 +39,10 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 
-use crate::cell::{CellId, CellType, Cells};
+use crate::cell::{CellId, Cells};
 use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, adhesion_delta_over, area_delta};
 use crate::lattice::Lattice;
+use crate::model::watchers::{CellWatcher, Trackers};
 use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
 
 /// Random-number generator used by every simulation.
@@ -124,12 +125,16 @@ impl Parameters {
     }
 }
 
-/// Lattice, cell metadata and neighbour table: everything the dynamics mutates or reads.
+/// Lattice, cell metadata, neighbour table and cell watchers: everything the dynamics
+/// mutates or reads.
 #[derive(Clone, Debug)]
 pub(crate) struct State {
     pub lattice: Lattice,
     pub cells: Cells,
     pub neighbors: NeighborTable,
+    /// Per-cell quantities beyond the area, kept up to date by every accepted copy (empty
+    /// unless an extension needs them).
+    pub trackers: Trackers,
 }
 
 /// Result of one copy attempt.
@@ -168,6 +173,17 @@ impl State {
         let old = self.lattice.get(site);
         self.lattice.set(site, new);
         self.cells.transfer_site(old, new);
+    }
+
+    /// Writes `new` into `site` and updates every watcher as well (used outside the hot
+    /// loop: steppables and tests).
+    pub fn apply_copy_tracked(&mut self, site: usize, new: CellId) {
+        if !self.trackers.is_empty() {
+            let old = self.lattice.get(site);
+            self.trackers
+                .on_copy(&self.lattice, self.neighbors.of(site), old, new);
+        }
+        self.apply_copy(site, new);
     }
 
     /// One Metropolis copy attempt.
@@ -216,9 +232,12 @@ impl State {
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new);
         if C::ACTIVE {
-            delta += coupling.delta(target, self.cells.cell_type(old), self.cells.cell_type(new));
+            delta += coupling.delta(self, target, around, old, new);
         }
         if accept(delta, params.temperature, rng) {
+            if C::ACTIVE && !self.trackers.is_empty() {
+                self.trackers.on_copy(&self.lattice, around, old, new);
+            }
             self.apply_copy(target, new);
             AttemptOutcome::Accepted
         } else {
@@ -249,21 +268,22 @@ impl State {
     }
 }
 
-/// Extra terms that couple the copy dynamics to other sub-models (the morphogenesis
-/// extension): a restriction of the sites cells may occupy, and a potential energy
-/// that depends on the type occupying a site.
-pub trait Coupling {
+/// Extra parts that couple the copy dynamics to a model (see the `model` module):
+/// constraints on the sites a copy may write, and energy terms beyond the core
+/// Hamiltonian.
+pub(crate) trait Coupling {
     /// Whether the coupling does anything; `false` removes it at compile time.
     const ACTIVE: bool;
     /// Whether a copy into `site` is allowed.
     fn allows(&self, site: usize) -> bool;
-    /// Energy change of replacing a cell of type `old` by one of type `new` at `site`.
-    fn delta(&self, site: usize, old: CellType, new: CellType) -> f64;
+    /// Energy change, beyond the core Hamiltonian, of copying `new` into `site`
+    /// (currently `old`); `around` are the bond neighbours of `site`.
+    fn delta(&self, state: &State, site: usize, around: &[u32], old: CellId, new: CellId) -> f64;
 }
 
 /// No coupling: the plain Cellular Potts dynamics.
 #[derive(Clone, Copy, Debug)]
-pub struct Uncoupled;
+pub(crate) struct Uncoupled;
 
 impl Coupling for Uncoupled {
     const ACTIVE: bool = false;
@@ -272,7 +292,7 @@ impl Coupling for Uncoupled {
         true
     }
     #[inline(always)]
-    fn delta(&self, _site: usize, _old: CellType, _new: CellType) -> f64 {
+    fn delta(&self, _: &State, _: usize, _: &[u32], _: CellId, _: CellId) -> f64 {
         0.0
     }
 }

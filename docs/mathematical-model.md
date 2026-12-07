@@ -260,3 +260,26 @@ the initial aggregate or the T = 0 annealing of a measured copy **[A]**, in this
   more slowly than the domain grows; the case study uses 2e-3 RD time units per MCS.
 
 The case study discusses both.
+
+## 10. Surface constraint (Cickovski et al. 2005)
+
+The optional `surface_constraint` adds CompuCell3D's surface term (paper eq. 7)
+**[P]**:
+
+```
+H_surface = λ_s Σ_{σ ≠ medium} (s(σ) − S_τ(σ))²
+```
+
+* s(σ) is the number of bonds, which are the site pairs of the Hamiltonian's
+  neighbourhood, between a site of σ and a site of another cell, the medium included
+  **[A]**. It is a perimeter in 2D and an area in 3D, in units of bonds. With the Moore
+  neighbourhood a straight edge of length ℓ counts about 3ℓ bonds, so targets are
+  given in bonds, not lattice lengths.
+* A copy into site s changes only the surfaces of the losing and the gaining cell **[D]**:
+  with k existing neighbours of s, of which n_old belong to the losing cell and n_new to
+  the gaining one, Δs_old = 2 n_old − k and Δs_new = k − 2 n_new. Bonds to third cells
+  keep counting for them.
+* Cells that have disappeared contribute λ_s S² (s = 0), as in the area term **[D]**.
+* The surfaces are kept incrementally by a cell watcher and checked against a full
+  recount by `verify_invariants`.
+

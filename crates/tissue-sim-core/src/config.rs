@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::cell::CellType;
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
-use crate::morphogenesis::MorphogenesisConfig;
+use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
 use crate::neighborhood::{BoundaryCondition, Neighborhood};
 
 /// Largest lattice accepted (sites). Keeps indices in `u32` and memory bounded.
@@ -63,6 +63,22 @@ pub struct SimulationConfig {
     /// growing domain. `None` (the default): the plain Cellular Potts model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub morphogenesis: Option<MorphogenesisConfig>,
+    /// Optional surface constraint λ_s Σ (s − S_τ)² (CompuCell3D's surface constraint;
+    /// Cickovski et al. 2005, eq. 7). `None` (the default): no surface term.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface_constraint: Option<SurfaceConstraintConfig>,
+}
+
+/// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
+/// the bond neighbourhood) to sites of other cells, the medium included: a perimeter in
+/// 2D, an area in 3D, in units of bonds. The medium is not constrained.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SurfaceConstraintConfig {
+    /// Strength λ_s (≥ 0).
+    pub lambda: f64,
+    /// Target surface S per cell type (bonds, ≥ 0).
+    pub target: TypeValues,
 }
 
 /// A rectangle of lattice sites (row 0 is the top).
@@ -190,6 +206,7 @@ impl Default for SimulationConfig {
             medium_nucleation_probability: 0.0,
             initialization: InitializationConfig::default(),
             morphogenesis: None,
+            surface_constraint: None,
         }
     }
 }
@@ -312,6 +329,15 @@ impl SimulationConfig {
         self.validate_initialization()?;
         if let Some(morphogenesis) = &self.morphogenesis {
             morphogenesis.validate(self)?;
+        }
+        if let Some(surface) = &self.surface_constraint {
+            if !(surface.lambda.is_finite() && surface.lambda >= 0.0) {
+                return Err(SimulationError::invalid(
+                    "surface_constraint.lambda",
+                    "must be a finite number ≥ 0",
+                ));
+            }
+            surface.target.validate("surface_constraint.target", true)?;
         }
         Ok(())
     }

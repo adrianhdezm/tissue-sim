@@ -1,0 +1,365 @@
+//! Extension points of the engine, after the simulation objects of CompuCell3D
+//! (Cickovski et al., *IEEE/ACM TCBB* **2**, 273 (2005), §4 and Fig. 3).
+//!
+//! | CompuCell3D | Runs | Here |
+//! |---|---|---|
+//! | Energy function | every attempt | [`terms::EnergyTerm`] ([`terms::Term`]) |
+//! | (domain restriction) | every attempt | [`terms::Constraint`] |
+//! | Cell-change watcher | every accepted copy | [`watchers::CellWatcher`] ([`watchers::Trackers`]) |
+//! | Steppable | every MCS | [`steppables::Steppable`] ([`steppables::Step`]) |
+//! | Stepper | every attempt | not used: structural changes happen only between MCS |
+//! | Plugin | — | a project block that switches parts on (e.g. `morphogenesis`, `surface_constraint`) |
+//!
+//! A [`Model`] exists only when a project enables an extension. Without one, the
+//! simulation runs the plain attempt of `monte_carlo`, which the compiler builds without
+//! any of these hooks; plain projects therefore run exactly the code they ran before the
+//! extension points existed.
+//!
+//! # Order
+//!
+//! * In an attempt: core ΔH (adhesion, area), then the constraints in list order (the
+//!   first refusal ends the attempt), then the terms' ΔH added in list order.
+//! * After an accepted copy: every watcher, then the lattice write.
+//! * At every whole MCS of the run (never during equilibration or the annealing of a
+//!   measured copy): the step counter, then the steppables in list order.
+
+pub(crate) mod steppables;
+pub(crate) mod terms;
+pub(crate) mod watchers;
+
+use crate::cell::{CellId, CellType, Cells};
+use crate::config::SimulationConfig;
+use crate::lattice::Lattice;
+use crate::monte_carlo::{Coupling, SimRng, State};
+use crate::morphogenesis::{Axis, MorphogenesisConfig, MorphogenesisMeasurements};
+use crate::neighborhood::BoundaryCondition;
+use crate::reaction_diffusion::ReactionDiffusion;
+
+use steppables::{CellEditor, Step, Steppable};
+use terms::{Constraint, EnergyTerm, Term};
+use watchers::{SurfaceTracker, Trackers};
+
+/// State shared by the parts of a model: geometry, domain, fields and per-cell
+/// bookkeeping. Parts communicate only through it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct World {
+    pub axis: Axis,
+    pub boundary: BoundaryCondition,
+    pub target_areas: [u32; CellType::COUNT],
+    /// Lateral coordinate of every site (empty without morphogenesis).
+    pub lateral: Vec<u32>,
+    /// Distal distance of every site (empty without morphogenesis).
+    pub distal: Vec<u32>,
+    pub domain_length: f64,
+    pub limit: u32,
+    pub rd: Option<ReactionDiffusion>,
+    /// SAM per site (empty without `sam`).
+    pub sam: Vec<f64>,
+    /// Accumulated growth of each cell's target area, indexed by cell id.
+    pub growth: Vec<f64>,
+    /// Steps done (= MCS since t = 0).
+    pub steps: u64,
+    pub divisions: u64,
+    pub differentiations: u64,
+}
+
+/// The parts a project switched on, and their shared state.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Model {
+    morphogenesis: Option<MorphogenesisConfig>,
+    world: World,
+    terms: Vec<Term>,
+    constraints: Vec<Constraint>,
+    steps: Vec<Step>,
+}
+
+impl Model {
+    /// The model of a configuration, or `None` if it enables no extension.
+    pub fn new(sim: &SimulationConfig, cells: &Cells) -> Option<Self> {
+        if sim.morphogenesis.is_none() && sim.surface_constraint.is_none() {
+            return None;
+        }
+        let morph = sim.morphogenesis.clone();
+        let side = morph
+            .as_ref()
+            .map_or(Default::default(), |m| m.proximal_side);
+        let axis = Axis::new(side, sim.width, sim.height);
+        let mut world = World {
+            axis,
+            boundary: sim.boundary_condition,
+            target_areas: CellType::ALL.map(|t| sim.target_area(t)),
+            lateral: Vec::new(),
+            distal: Vec::new(),
+            domain_length: axis.distal_len() as f64,
+            limit: axis.distal_len(),
+            rd: None,
+            sam: Vec::new(),
+            growth: vec![0.0; cells.len()],
+            steps: 0,
+            divisions: 0,
+            differentiations: 0,
+        };
+        let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
+        if let Some(config) = &morph {
+            let n = sim.width as usize * sim.height as usize;
+            world.lateral.reserve(n);
+            world.distal.reserve(n);
+            for y in 0..sim.height {
+                for x in 0..sim.width {
+                    let (l, d) = axis.split(x, y);
+                    world.lateral.push(l);
+                    world.distal.push(d);
+                }
+            }
+            world.domain_length = config
+                .domain
+                .as_ref()
+                .map_or(axis.distal_len() as f64, |d| d.initial_length as f64);
+            world.limit = world.domain_length.floor() as u32;
+            world.rd = config
+                .reaction_diffusion
+                .as_ref()
+                .map(|c| ReactionDiffusion::new(c, axis.lateral_len(), axis.distal_len()));
+            if config.sam.is_some() {
+                world.sam = vec![0.0; n];
+            }
+            let mu = config.haptotaxis.by_index();
+            if mu.iter().any(|&m| m != 0.0) {
+                terms.push(Term::Haptotaxis { mu });
+            }
+            if let Some(domain) = &config.domain {
+                constraints.push(Constraint::Domain);
+                steps.push(Step::DomainGrowth(domain.clone()));
+            }
+            if config.reaction_diffusion.is_some() {
+                steps.push(Step::ReactionDiffusion);
+            }
+            if let Some(sam) = &config.sam {
+                steps.push(Step::Secretion(sam.clone()));
+            }
+            if let Some(rule) = &config.differentiation {
+                steps.push(Step::Differentiation(rule.clone()));
+            }
+            if let Some(growth) = &config.growth {
+                steps.push(Step::GrowthAndDivision(growth.clone()));
+            }
+        }
+        if let Some(surface) = &sim.surface_constraint {
+            terms.push(Term::Surface {
+                lambda: surface.lambda,
+                target: surface.target.by_index(),
+            });
+        }
+        Some(Self {
+            morphogenesis: morph,
+            world,
+            terms,
+            constraints,
+            steps,
+        })
+    }
+
+    /// The watchers the parts need, built from the current state.
+    pub fn trackers(&self, state: &State) -> Trackers {
+        let mut trackers = Trackers::default();
+        if self.terms.iter().any(|t| matches!(t, Term::Surface { .. })) {
+            trackers.surface = Some(SurfaceTracker::default());
+        }
+        trackers.rebuild(&state.lattice, &state.cells, &state.neighbors);
+        trackers
+    }
+
+    /// Called at t = 0: perturbs the reaction–diffusion steady state.
+    pub fn begin(&mut self, rng: &mut SimRng) {
+        if let Some(rd) = &mut self.world.rd {
+            rd.perturb(rng);
+        }
+    }
+
+    /// The coupling seen by the Monte Carlo attempt.
+    #[inline]
+    pub fn coupling(&self) -> ModelCoupling<'_> {
+        ModelCoupling { model: self }
+    }
+
+    /// One step: the counter, then every steppable in order.
+    pub fn step(&mut self, state: &mut State, rng: &mut SimRng) {
+        self.world.steps += 1;
+        let mut editor = CellEditor::new(state);
+        for step in &self.steps {
+            step.step(&mut self.world, &mut editor, rng);
+        }
+    }
+
+    /// Each term's share of the full Hamiltonian, by name, in list order.
+    pub fn energies(&self, state: &State) -> Vec<(&'static str, f64)> {
+        self.terms
+            .iter()
+            .map(|t| (t.name(), t.total(&self.world, state)))
+            .collect()
+    }
+
+    // ------------------------------------------------------------ observation
+
+    /// Current domain length (sites), if the project has morphogenesis.
+    pub fn domain_length(&self) -> Option<f64> {
+        self.morphogenesis
+            .as_ref()
+            .map(|_| self.world.domain_length)
+    }
+
+    /// Names of the fields this configuration has, in a fixed order.
+    pub fn field_names(&self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if self.world.rd.is_some() {
+            names.extend(["activator", "inhibitor"]);
+        }
+        if !self.world.sam.is_empty() {
+            names.push("sam");
+        }
+        names
+    }
+
+    /// A field sampled at every lattice site (row-major), or `None` if absent.
+    pub fn field(&self, name: &str) -> Option<Vec<f64>> {
+        let w = &self.world;
+        match name {
+            "activator" | "inhibitor" => {
+                let rd = w.rd.as_ref()?;
+                let values = if name == "activator" {
+                    rd.activator()
+                } else {
+                    rd.inhibitor()
+                };
+                Some(
+                    (0..w.distal.len())
+                        .map(|s| rd.sample(values, w.lateral[s], w.distal[s]))
+                        .collect(),
+                )
+            }
+            "sam" if !w.sam.is_empty() => Some(w.sam.clone()),
+            _ => None,
+        }
+    }
+
+    /// Observables of the morphogenesis extension (`None` without it).
+    pub fn measurements(&self, state: &State) -> Option<MorphogenesisMeasurements> {
+        let config = self.morphogenesis.as_ref()?;
+        let (lattice, cells) = (&state.lattice, &state.cells);
+        let w = &self.world;
+        let mut tissue_length = 0u32;
+        for (s, id) in lattice.sites().iter().enumerate() {
+            if !id.is_medium() {
+                tissue_length = tissue_length.max(w.distal[s] + 1);
+            }
+        }
+        let domain_sites = w.axis.lateral_len() as f64 * w.limit.min(w.axis.distal_len()) as f64;
+        let occupied = lattice.len() as f64 - cells.area(CellId::MEDIUM) as f64;
+        let (mut a_sum, mut a_min, mut a_max, mut a_n) = (0.0, f64::INFINITY, f64::NEG_INFINITY, 0);
+        if let Some(rd) = &w.rd {
+            let (nl, nd) = rd.dims();
+            let scale = config
+                .reaction_diffusion
+                .as_ref()
+                .map_or(1, |c| c.grid_scale);
+            let rows = ((w.domain_length / scale as f64).ceil() as usize).min(nd);
+            for &u in &rd.activator()[..rows * nl] {
+                a_sum += u;
+                a_min = a_min.min(u);
+                a_max = a_max.max(u);
+                a_n += 1;
+            }
+        }
+        let finite = |x: f64| if x.is_finite() { x } else { 0.0 };
+        let energy_haptotaxis = self
+            .terms
+            .iter()
+            .find(|t| matches!(t, Term::Haptotaxis { .. }))
+            .map_or(0.0, |t| t.total(w, state));
+        Some(MorphogenesisMeasurements {
+            mcs: w.steps as f64,
+            domain_length: w.domain_length,
+            tissue_length: tissue_length as f64,
+            cell_density: if domain_sites > 0.0 {
+                occupied / domain_sites
+            } else {
+                0.0
+            },
+            divisions: w.divisions,
+            differentiations: w.differentiations,
+            activator_mean: if a_n > 0 { a_sum / a_n as f64 } else { 0.0 },
+            activator_min: finite(a_min),
+            activator_max: finite(a_max),
+            sam_total: w.sam.iter().sum(),
+            sam_max: w.sam.iter().copied().fold(0.0, f64::max),
+            energy_haptotaxis,
+        })
+    }
+
+    /// Checks the model's invariants.
+    pub fn verify(&self, lattice: &Lattice, cells: &Cells) -> std::result::Result<(), String> {
+        let w = &self.world;
+        if w.growth.len() != cells.len() {
+            return Err("growth bookkeeping out of step with the cell list".into());
+        }
+        if self.constraints.contains(&Constraint::Domain)
+            && let Some((s, _)) = lattice
+                .sites()
+                .iter()
+                .enumerate()
+                .find(|(s, id)| !id.is_medium() && w.distal[*s] >= w.limit)
+        {
+            return Err(format!("site {s} outside the domain is occupied by a cell"));
+        }
+        if w.rd.as_ref().is_some_and(|rd| !rd.is_finite()) || w.sam.iter().any(|x| !x.is_finite()) {
+            return Err("non-finite field value".into());
+        }
+        Ok(())
+    }
+
+    /// Feeds every field and the domain into a state digest. Only morphogenesis has
+    /// state of its own; a model without it adds nothing, so its digest is the plain
+    /// one.
+    pub fn hash_into(&self, write: &mut impl FnMut(&[u8])) {
+        if self.morphogenesis.is_none() {
+            return;
+        }
+        let w = &self.world;
+        write(&w.domain_length.to_le_bytes());
+        if let Some(rd) = &w.rd {
+            for x in rd.activator().iter().chain(rd.inhibitor()) {
+                write(&x.to_le_bytes());
+            }
+        }
+        for x in &w.sam {
+            write(&x.to_le_bytes());
+        }
+    }
+}
+
+/// The model as the Monte Carlo attempt sees it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ModelCoupling<'a> {
+    model: &'a Model,
+}
+
+impl Coupling for ModelCoupling<'_> {
+    const ACTIVE: bool = true;
+
+    #[inline]
+    fn allows(&self, site: usize) -> bool {
+        let world = &self.model.world;
+        self.model.constraints.iter().all(|c| c.allows(world, site))
+    }
+
+    #[inline]
+    fn delta(&self, state: &State, site: usize, around: &[u32], old: CellId, new: CellId) -> f64 {
+        // −0.0 is the additive identity of IEEE arithmetic: with one term the sum is that
+        // term's value, bit for bit.
+        let mut sum = -0.0;
+        for term in &self.model.terms {
+            sum += term.delta(&self.model.world, state, site, around, old, new);
+        }
+        sum
+    }
+}

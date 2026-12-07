@@ -34,6 +34,7 @@ pub mod hamiltonian;
 pub mod initialization;
 pub mod lattice;
 pub mod measurements;
+pub(crate) mod model;
 pub mod monte_carlo;
 pub mod morphogenesis;
 pub mod neighborhood;

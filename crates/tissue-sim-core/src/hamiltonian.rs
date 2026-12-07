@@ -104,18 +104,29 @@ pub struct EnergyBreakdown {
     /// Haptotaxis potential energy −Σ_sites μ(τ)·C (morphogenesis extension; 0 otherwise).
     #[serde(default)]
     pub haptotaxis: f64,
+    /// Surface-constraint energy λ_s Σ (s − S)² (0 without a surface constraint).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub surface: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 impl EnergyBreakdown {
     /// Total Hamiltonian.
     #[inline]
     pub fn total(&self) -> f64 {
-        let plain = self.adhesion + self.area;
-        if self.haptotaxis == 0.0 {
-            plain
-        } else {
-            plain + self.haptotaxis
+        // Terms that are absent are not added, so the total of a plain model is exactly
+        // adhesion + area.
+        let mut total = self.adhesion + self.area;
+        if self.haptotaxis != 0.0 {
+            total += self.haptotaxis;
         }
+        if self.surface != 0.0 {
+            total += self.surface;
+        }
+        total
     }
 }
 
@@ -131,6 +142,7 @@ pub fn total_energy(
         adhesion: adhesion_energy(lattice, cells, neighbors, adhesion),
         area: area_energy(cells, lambda_area),
         haptotaxis: 0.0,
+        surface: 0.0,
     }
 }
 

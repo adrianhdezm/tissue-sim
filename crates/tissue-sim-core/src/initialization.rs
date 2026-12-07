@@ -109,6 +109,7 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
         lattice,
         cells,
         neighbors,
+        trackers: Default::default(),
     }
 }
 
