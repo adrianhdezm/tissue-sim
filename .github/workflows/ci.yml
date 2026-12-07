@@ -25,6 +25,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Golden digests of every example project
+        run: cargo test --release -p tissue-sim-core --test golden -- --ignored
       - run: cargo build --workspace --release
       - name: Benchmarks compile
         run: cargo bench --workspace --no-run

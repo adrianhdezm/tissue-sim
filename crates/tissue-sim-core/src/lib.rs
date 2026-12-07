@@ -39,6 +39,7 @@ pub mod morphogenesis;
 pub mod neighborhood;
 pub mod project;
 mod reaction_diffusion;
+pub mod regression;
 pub mod simulation;
 pub mod snapshot;
 

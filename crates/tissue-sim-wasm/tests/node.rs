@@ -108,3 +108,24 @@ fn projects_round_trip_between_yaml_and_json() {
     assert!(parse_project("name: x\nsimulation:\n  temprature: 3\n").is_err());
     assert!(project_to_yaml("{\"name\": \"\"}").is_err());
 }
+
+#[wasm_bindgen_test]
+fn matches_native_golden_digests() {
+    // The option-coverage cases of the native golden test: the WebAssembly build must
+    // reproduce every digest, including the measured values.
+    let doc: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tissue-sim-core/tests/fixtures/golden_options.json"
+    ))
+    .unwrap();
+    for case in doc["cases"].as_array().unwrap() {
+        let config = serde_json::from_value(case["simulation"].clone()).unwrap();
+        let got = tissue_sim_core::regression::RunDigest::compute(
+            config,
+            case["run_mcs"].as_u64().unwrap(),
+        )
+        .unwrap();
+        let expected: tissue_sim_core::regression::RunDigest =
+            serde_json::from_value(case["expected"].clone()).unwrap();
+        assert_eq!(got, expected, "{}", case["name"]);
+    }
+}

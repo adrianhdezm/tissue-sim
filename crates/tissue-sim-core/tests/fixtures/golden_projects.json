@@ -1,0 +1,144 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "accepted_after_run": 1517107,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "8da4b5de50272d8d",
+        "measurements": "dcc939b4a2634ed6"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-cell-sorting.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1363793,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "a564c3b16f822b5e",
+        "measurements": "bf6d08bef3ce46af"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-checkerboard.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1821864,
+        "hash_after_init": "23dd37e2f925c3c8",
+        "hash_after_run": "dcfcedd0964f148e",
+        "measurements": "7461d548a9cc7a8e"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-engulfment.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1751065,
+        "hash_after_init": "f377cbdadf0a6f7a",
+        "hash_after_run": "421fc91c9a8bdfeb",
+        "measurements": "ba39c685153ddca7"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-equilibration.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 756391,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "c68fc7f25a421d6e",
+        "measurements": "46168cea3c7f9265"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-extreme-partial-sorting.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 758986,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "01f6281d265f7481",
+        "measurements": "8d888f54b3352972"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-light-dark-dispersal.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 757805,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "0784c3300e2a98a0",
+        "measurements": "221fc5cf5bfb3194"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-light-dispersal.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 838686,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "f02fc5382da7f847",
+        "measurements": "f00e3d32ae0e800c"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-partial-sorting.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1501183,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "b34bbd02d5a90111",
+        "measurements": "3b16e931c82728f6"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-position-reversal.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 724404,
+        "hash_after_init": "26ed18f72d84bfc4",
+        "hash_after_run": "f0446e5c5f1fdfd5",
+        "measurements": "67a3a0bf5884697b"
+      },
+      "project": "projects/glazier-graner-1993/glazier-graner-1993-vacancy-nucleation.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 605980,
+        "hash_after_init": "a213d1219fd1c7a7",
+        "hash_after_run": "ccde4be45a203e11",
+        "measurements": "d1892342b416fb56"
+      },
+      "project": "projects/graner-glazier-1992-400-cells.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1535671,
+        "hash_after_init": "6e3ada95a0dedf2f",
+        "hash_after_run": "2d1caab4f25769d9",
+        "measurements": "c14a25a72b8007a3"
+      },
+      "project": "projects/graner-glazier-1992.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 580270,
+        "hash_after_init": "bcca8f2fb0dfef0a",
+        "hash_after_run": "2f268a443803776c",
+        "measurements": "f577c6c8dd9a7afe"
+      },
+      "project": "projects/izaguirre-2004/izaguirre-2004-limb.yaml",
+      "run_mcs": 60
+    },
+    {
+      "expected": {
+        "accepted_after_run": 216541,
+        "hash_after_init": "e2945405dc1f2d8c",
+        "hash_after_run": "7961118914d37c70",
+        "measurements": "fe0e85c1beb1a210"
+      },
+      "project": "projects/quick-demo.yaml",
+      "run_mcs": 20
+    }
+  ]
+}

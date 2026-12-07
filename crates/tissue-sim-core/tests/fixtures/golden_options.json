@@ -1,0 +1,404 @@
+{
+  "cases": [
+    {
+      "expected": {
+        "accepted_after_run": 76381,
+        "hash_after_init": "8c016f28dc33c0cc",
+        "hash_after_run": "19d77b96f6b2a9b1",
+        "measurements": "253de26f1bfa3a6c"
+      },
+      "name": "moore-periodic",
+      "run_mcs": 20,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 20250101,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 6902,
+        "hash_after_init": "bff6d5cf19deb983",
+        "hash_after_run": "69d7bb5bc8dd50b4",
+        "measurements": "eb9c15350329c344"
+      },
+      "name": "morphogenesis",
+      "run_mcs": 12,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            0.2,
+            0.2
+          ],
+          [
+            0.2,
+            0.5,
+            7.0
+          ],
+          [
+            0.2,
+            7.0,
+            7.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 4,
+        "boundary_condition": "non_periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 30,
+          "dark_fraction": 0.0,
+          "equilibration_cell_type": "light",
+          "equilibration_mcs": 2,
+          "region": {
+            "height": 14,
+            "width": 40,
+            "x": 0,
+            "y": 46
+          },
+          "size_jitter": 0.25
+        },
+        "lambda_area": 3.0,
+        "morphogenesis": {
+          "differentiation": {
+            "from": "light",
+            "threshold": 1.04,
+            "to": "dark"
+          },
+          "domain": {
+            "growth_per_mcs": 2.0,
+            "initial_length": 20,
+            "start_mcs": 1
+          },
+          "growth": {
+            "doubling_mcs": {
+              "light": 4.0
+            },
+            "target_density": 0.7
+          },
+          "haptotaxis": {
+            "dark": 25.0
+          },
+          "proximal_side": "bottom",
+          "reaction_diffusion": {
+            "active_zone": {
+              "apical_length": 2,
+              "length": 8
+            },
+            "dt": 0.00005,
+            "dx": 0.05,
+            "gamma": [
+              [
+                0,
+                80.0
+              ],
+              [
+                30,
+                800.0
+              ]
+            ],
+            "grid_scale": 2,
+            "initial_noise": 0.05,
+            "steps_per_mcs": 20
+          },
+          "sam": {
+            "decay": 0.01,
+            "secretion": {
+              "dark": 0.5
+            }
+          }
+        },
+        "neighborhood": "moore",
+        "seed": 20261204,
+        "target_cell_area": 16,
+        "temperature": 7.0,
+        "width": 40
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 68597,
+        "hash_after_init": "16c0fe53c44abeed",
+        "hash_after_run": "392d7cb76ea5608b",
+        "measurements": "914de95e5becc8a0"
+      },
+      "name": "von-neumann-non-periodic",
+      "run_mcs": 15,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "non_periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "von_neumann",
+        "seed": 7,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 36608,
+        "hash_after_init": "e3b9d727745a7ebe",
+        "hash_after_run": "33b29eee194c84e8",
+        "measurements": "06efa16dbec2d561"
+      },
+      "name": "medium-nucleation",
+      "run_mcs": 10,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "medium_nucleation_probability": 0.002,
+        "neighborhood": "moore",
+        "seed": 8,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 35028,
+        "hash_after_init": "dc85f3c44bc098fa",
+        "hash_after_run": "a47817b945354a2c",
+        "measurements": "fa8505383aa06c8a"
+      },
+      "name": "per-type-areas-by-position",
+      "run_mcs": 10,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.4,
+          "equilibration_adhesion_matrix": [
+            [
+              0.0,
+              12.0,
+              12.0
+            ],
+            [
+              12.0,
+              4.0,
+              9.0
+            ],
+            [
+              12.0,
+              9.0,
+              4.0
+            ]
+          ],
+          "equilibration_cell_type": "light",
+          "equilibration_lambda_area": 2.0,
+          "equilibration_mcs": 10,
+          "equilibration_temperature": 4.0,
+          "light_side": "left",
+          "size_jitter": 0.25,
+          "typing": "by_position"
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 9,
+        "target_cell_area": 40,
+        "target_cell_area_dark": 30,
+        "target_cell_area_light": 50,
+        "temperature": 10.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 270,
+        "hash_after_init": "99bc8542d18c9050",
+        "hash_after_run": "714ebc22099bba16",
+        "measurements": "99453d6221b35c40"
+      },
+      "name": "zero-temperature-region",
+      "run_mcs": 8,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 30,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "region": {
+            "height": 30,
+            "width": 50,
+            "x": 5,
+            "y": 10
+          },
+          "size_jitter": 0.0
+        },
+        "lambda_area": 2.0,
+        "neighborhood": "moore",
+        "seed": 10,
+        "target_cell_area": 40,
+        "temperature": 0.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 17740,
+        "hash_after_init": "9ce15d6a2ed17663",
+        "hash_after_run": "1074f14d1a255862",
+        "measurements": "4e272529d5a04537"
+      },
+      "name": "equilibration-zero",
+      "run_mcs": 5,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 0,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 11,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "width": 60
+      }
+    }
+  ]
+}
