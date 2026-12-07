@@ -52,8 +52,14 @@ pub(crate) struct World {
     pub lateral: Vec<u32>,
     /// Distal distance of every site (empty without morphogenesis).
     pub distal: Vec<u32>,
+    /// Transverse coordinate of every site (empty in 2D and without morphogenesis).
+    pub transverse: Vec<u32>,
     pub domain_length: f64,
     pub limit: u32,
+    /// Domain length added by the density trigger.
+    pub triggered_length: f64,
+    /// Cells do not divide before this step (density trigger).
+    pub division_pause_until: u64,
     pub rd: Option<ReactionDiffusion>,
     /// SAM per site (empty without `sam`).
     pub sam: Vec<f64>,
@@ -80,6 +86,23 @@ impl World {
         };
         gradient.value(position)
     }
+
+    /// Transverse coordinate of site `s` (0 in 2D).
+    #[inline]
+    pub fn transverse_at(&self, s: usize) -> u32 {
+        self.transverse.get(s).copied().unwrap_or(0)
+    }
+
+    /// A reaction–diffusion field sampled at site `s`.
+    #[inline]
+    pub fn sample(&self, rd: &ReactionDiffusion, values: &[f64], s: usize) -> f64 {
+        rd.sample(
+            values,
+            self.lateral[s],
+            self.transverse_at(s),
+            self.distal[s],
+        )
+    }
 }
 
 /// The parts a project switched on, and their shared state.
@@ -102,15 +125,18 @@ impl Model {
         let side = morph
             .as_ref()
             .map_or(Default::default(), |m| m.proximal_side);
-        let axis = Axis::new(side, sim.width, sim.height);
+        let axis = Axis::new(side, sim.width, sim.height, sim.depth);
         let mut world = World {
             axis,
             boundary: sim.boundary_condition,
             target_areas: sim.target_areas(),
             lateral: Vec::new(),
             distal: Vec::new(),
+            transverse: Vec::new(),
             domain_length: axis.distal_len() as f64,
             limit: axis.distal_len(),
+            triggered_length: 0.0,
+            division_pause_until: 0,
             rd: None,
             sam: Vec::new(),
             growth: vec![0.0; cells.len()],
@@ -122,14 +148,28 @@ impl Model {
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
         if let Some(config) = &morph {
-            let n = sim.width as usize * sim.height as usize;
+            let n = sim.geometry().len();
             world.lateral.reserve(n);
             world.distal.reserve(n);
-            for y in 0..sim.height {
-                for x in 0..sim.width {
-                    let (l, d) = axis.split(x, y);
-                    world.lateral.push(l);
-                    world.distal.push(d);
+            if sim.is_3d() {
+                world.transverse.reserve(n);
+                for z in 0..sim.depth {
+                    for y in 0..sim.height {
+                        for x in 0..sim.width {
+                            let (l, t, d) = axis.split3(x, y, z);
+                            world.lateral.push(l);
+                            world.transverse.push(t);
+                            world.distal.push(d);
+                        }
+                    }
+                }
+            } else {
+                for y in 0..sim.height {
+                    for x in 0..sim.width {
+                        let (l, d) = axis.split(x, y);
+                        world.lateral.push(l);
+                        world.distal.push(d);
+                    }
                 }
             }
             world.domain_length = config
@@ -137,10 +177,14 @@ impl Model {
                 .as_ref()
                 .map_or(axis.distal_len() as f64, |d| d.initial_length as f64);
             world.limit = world.domain_length.floor() as u32;
-            world.rd = config
-                .reaction_diffusion
-                .as_ref()
-                .map(|c| ReactionDiffusion::new(c, axis.lateral_len(), axis.distal_len()));
+            world.rd = config.reaction_diffusion.as_ref().map(|c| {
+                ReactionDiffusion::new(
+                    c,
+                    axis.lateral_len(),
+                    axis.transverse_len(),
+                    axis.distal_len(),
+                )
+            });
             if config.sam.is_some() {
                 world.sam = vec![0.0; n];
             }
@@ -209,6 +253,7 @@ impl Model {
                 steps.push(Step::GrowthAndDivision {
                     doubling: growth.doubling_mcs.by_type(&types),
                     target_density: growth.target_density,
+                    division: growth.division,
                 });
             }
         }
@@ -302,7 +347,7 @@ impl Model {
                 };
                 Some(
                     (0..w.distal.len())
-                        .map(|s| rd.sample(values, w.lateral[s], w.distal[s]))
+                        .map(|s| w.sample(rd, values, s))
                         .collect(),
                 )
             }
@@ -325,11 +370,11 @@ impl Model {
                 tissue_length = tissue_length.max(w.distal[s] + 1);
             }
         }
-        let domain_sites = w.axis.lateral_len() as f64 * w.limit.min(w.axis.distal_len()) as f64;
+        let domain_sites = w.axis.section() as f64 * w.limit.min(w.axis.distal_len()) as f64;
         let occupied = lattice.len() as f64 - cells.area(CellId::MEDIUM) as f64;
         let (mut a_sum, mut a_min, mut a_max, mut a_n) = (0.0, f64::INFINITY, f64::NEG_INFINITY, 0);
         if let Some(rd) = &w.rd {
-            let (nl, nd) = rd.dims();
+            let (nl, nd) = rd.rows();
             let scale = config
                 .reaction_diffusion
                 .as_ref()
@@ -398,6 +443,14 @@ impl Model {
         }
         let w = &self.world;
         write(&w.domain_length.to_le_bytes());
+        let triggered = self
+            .morphogenesis
+            .as_ref()
+            .and_then(|m| m.domain.as_ref())
+            .is_some_and(|d| d.density_trigger.is_some());
+        if triggered {
+            write(&w.division_pause_until.to_le_bytes());
+        }
         if let Some(rd) = &w.rd {
             for x in rd.activator().iter().chain(rd.inhibitor()) {
                 write(&x.to_le_bytes());

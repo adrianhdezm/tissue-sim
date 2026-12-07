@@ -679,8 +679,16 @@ mod tests {
         );
         assert!(sim.lattice().get(sim.lattice().index3(2, 3, 3)).is_medium());
         let m = sim.measurements();
-        // Interfaces in face units: the cube's surface is 6 · 6² faces.
-        assert_eq!(m.aggregate_perimeter, 216.0);
+        // Crofton surface of an a³ box in medium: the pairs of half-offset e crossing it
+        // number 2·(a³ − Π(a − |e_i|)): 72 per face, 132 per edge and 182 per corner
+        // offset.
+        let [wf, we, wc] = crate::measurements::CROFTON_WEIGHTS_3D;
+        let expected = wf * (3.0 * 72.0) + we * (6.0 * 132.0) + wc * (4.0 * 182.0);
+        assert!(
+            (m.aggregate_perimeter - expected).abs() < 1e-9,
+            "{}",
+            m.aggregate_perimeter
+        );
         assert_eq!(m.fragmented_cells, 0);
         assert_eq!(sim.attempts_per_mcs(), 2 * 12 * 12 * 12);
         // `auto` uses offsets in 3D and the table in 2D.

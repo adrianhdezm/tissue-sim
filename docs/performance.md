@@ -109,4 +109,6 @@ alternately on one project and compares the median attempts per second.
 | Same | `izaguirre-2004-limb`, 2000 MCS × 9 | 0.964 | extended path; within the run-to-run spread (±10%) of the shared Linux VM used |
 | Named cell types (flat 16 × 16 contact table, generated measurement columns, cell-type map) | `graner-glazier-1992`, 300 MCS × 7 | 1.044 | the contact lookup no longer indexes nested arrays |
 | Same | `izaguirre-2004-limb`, 100 MCS × 7 | 0.996 | |
-| 3D core (geometry, neighbour orders, proposal map, per-axis boundaries, two lookups) | `quick-demo`, cachegrind instruction count | 1.0016 | wall clock 0.93–1.08 between runs; the instruction count is the noise-free check |
+| 3D core (geometry, neighbour orders, proposal map, per-axis boundaries, two lookups) | `quick-demo`, 200 MCS, cachegrind instruction count | 1.018 | the hot loop ran 0.8% fewer instructions; the generalised measurement pass doubled, fixed in the next row |
+| 3D physics (3D morphogenesis, Crofton areas, plane division, density trigger; per-row wrapping in the measurement pass) | `quick-demo`, 200 MCS, instruction count | 0.9998 | identical CSVs |
+| Same | `izaguirre-2004-limb`, 150 MCS, instruction count | 0.9985 | |

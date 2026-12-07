@@ -123,9 +123,30 @@ On reference snapshots all three estimators give fractions within 0.005 of each 
 Pairs are binned by the unordered type pair (d–d, l–l, d–l, d–M, l–M). Fractions divide
 by the sum of the five categories, and the tests check that they sum to 1.
 
-On a 3D lattice the estimator counts face-adjacent pairs with weight 1, so the
-`boundary_*` columns are interface areas in lattice faces. A Crofton estimator for
-surfaces is future work.
+On a 3D lattice the `boundary_*` columns are interface areas, estimated in the same way
+on the 26-neighbour pair graph:
+
+```
+S = w_f · #face pairs + w_e · #edge pairs + w_c · #corner pairs     (pairs in different cells)
+w_f = 0.145242…,  w_e = 0.121823…,  w_c = 0.0765812…
+```
+
+A plane with unit normal n is crossed, per unit area, by Σ |n·e| pairs of a class, the
+sum running over half of the class's offsets e. Averaged over orientations, |n·e| is
+|e|/2. The three weights solve three conditions: the estimate is unbiased on average, and
+its response is the same for planes normal to an axis, a face diagonal and a body
+diagonal (0.939 per unit area, against 0.948 in 2D). The response stays within −6.1% /
++2.7% of the true area at every orientation, and a digitised ball of radius 14 comes out
+within 3% of 4πr². All three properties are unit-tested. Contacts and fragmentation use
+face pairs.
+
+## Reaction–diffusion in 3D
+
+The 3D grid stores a distal row as one contiguous slab (`(d · n_t + t) · n_l + l`), so
+the integrated rows of the active zone are a contiguous range as in 2D. The 3D step uses
+the seven-point Laplacian; its stability limit is dt·D/dx² ≤ 1/6. Sampling is trilinear.
+The 2D step and the bilinear sampling are separate code paths, so 2D fields are
+bit-identical to earlier versions.
 
 ## Logarithmic fits
 

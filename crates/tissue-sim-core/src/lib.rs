@@ -57,8 +57,8 @@ pub use lattice::{Geometry, Lattice};
 pub use measurements::Measurements;
 pub use monte_carlo::AttemptOutcome;
 pub use morphogenesis::{
-    ActiveZone, ConditionConfig, DifferentiationConfig, DomainConfig, GradientConfig,
-    GradientOrigin, GrowthConfig, MorphogenesisConfig, MorphogenesisMeasurements,
+    ActiveZone, ConditionConfig, DensityTrigger, DifferentiationConfig, Division, DomainConfig,
+    GradientConfig, GradientOrigin, GrowthConfig, MorphogenesisConfig, MorphogenesisMeasurements,
     ReactionDiffusionConfig, SamConfig, TransitionConfig, TypeValues,
 };
 pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};

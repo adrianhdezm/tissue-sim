@@ -63,9 +63,13 @@ pub struct SimulationConfig {
     pub seed: u64,
     /// Temperature T in energy units (k_B = 1). T = 0 accepts neutral moves with P = ½.
     pub temperature: f64,
-    /// Area-constraint strength λ.
+    /// Area-constraint strength λ (`lambda_volume` is accepted as well; in 3D the
+    /// "area" of a cell is its volume).
+    #[serde(alias = "lambda_volume")]
     pub lambda_area: f64,
-    /// Target area A of every biological cell (sites), unless a per-type value is given.
+    /// Target area A of every biological cell (sites), unless a per-type value is given
+    /// (`target_cell_volume` is accepted as well).
+    #[serde(alias = "target_cell_volume")]
     pub target_cell_area: u32,
     /// Target area of dark cells; `None` uses `target_cell_area`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,7 +79,10 @@ pub struct SimulationConfig {
     pub target_cell_area_light: Option<u32>,
     /// Target area per cell type, for types not covered by the two fields above; types
     /// not listed use `target_cell_area`.
-    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    #[serde(
+        skip_serializing_if = "TypeMap::is_empty",
+        alias = "target_cell_volumes"
+    )]
     pub target_cell_areas: TypeMap<u32>,
     /// Names of the biological cell types, in order (at most 15). Type `k` is row and
     /// column `k` of `adhesion_matrix`; row 0 is the medium.
@@ -180,6 +187,17 @@ pub enum Side {
     Left,
     /// Largest column index.
     Right,
+    /// Smallest layer index (3D only).
+    Front,
+    /// Largest layer index (3D only).
+    Back,
+}
+
+impl Side {
+    /// Whether the side exists only on a 3D lattice.
+    pub fn is_3d_only(self) -> bool {
+        matches!(self, Side::Front | Side::Back)
+    }
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -552,12 +570,6 @@ impl SimulationConfig {
         }
         self.validate_initialization()?;
         if let Some(morphogenesis) = &self.morphogenesis {
-            if self.is_3d() {
-                return Err(SimulationError::invalid(
-                    "morphogenesis",
-                    "is not available on 3D lattices yet",
-                ));
-            }
             morphogenesis.validate(self)?;
         }
         if let Some(surface) = &self.surface_constraint {
@@ -705,6 +717,12 @@ impl SimulationConfig {
             return Err(SimulationError::invalid(
                 "initialization.typing",
                 "`by_position` needs exactly two cell types",
+            ));
+        }
+        if init.light_side.is_3d_only() && !self.is_3d() {
+            return Err(SimulationError::invalid(
+                "initialization.light_side",
+                "`front` and `back` exist only on 3D lattices",
             ));
         }
         if !(0.0..=0.5).contains(&init.size_jitter) {

@@ -200,7 +200,11 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
                 .into_iter()
                 .filter_map(|name| {
                     let values = sim.field(&name)?;
-                    Some((name, values))
+                    // 3D: the middle layer, as for the lattice snapshots.
+                    let c = sim.config();
+                    let plane = c.width as usize * c.height as usize;
+                    let start = (c.depth as usize / 2) * plane;
+                    Some((name, values[start..start + plane].to_vec()))
                 })
                 .collect();
             field_snapshots.push((t, fields));

@@ -502,7 +502,7 @@
         "accepted_after_run": 8287,
         "hash_after_init": "c99725a2e90ca5f8",
         "hash_after_run": "f40a677b9ab4a7b5",
-        "measurements": "226de5ccdc6cc461"
+        "measurements": "7388eaedb7489e31"
       },
       "name": "3d-order3-periodic",
       "run_mcs": 6,
@@ -546,7 +546,7 @@
         "accepted_after_run": 3673,
         "hash_after_init": "ba0afcea963a8370",
         "hash_after_run": "5a1db5195ad264c9",
-        "measurements": "9bd2c4a3620457e8"
+        "measurements": "f20108148f456faf"
       },
       "name": "3d-mixed-boundaries-proposals-order1-offsets",
       "run_mcs": 6,
@@ -597,7 +597,7 @@
         "accepted_after_run": 1400,
         "hash_after_init": "b7ab4efa6bfd4737",
         "hash_after_run": "297e11ea043db62a",
-        "measurements": "d4c22de6724fb7c2"
+        "measurements": "742dae1e6754cc3c"
       },
       "name": "3d-surface-three-types",
       "run_mcs": 5,
@@ -659,6 +659,149 @@
         },
         "target_cell_area": 64,
         "temperature": 40.0,
+        "width": 16
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 4099,
+        "hash_after_init": "b2044b72a9d0360d",
+        "hash_after_run": "602258398a3df2e9",
+        "measurements": "27a0cdff7c6a13e8"
+      },
+      "name": "3d-morphogenesis-limb",
+      "run_mcs": 6,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            2.0,
+            2.0
+          ],
+          [
+            2.0,
+            3.0,
+            12.0
+          ],
+          [
+            2.0,
+            12.0,
+            12.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 2,
+        "boundary_condition": {
+          "x": "non_periodic",
+          "y": "periodic",
+          "z": "non_periodic"
+        },
+        "depth": 28,
+        "height": 16,
+        "initialization": {
+          "cell_count": 16,
+          "dark_fraction": 0.0,
+          "equilibration_cell_type": "light",
+          "equilibration_mcs": 2,
+          "region": {
+            "depth": 5,
+            "height": 12,
+            "width": 12,
+            "x": 2,
+            "y": 2,
+            "z": 0
+          }
+        },
+        "lambda_area": 4.0,
+        "morphogenesis": {
+          "domain": {
+            "density_trigger": {
+              "growth": 2,
+              "pause_mcs": 1,
+              "threshold": 0.3,
+              "window": 3
+            },
+            "growth_per_mcs": 0.5,
+            "initial_length": 8,
+            "start_mcs": 2
+          },
+          "gradients": [
+            {
+              "name": "fgf",
+              "origin": "tip",
+              "points": [
+                [
+                  0.0,
+                  1.0
+                ],
+                [
+                  6.0,
+                  0.0
+                ]
+              ]
+            }
+          ],
+          "growth": {
+            "division": "long_axis",
+            "doubling_mcs": {
+              "dark": 0.0,
+              "light": 2.0
+            }
+          },
+          "haptotaxis": {
+            "dark": 10.0,
+            "light": 0.0
+          },
+          "proximal_side": "front",
+          "reaction_diffusion": {
+            "active_zone": {
+              "apical_length": 1,
+              "length": 6
+            },
+            "dt": 0.00005,
+            "dx": 0.05,
+            "gamma": [
+              [
+                0,
+                80.0
+              ],
+              [
+                10,
+                200.0
+              ]
+            ],
+            "grid_scale": 2,
+            "initial_noise": 0.05,
+            "steps_per_mcs": 10
+          },
+          "sam": {
+            "decay": 0.01,
+            "secretion": {
+              "dark": 0.5,
+              "light": 0.0
+            }
+          },
+          "type_transitions": [
+            {
+              "from": "light",
+              "to": "dark",
+              "when": [
+                {
+                  "above": 1.04,
+                  "field": "activator"
+                },
+                {
+                  "below": 0.5,
+                  "field": "fgf"
+                }
+              ]
+            }
+          ]
+        },
+        "neighbor_order": 3,
+        "proposal_neighbor_order": 1,
+        "seed": 21,
+        "target_cell_area": 48,
+        "temperature": 30.0,
         "width": 16
       }
     }

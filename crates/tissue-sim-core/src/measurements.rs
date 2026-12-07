@@ -33,9 +33,22 @@
 //!
 //! # 3D lattices
 //!
-//! On a 3D lattice the `boundary_*` columns are interface *areas* counted in lattice faces
-//! (face-adjacent site pairs, weight 1), an L1 measure that overestimates oblique
-//! interfaces; contacts and fragmentation use face adjacency (6-connectivity).
+//! On a 3D lattice the `boundary_*` columns are interface *areas* (and
+//! `aggregate_perimeter` the aggregate's surface area), from the Crofton estimator on the
+//! 26-neighbour pair graph:
+//!
+//! ```text
+//! S = w_f · #face pairs + w_e · #edge pairs + w_c · #corner pairs   (in different cells)
+//! w_f ≈ 0.14524, w_e ≈ 0.12182, w_c ≈ 0.07658
+//! ```
+//!
+//! A plane with unit normal n is crossed, per unit area, by Σ_e |n·e| pairs of each
+//! class (e over half of the class's offsets). The weights make the estimate unbiased on
+//! average over orientations (the mean of |n·e| is |e|/2) and give the same response,
+//! 0.939, to planes normal to the axes, the face diagonals and the body diagonals. The
+//! response lies within −6.1% / +2.7% of the true area at every orientation (unit
+//! tests). Contacts and fragmentation use face adjacency (6-connectivity); areas are
+//! volumes.
 //!
 //! # Required vs optional observables
 //!
@@ -165,7 +178,11 @@ impl Measurements {
         let cells = sim.cells();
         let energy = sim.energy();
         let geometry = sim.config().geometry();
-        let (axial_half, diagonal_half, axial_weight, diagonal_weight) = estimator(lattice.dim());
+        let [
+            (axial_half, axial_weight),
+            (diagonal_half, diagonal_weight),
+            (corner_half, corner_weight),
+        ] = estimator(lattice.dim());
         let types = sim.types();
         let n = types.len();
 
@@ -198,6 +215,7 @@ impl Measurements {
         // Boundary lengths (weighted 8-neighbour pairs) and contact graph (axial pairs).
         let mut axial = [[0u64; CellType::MAX]; CellType::MAX];
         let mut diagonal = [[0u64; CellType::MAX]; CellType::MAX];
+        let mut corner = [[0u64; CellType::MAX]; CellType::MAX];
         let mut contacts: Vec<Vec<u32>> = vec![Vec::new(); cells.len()];
         let tally = |a: usize, b: usize, counts: &mut [[u64; CellType::MAX]; CellType::MAX]| {
             let (ia, ib) = (lattice.get(a), lattice.get(b));
@@ -217,9 +235,18 @@ impl Measurements {
         for_each_pair(&geometry, diagonal_half, |a, b| {
             tally(a, b, &mut diagonal);
         });
+        for_each_pair(&geometry, corner_half, |a, b| {
+            tally(a, b, &mut corner);
+        });
         let length = |a: CellType, b: CellType| {
             let (i, j) = (a.index().min(b.index()), a.index().max(b.index()));
-            axial_weight * axial[i][j] as f64 + diagonal_weight * diagonal[i][j] as f64
+            let planar =
+                axial_weight * axial[i][j] as f64 + diagonal_weight * diagonal[i][j] as f64;
+            if corner_half.is_empty() {
+                planar
+            } else {
+                planar + corner_weight * corner[i][j] as f64
+            }
         };
         let categories = boundary_categories(&types);
         let boundaries: Vec<f64> = categories.iter().map(|&(a, b)| length(a, b)).collect();
@@ -461,23 +488,43 @@ const AXIAL_HALF: [(i64, i64, i64); 2] = [(1, 0, 0), (0, 1, 0)];
 const DIAGONAL_HALF: [(i64, i64, i64); 2] = [(1, 1, 0), (1, -1, 0)];
 /// Half of the face offsets of a 3D lattice.
 const FACE_HALF_3D: [(i64, i64, i64); 3] = [(1, 0, 0), (0, 1, 0), (0, 0, 1)];
+/// Half of the edge offsets of a 3D lattice.
+const EDGE_HALF_3D: [(i64, i64, i64); 6] = [
+    (1, 1, 0),
+    (1, -1, 0),
+    (1, 0, 1),
+    (1, 0, -1),
+    (0, 1, 1),
+    (0, 1, -1),
+];
+/// Half of the corner offsets of a 3D lattice.
+const CORNER_HALF_3D: [(i64, i64, i64); 4] = [(1, 1, 1), (1, 1, -1), (1, -1, 1), (1, -1, -1)];
 
-/// Pairs of the boundary estimator: axial and diagonal halves and their weights. In 3D,
-/// face pairs with weight 1 (the interface area in face units; see the module
-/// documentation).
-#[allow(clippy::type_complexity)]
-fn estimator(
-    dim: u32,
-) -> (
-    &'static [(i64, i64, i64)],
-    &'static [(i64, i64, i64)],
-    f64,
-    f64,
-) {
+/// Weights of the 3D Crofton estimator of interface area for face, edge and corner pairs
+/// of the 26-neighbour graph (see the module documentation). They solve: unbiased on
+/// average over orientations, and the same response for planes normal to (1,0,0),
+/// (1,1,0) and (1,1,1).
+pub const CROFTON_WEIGHTS_3D: [f64; 3] =
+    [0.14524206575400167, 0.1218231303194644, 0.076581221198632];
+
+/// One class of pairs of the boundary estimator: half of its offsets and its weight.
+type PairClass = (&'static [(i64, i64, i64)], f64);
+
+/// Pair classes of the boundary estimator. The first class is the face (axial) pairs,
+/// which also give the contact graph.
+fn estimator(dim: u32) -> [PairClass; 3] {
     if dim == 3 {
-        (&FACE_HALF_3D, &[], 1.0, 0.0)
+        [
+            (&FACE_HALF_3D, CROFTON_WEIGHTS_3D[0]),
+            (&EDGE_HALF_3D, CROFTON_WEIGHTS_3D[1]),
+            (&CORNER_HALF_3D, CROFTON_WEIGHTS_3D[2]),
+        ]
     } else {
-        (&AXIAL_HALF, &DIAGONAL_HALF, AXIAL_WEIGHT, DIAGONAL_WEIGHT)
+        [
+            (&AXIAL_HALF, AXIAL_WEIGHT),
+            (&DIAGONAL_HALF, DIAGONAL_WEIGHT),
+            (&[], 0.0),
+        ]
     }
 }
 
@@ -489,28 +536,40 @@ fn for_each_pair(
     mut f: impl FnMut(usize, usize),
 ) {
     let [w, h, d] = geometry.dims().map(|v| v as i64);
+    let periodic = |axis: usize| geometry.boundaries.axis(axis) == BoundaryCondition::Periodic;
     let wrap = |v: i64, n: i64, axis: usize| -> Option<i64> {
         if (0..n).contains(&v) {
             Some(v)
-        } else if geometry.boundaries.axis(axis) == BoundaryCondition::Periodic {
+        } else if periodic(axis) {
             Some(v.rem_euclid(n))
         } else {
             None
         }
     };
+    let periodic_x = periodic(0);
+    // Start index of the neighbouring row of each offset, wrapped once per row.
+    let mut rows = [None::<i64>; 8];
+    let rows = &mut rows[..offsets.len()];
     for z in 0..d {
         for y in 0..h {
+            for (row, &(_, dy, dz)) in rows.iter_mut().zip(offsets) {
+                *row = match (wrap(y + dy, h, 1), wrap(z + dz, d, 2)) {
+                    (Some(ny), Some(nz)) => Some((nz * h + ny) * w),
+                    _ => None,
+                };
+            }
+            let here = (z * h + y) * w;
             for x in 0..w {
-                for &(dx, dy, dz) in offsets {
-                    let (Some(nx), Some(ny), Some(nz)) =
-                        (wrap(x + dx, w, 0), wrap(y + dy, h, 1), wrap(z + dz, d, 2))
-                    else {
-                        continue;
-                    };
-                    f(
-                        ((z * h + y) * w + x) as usize,
-                        ((nz * h + ny) * w + nx) as usize,
-                    );
+                for (row, &(dx, _, _)) in rows.iter().zip(offsets) {
+                    let Some(row) = *row else { continue };
+                    let mut nx = x + dx;
+                    if !(0..w).contains(&nx) {
+                        if !periodic_x {
+                            continue;
+                        }
+                        nx = nx.rem_euclid(w);
+                    }
+                    f((here + x) as usize, (row + nx) as usize);
                 }
             }
         }
@@ -530,7 +589,7 @@ fn fragmented_cells(sim: &Simulation) -> u32 {
         }
         x
     }
-    let faces = estimator(lattice.dim()).0;
+    let faces = estimator(lattice.dim())[0].0;
     for_each_pair(&sim.config().geometry(), faces, |a, b| {
         if lattice.get(a) == lattice.get(b) {
             let (ra, rb) = (find(&mut parent, a as u32), find(&mut parent, b as u32));
@@ -729,6 +788,81 @@ mod tests {
                 "boundary_b_medium",
                 "boundary_c_medium"
             ]
+        );
+    }
+
+    /// Response of the 3D estimator per unit area of a plane with normal `n`.
+    fn response_3d(n: [f64; 3]) -> f64 {
+        let norm = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let n = n.map(|v| v / norm);
+        estimator(3)
+            .iter()
+            .map(|(offsets, w)| {
+                w * offsets
+                    .iter()
+                    .map(|&(x, y, z)| (n[0] * x as f64 + n[1] * y as f64 + n[2] * z as f64).abs())
+                    .sum::<f64>()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn crofton_estimator_3d_properties() {
+        let symmetric = [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 1.0]].map(response_3d);
+        for r in symmetric {
+            assert!((r - 0.9388594718263873).abs() < 1e-12, "{r}");
+        }
+        // Mean over a fine grid of orientations (uniform in cos θ and φ) and the extremes.
+        let (mut sum, mut count, mut lo, mut hi) = (0.0, 0, f64::MAX, f64::MIN);
+        for i in 0..400 {
+            let cos_t = -1.0 + (i as f64 + 0.5) / 200.0;
+            let sin_t = (1.0 - cos_t * cos_t).sqrt();
+            for j in 0..400 {
+                let phi = 2.0 * std::f64::consts::PI * (j as f64 + 0.5) / 400.0;
+                let r = response_3d([sin_t * phi.cos(), sin_t * phi.sin(), cos_t]);
+                sum += r;
+                count += 1;
+                lo = lo.min(r);
+                hi = hi.max(r);
+            }
+        }
+        assert!(
+            (sum / count as f64 - 1.0).abs() < 1e-3,
+            "mean {}",
+            sum / count as f64
+        );
+        assert!(lo > 0.938 && hi < 1.0266, "{lo} {hi}");
+    }
+
+    #[test]
+    fn ball_surface_is_close_to_euclidean() {
+        let mut c = SimulationConfig::default();
+        (c.width, c.height, c.depth) = (40, 40, 40);
+        c.initialization.cell_count = 1;
+        c.initialization.equilibration_mcs = 0;
+        c.target_cell_area = 8;
+        let mut sim = Simulation::new(c).unwrap();
+        let r: f64 = 14.0;
+        let state = sim.state_mut();
+        for s in 0..state.lattice.len() {
+            let (x, y, z) = state.lattice.coords3(s);
+            let d = |v: u32| v as f64 + 0.5 - 20.0;
+            let inside = d(x) * d(x) + d(y) * d(y) + d(z) * d(z) <= r * r;
+            let target = if inside {
+                CellId::new(1)
+            } else {
+                CellId::MEDIUM
+            };
+            if state.lattice.get(s) != target {
+                state.apply_copy(s, target);
+            }
+        }
+        let m = sim.measurements();
+        let area = 4.0 * std::f64::consts::PI * r * r;
+        assert!(
+            (m.aggregate_perimeter / area - 1.0).abs() < 0.03,
+            "{} vs {area}",
+            m.aggregate_perimeter
         );
     }
 }

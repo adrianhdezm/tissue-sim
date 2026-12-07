@@ -402,10 +402,71 @@ round(N^{1/3}) slabs along z, each slab into round(√n) bands along y and each 
 boxes along x, with the jittered cuts of the 2D tiling (§5) **[A]**. Equilibration and
 typing then follow §5; typing by position reads the x and y coordinates.
 
-### 12.4 What is not 3D yet
+### 12.4 Morphogenesis in 3D
 
-The morphogenesis block (§9) is refused on 3D lattices; the 3D reaction–diffusion
-solver, oriented division and the growing domain come in a later version. In 3D the
-`boundary_*` columns are interface areas counted in lattice faces (face-adjacent pairs,
-weight 1), an L1 measure that overestimates oblique interfaces, and contacts and
-fragmentation use face adjacency.
+The morphogenesis block (§9) runs on 3D lattices **[E]**:
+
+* **Axis.** `proximal_side` may also be `front` (z = 0) or `back` (z = D − 1). Each site
+  has a lateral, a *transverse* (the second direction across the limb) and a distal
+  coordinate. The domain, the zones and the gradients depend on the distal coordinate
+  only, as in 2D.
+* **Reaction–diffusion.** The grid is 3D (`grid_scale³` sites per grid cell), the
+  Laplacian has seven points, sampling is trilinear, and the explicit scheme needs
+  dt·max(D)/dx² ≤ 1/(2·dim) = 1/6 (1/4 in 2D), which the validator enforces **[A]**.
+  Diffusion is isotropic; the paper's per-axis coefficients and cubic restoring terms are
+  not implemented.
+* **Division.** The breadth-first split (§9.4) searches face-connected sites (6 in 3D).
+  `growth.division` may instead cut by a plane through the centroid perpendicular to the
+  cell's longest axis of inertia (`long_axis`, Cickovski et al. 2005 §3.1 **[P]**) or
+  with a uniformly random normal (`random_plane`). The axis is computed from the cell's
+  sites at division (Jacobi rotations on the second-moment matrix, positions unwrapped
+  across periodic edges), so no per-copy watcher is needed **[A]**. The sites strictly on
+  the positive side form the daughter. These options work in 2D as well.
+* **Density-triggered growth** (Cickovski et al. 2005 §6, Fig. 9 **[P]**):
+  `domain.density_trigger: {threshold, window, growth, pause_mcs}`. Once per MCS, unless
+  division is paused, the fraction of sites occupied by cells in the last `window`
+  distal rows below the domain limit is compared with `threshold`; above it the domain
+  grows by `growth` sites and no cell divides for the next `pause_mcs` MCS. The paper
+  gives the mechanism but not the box or the numbers **[A]**. It adds to
+  `growth_per_mcs`, which may be 0. It works in 2D as well.
+
+### 12.5 Measurements and names
+
+* `boundary_*` columns are interface areas and `aggregate_perimeter` the aggregate's
+  surface area, from a Crofton estimator on the 26-neighbour pair graph
+  ([numerical methods](numerical-methods.md#boundary-length-estimator)). Contacts,
+  neighbour numbers and fragmentation use face adjacency.
+* Column names do not change with the dimension: in 3D, `mean_area_*` is a mean volume
+  and `aggregate_area` a volume. In the project, `lambda_volume`,
+  `target_cell_volume` and `target_cell_volumes` are accepted as aliases of the area
+  names **[E]**.
+
+### 12.6 Physics checks
+
+`cargo run --release -p tissue-sim-core --example physics_3d` (numbers from one run):
+
+1. **A single cell relaxes towards a sphere only with long-range bonds.** A 10³ cube
+   (V = 1000, T = 3, λ = 1, J per order chosen so that a flat face costs the same) after
+   400 MCS. The ratio of half-extents along the body diagonals and along the axes is
+   √3 = 1.73 for a cube and 1 for a ball:
+
+   | Bond order | Neighbours | Diagonal/axis extent |
+   |---|---|---|
+   | 1 | 6 | 1.73 → 1.73 (stays a cube) |
+   | 2 | 18 | 1.73 → 1.09 |
+   | 3 | 26 | 1.73 → 1.02 |
+
+   With order-1 bonds the surface energy is that of the L1 metric, minimised by the cube
+   itself; this is why order 1 is a poor choice for bonds in 3D **[A]**.
+2. **Sorting follows the J hierarchy in 3D.** 125 cells (V = 64, half dark) with the
+   Graner–Glazier ordering J_dd < J_dl < J_ll < J_dm = J_lm, order 3: the dark–light
+   boundary fraction falls from 0.33 to 0.17 in 600 MCS, dark–medium from 0.15 to 0.07,
+   and light–medium rises from 0.18 to 0.26: the light cells engulf the dark ones, as in
+   2D.
+3. **Rounding is faster with a larger cell–medium J** (after Mombach et al. 2005). A cube
+   of 27 cells, J_cc = 1, T = 3. Sphericity π^{1/3}(6V)^{2/3}/A (1 for a ball; the
+   Crofton areas give 0.89 for the starting cube) after 5 MCS: 0.918, 0.950 and 0.964
+   for J_cm = 1.5, 3 and 6. Later, the shape at J_cm = 6 stops at 0.969: at this J/T the
+   surface is below its roughening transition and keeps lattice facets, while at
+   J_cm = 1.5 thermal roughness keeps the measured area high. Only the J_cm = 3 aggregate
+   ends near a ball (0.995 at 200 MCS).

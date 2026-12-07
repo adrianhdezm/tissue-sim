@@ -1,6 +1,6 @@
 # Plan: 3D lattices and CompuCell3D-style extension points
 
-Status: **in progress**. Phases 0–3 are implemented; each phase's status line says what
+Status: **in progress**. Phases 0–4 are implemented; each phase's status line says what
 was done and what moved.
 
 Reference: T. M. Cickovski et al., *A Framework for Three-Dimensional Simulation of
@@ -393,6 +393,20 @@ padding) was not built, because B met the memory budget and was the faster of th
 * Benchmarks: attempts/s for 64³, 128³ and 200³ at orders 1–3; memory per site.
 
 ### Phase 4: 3D physics (M–L)
+
+*Status: done. Morphogenesis on 3D lattices (`front`/`back` sides, transverse
+coordinate), the 3D reaction–diffusion solver (seven-point Laplacian, 1/6 limit,
+trilinear sampling), `growth.division: long_axis | random_plane`, the density trigger,
+the 3D Crofton surface estimator, the `*_volume` aliases, a 3D morphogenesis golden case
+and the physics checks (`examples/physics_3d.rs`,
+[model §12.6](../mathematical-model.md#126-physics-checks)). Changed on the way: the
+long axis is computed from the cell's sites when it divides instead of an incremental
+`InertiaWatcher` (exact, and no cost per copy while nothing else needs it); per-axis
+diffusion and the cubic restoring terms are not implemented; measurement column names
+stay the same in 3D (no `volume` columns) so that tools read every run alike, and no 2D
+column is dropped since each has a 3D meaning. The surface term needed no change: it
+counts bonds of any order. The 3D measurement digests of the Phase 3 golden cases were
+rewritten (Crofton areas instead of face counts); their trajectories are unchanged.*
 
 * Surface term and watcher (2D perimeter and 3D surface), tested in 2D first (§3.5).
 * RD solver in 3D (seven-point stencil, per-axis diffusion, the 1/(2·dim) stability

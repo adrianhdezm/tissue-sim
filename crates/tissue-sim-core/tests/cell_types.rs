@@ -287,6 +287,7 @@ mod transitions {
                 initial_length: 20,
                 growth_per_mcs: 1.0,
                 start_mcs: 0,
+                density_trigger: None,
             }),
             gradients: vec![gradient(GradientOrigin::Tip)],
             ..MorphogenesisConfig::default()

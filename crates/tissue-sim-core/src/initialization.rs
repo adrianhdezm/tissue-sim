@@ -220,11 +220,13 @@ pub(crate) fn assign_types_by_position(
 ) {
     let n = cells.len();
     let (mut sum_x, mut sum_y, mut count) = (vec![0u64; n], vec![0u64; n], vec![0u64; n]);
+    let mut sum_z = vec![0u64; n];
     for (i, id) in lattice.sites().iter().enumerate() {
-        let (x, y, _) = lattice.coords3(i);
+        let (x, y, z) = lattice.coords3(i);
         let k = id.index();
         sum_x[k] += x as u64;
         sum_y[k] += y as u64;
+        sum_z[k] += z as u64;
         count[k] += 1;
     }
     // Distance from the light side, as an exact rational compared by cross-multiplication.
@@ -236,6 +238,8 @@ pub(crate) fn assign_types_by_position(
             Side::Bottom => ((lattice.height() as u64 - 1) * c - sum_y[k], c),
             Side::Left => (sum_x[k], c),
             Side::Right => ((lattice.width() as u64 - 1) * c - sum_x[k], c),
+            Side::Front => (sum_z[k], c),
+            Side::Back => ((lattice.depth() as u64 - 1) * c - sum_z[k], c),
         }
     };
     let mut ids: Vec<CellId> = cells.ids().collect();

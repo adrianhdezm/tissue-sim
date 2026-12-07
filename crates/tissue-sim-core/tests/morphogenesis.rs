@@ -43,6 +43,7 @@ fn limb_config(seed: u64) -> SimulationConfig {
             initial_length: 20,
             growth_per_mcs: 2.0,
             start_mcs: 1,
+            density_trigger: None,
         }),
         reaction_diffusion: Some(ReactionDiffusionConfig {
             grid_scale: 2,
@@ -65,6 +66,7 @@ fn limb_config(seed: u64) -> SimulationConfig {
         growth: Some(GrowthConfig {
             doubling_mcs: TypeValues::from_pairs([("dark", 0.0), ("light", 4.0)]),
             target_density: Some(0.7),
+            ..Default::default()
         }),
         differentiation: Some(DifferentiationConfig {
             from: "light".into(),

@@ -12,7 +12,7 @@ use std::collections::{HashSet, VecDeque};
 use crate::cell::{CellId, CellType, Cells};
 use crate::lattice::Lattice;
 use crate::monte_carlo::{SimRng, State, uniform_below};
-use crate::morphogenesis::DomainConfig;
+use crate::morphogenesis::{Division, DomainConfig};
 use crate::neighborhood::{Boundaries, BoundaryCondition};
 
 use super::World;
@@ -72,7 +72,8 @@ pub(crate) trait Steppable {
 /// The compiled-in steppables (enum dispatch).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Step {
-    /// The domain grows to `initial_length + growth_per_mcs · max(0, t − start_mcs)`.
+    /// The domain grows to `initial_length + growth_per_mcs · max(0, t − start_mcs)`,
+    /// plus whatever the density trigger added.
     DomainGrowth(DomainConfig),
     /// `steps_per_mcs` reaction–diffusion steps on the integrated rows.
     ReactionDiffusion,
@@ -92,6 +93,8 @@ pub(crate) enum Step {
         doubling: [f64; CellType::MAX],
         /// Growth pauses at or above this cell density.
         target_density: Option<f64>,
+        /// How a dividing cell is cut.
+        division: Division,
     },
 }
 
@@ -100,10 +103,29 @@ impl Steppable for Step {
         match self {
             Step::DomainGrowth(domain) => {
                 let elapsed = world.steps.saturating_sub(domain.start_mcs) as f64;
-                world.domain_length = (domain.initial_length as f64
-                    + domain.growth_per_mcs * elapsed)
-                    .min(world.axis.distal_len() as f64);
+                let prescribed = domain.initial_length as f64 + domain.growth_per_mcs * elapsed;
+                // Without a trigger the extra length is 0 and is not added, so the length
+                // is bit-identical to earlier versions.
+                let length = |extra: f64| {
+                    if extra == 0.0 {
+                        prescribed
+                    } else {
+                        prescribed + extra
+                    }
+                };
+                let max = world.axis.distal_len() as f64;
+                world.domain_length = length(world.triggered_length).min(max);
                 world.limit = world.domain_length.floor() as u32;
+                if let Some(trigger) = &domain.density_trigger
+                    && world.steps >= world.division_pause_until
+                    && world.domain_length < max
+                    && tip_density(world, editor, trigger.window) > trigger.threshold
+                {
+                    world.triggered_length += trigger.growth as f64;
+                    world.domain_length = length(world.triggered_length).min(max);
+                    world.limit = world.domain_length.floor() as u32;
+                    world.division_pause_until = world.steps + 1 + trigger.pause_mcs;
+                }
             }
             Step::ReactionDiffusion => {
                 let domain_length = world.domain_length;
@@ -127,8 +149,29 @@ impl Steppable for Step {
             Step::GrowthAndDivision {
                 doubling,
                 target_density,
-            } => grow_and_divide(doubling, *target_density, world, editor, rng),
+                division,
+            } => grow_and_divide(doubling, *target_density, *division, world, editor, rng),
         }
+    }
+}
+
+/// Fraction of the sites in the last `window` distal rows below the domain limit that
+/// cells occupy.
+fn tip_density(world: &World, editor: &CellEditor<'_>, window: u32) -> f64 {
+    let hi = world.limit.min(world.axis.distal_len());
+    let lo = hi.saturating_sub(window);
+    let (mut occupied, mut total) = (0u64, 0u64);
+    for (s, id) in editor.lattice().sites().iter().enumerate() {
+        let d = world.distal[s];
+        if d >= lo && d < hi {
+            total += 1;
+            occupied += u64::from(!id.is_medium());
+        }
+    }
+    if total == 0 {
+        0.0
+    } else {
+        occupied as f64 / total as f64
     }
 }
 
@@ -168,7 +211,7 @@ fn field_at(world: &World, field: FieldRef, s: usize) -> f64 {
             } else {
                 rd.inhibitor()
             };
-            rd.sample(values, world.lateral[s], world.distal[s])
+            world.sample(rd, values, s)
         }
         FieldRef::Sam => world.sam[s],
         FieldRef::Gradient(g) => world.gradient_at(g, s),
@@ -228,6 +271,7 @@ fn transition(rows: &[Transition], world: &mut World, editor: &mut CellEditor<'_
 fn grow_and_divide(
     doubling: &[f64; CellType::MAX],
     target_density: Option<f64>,
+    division: Division,
     world: &mut World,
     editor: &mut CellEditor<'_>,
     rng: &mut SimRng,
@@ -238,7 +282,7 @@ fn grow_and_divide(
             let lattice = editor.lattice();
             let occupied = lattice.len() as f64 - editor.cells().area(CellId::MEDIUM) as f64;
             let domain =
-                world.axis.lateral_len() as f64 * world.limit.min(world.axis.distal_len()) as f64;
+                world.axis.section() as f64 * world.limit.min(world.axis.distal_len()) as f64;
             occupied < target * domain
         }
     };
@@ -261,6 +305,9 @@ fn grow_and_divide(
             dividing.push(id);
         }
     }
+    if world.steps < world.division_pause_until {
+        dividing.clear();
+    }
     if dividing.is_empty() {
         return;
     }
@@ -276,7 +323,16 @@ fn grow_and_divide(
         }
     }
     for (k, &parent) in dividing.iter().enumerate() {
-        if let Some(half) = split(world.boundary, editor.lattice(), parent, &sites[k], rng) {
+        let half = match division {
+            Division::BreadthFirst => {
+                split(world.boundary, editor.lattice(), parent, &sites[k], rng)
+            }
+            Division::LongAxis => split_by_plane(world.boundary, editor.lattice(), &sites[k], None),
+            Division::RandomPlane => {
+                split_by_plane(world.boundary, editor.lattice(), &sites[k], Some(rng))
+            }
+        };
+        if let Some(half) = half {
             let t = editor.cells().cell_type(parent);
             let base = world.target_areas[t.index()];
             let child = editor.add_cell(t, base);
@@ -292,7 +348,7 @@ fn grow_and_divide(
 }
 
 /// Algorithm 3 of Izaguirre et al. (2004): breadth-first search through the cell's
-/// 4-connected sites from a random boundary site; the first ⌊area/2⌋ sites visited form
+/// face-connected sites (4 in 2D, 6 in 3D) from a random boundary site; the first ⌊area/2⌋ sites visited form
 /// the daughter. Returns `None` (no division this step) if the search cannot reach that
 /// many sites.
 fn split(
@@ -312,7 +368,7 @@ fn split(
                 edge |= lattice.get(n) != cell;
                 count += 1;
             });
-            edge || count < 4
+            edge || count < 2 * lattice.dim() as usize
         })
         .collect();
     if edge_sites.is_empty() {
@@ -339,10 +395,15 @@ fn split(
     None
 }
 
-/// Calls `f` for the up-to-four axial neighbours of `site` (left, right, up, down).
+/// Calls `f` for the face neighbours of `site`: left, right, up, down and, in 3D, front
+/// and back.
 fn for_each_axial(boundary: Boundaries, lattice: &Lattice, site: usize, mut f: impl FnMut(usize)) {
-    let (w, h) = (lattice.width() as i64, lattice.height() as i64);
-    let (x, y) = lattice.coords(site);
+    let (w, h, d) = (
+        lattice.width() as i64,
+        lattice.height() as i64,
+        lattice.depth() as i64,
+    );
+    let (x, y, z) = lattice.coords3(site);
     let wrap = |v: i64, n: i64, axis: usize| -> Option<i64> {
         if (0..n).contains(&v) {
             Some(v)
@@ -352,9 +413,186 @@ fn for_each_axial(boundary: Boundaries, lattice: &Lattice, site: usize, mut f: i
             None
         }
     };
-    for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-        if let (Some(nx), Some(ny)) = (wrap(x as i64 + dx, w, 0), wrap(y as i64 + dy, h, 1)) {
-            f((ny * w + nx) as usize);
+    const FACES: [(i64, i64, i64); 6] = [
+        (-1, 0, 0),
+        (1, 0, 0),
+        (0, -1, 0),
+        (0, 1, 0),
+        (0, 0, -1),
+        (0, 0, 1),
+    ];
+    let faces = if d > 1 { &FACES[..] } else { &FACES[..4] };
+    for &(dx, dy, dz) in faces {
+        if let (Some(nx), Some(ny), Some(nz)) = (
+            wrap(x as i64 + dx, w, 0),
+            wrap(y as i64 + dy, h, 1),
+            wrap(z as i64 + dz, d, 2),
+        ) {
+            f(((nz * h + ny) * w + nx) as usize);
         }
+    }
+}
+
+/// Positions of `sites` relative to the first one, unwrapped across periodic edges by
+/// the minimum-image rule (cells are assumed smaller than half the lattice).
+fn unwrapped(boundary: Boundaries, lattice: &Lattice, sites: &[usize]) -> Vec<[f64; 3]> {
+    let dims = [lattice.width(), lattice.height(), lattice.depth()].map(|v| v as i64);
+    let origin = lattice.coords3(sites[0]);
+    let origin = [origin.0, origin.1, origin.2].map(|v| v as i64);
+    sites
+        .iter()
+        .map(|&s| {
+            let (x, y, z) = lattice.coords3(s);
+            let mut p = [0.0; 3];
+            for (axis, v) in [x, y, z].into_iter().enumerate() {
+                let mut delta = v as i64 - origin[axis];
+                let n = dims[axis];
+                if boundary.axis(axis) == BoundaryCondition::Periodic {
+                    if 2 * delta > n {
+                        delta -= n;
+                    } else if 2 * delta < -n {
+                        delta += n;
+                    }
+                }
+                p[axis] = delta as f64;
+            }
+            p
+        })
+        .collect()
+}
+
+/// Splits a cell by the plane through its centroid perpendicular to its longest axis of
+/// inertia (`rng` = `None`) or to a uniformly random direction (two uniforms in 3D, one in
+/// 2D). The sites on the positive side form the daughter. Returns `None` if one side
+/// would be empty.
+fn split_by_plane(
+    boundary: Boundaries,
+    lattice: &Lattice,
+    sites: &[usize],
+    rng: Option<&mut SimRng>,
+) -> Option<Vec<usize>> {
+    if sites.len() < 2 {
+        return None;
+    }
+    let points = unwrapped(boundary, lattice, sites);
+    let n = points.len() as f64;
+    let mut c = [0.0; 3];
+    for p in &points {
+        for k in 0..3 {
+            c[k] += p[k];
+        }
+    }
+    c = c.map(|v| v / n);
+    let three_d = lattice.dim() == 3;
+    let normal = match rng {
+        Some(rng) => random_direction(rng, three_d),
+        None => {
+            let mut m = [[0.0; 3]; 3];
+            for p in &points {
+                let d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+                for i in 0..3 {
+                    for j in 0..3 {
+                        m[i][j] += d[i] * d[j];
+                    }
+                }
+            }
+            principal_axis(m)
+        }
+    };
+    let daughter: Vec<usize> = sites
+        .iter()
+        .zip(&points)
+        .filter(|(_, p)| {
+            (p[0] - c[0]) * normal[0] + (p[1] - c[1]) * normal[1] + (p[2] - c[2]) * normal[2] > 0.0
+        })
+        .map(|(&s, _)| s)
+        .collect();
+    (!daughter.is_empty() && daughter.len() < sites.len()).then_some(daughter)
+}
+
+/// A uniformly random unit vector (in the xy plane in 2D).
+fn random_direction(rng: &mut SimRng, three_d: bool) -> [f64; 3] {
+    use crate::monte_carlo::uniform_unit;
+    let phi = 2.0 * std::f64::consts::PI * uniform_unit(rng);
+    if three_d {
+        let cos_theta = 2.0 * uniform_unit(rng) - 1.0;
+        let sin_theta = libm::sqrt((1.0 - cos_theta * cos_theta).max(0.0));
+        [
+            sin_theta * libm::cos(phi),
+            sin_theta * libm::sin(phi),
+            cos_theta,
+        ]
+    } else {
+        [libm::cos(phi), libm::sin(phi), 0.0]
+    }
+}
+
+/// Eigenvector of the largest eigenvalue of a symmetric 3 × 3 matrix (cyclic Jacobi
+/// rotations; plain IEEE arithmetic and `libm`, so native and WebAssembly agree).
+#[allow(clippy::needless_range_loop)] // index form mirrors the rotation formulas
+pub(crate) fn principal_axis(mut a: [[f64; 3]; 3]) -> [f64; 3] {
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for _ in 0..50 {
+        let off = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];
+        if off <= 1e-30 * (a[0][0] * a[0][0] + a[1][1] * a[1][1] + a[2][2] * a[2][2]) {
+            break;
+        }
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if a[p][q] == 0.0 {
+                continue;
+            }
+            let theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+            let t = theta.signum() / (theta.abs() + libm::sqrt(theta * theta + 1.0));
+            let t = if theta == 0.0 { 1.0 } else { t };
+            let cs = 1.0 / libm::sqrt(t * t + 1.0);
+            let sn = t * cs;
+            for k in 0..3 {
+                let (akp, akq) = (a[k][p], a[k][q]);
+                a[k][p] = cs * akp - sn * akq;
+                a[k][q] = sn * akp + cs * akq;
+            }
+            for k in 0..3 {
+                let (apk, aqk) = (a[p][k], a[q][k]);
+                a[p][k] = cs * apk - sn * aqk;
+                a[q][k] = sn * apk + cs * aqk;
+            }
+            for row in &mut v {
+                let (vp, vq) = (row[p], row[q]);
+                row[p] = cs * vp - sn * vq;
+                row[q] = sn * vp + cs * vq;
+            }
+        }
+    }
+    let k = (0..3)
+        .max_by(|&i, &j| a[i][i].total_cmp(&a[j][j]).then(j.cmp(&i)))
+        .expect("three eigenvalues");
+    [v[0][k], v[1][k], v[2][k]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn principal_axis_finds_the_long_axis() {
+        // Points along (1, 2, 2)/3 with a little spread.
+        let dir = [1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0];
+        let mut m = [[0.0; 3]; 3];
+        for k in -10..=10 {
+            for (e, w) in [([0.0, 0.0, 0.0], 1.0), ([1.0, 0.0, -0.5], 0.1)] {
+                let p: [f64; 3] = std::array::from_fn(|i| k as f64 * dir[i] + w * e[i]);
+                for i in 0..3 {
+                    for j in 0..3 {
+                        m[i][j] += p[i] * p[j];
+                    }
+                }
+            }
+        }
+        let a = principal_axis(m);
+        let dot: f64 = (0..3).map(|i| a[i] * dir[i]).sum();
+        assert!(dot.abs() > 0.999, "{a:?}");
+        // A diagonal matrix: the axis of the largest entry.
+        let a = principal_axis([[1.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 2.0]]);
+        assert_eq!(a, [0.0, 1.0, 0.0]);
     }
 }

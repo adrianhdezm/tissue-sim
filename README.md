@@ -131,7 +131,10 @@ a cell-type map
 (1–4 in 2D, 1–5 in 3D) and `proposal_neighbor_order` set the bond and the copy-source
 neighbourhoods, and `boundary_condition` may be a map `{x, y, z}`
 ([§12](docs/mathematical-model.md#12-three-dimensional-lattices)). The morphogenesis
-block is not available in 3D yet.
+block runs in 3D too (`proximal_side: front` or `back`, a 3D reaction–diffusion grid),
+and adds `growth.division: long_axis | random_plane` and a density-triggered
+`domain.density_trigger`. `lambda_volume` and `target_cell_volume` are accepted as
+aliases.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -287,8 +290,8 @@ differentiation threshold (0.75) lies below the steady state, so the case study 
 ## Known limitations
 
 * At most 15 cell types plus medium.
-* 3D lattices run the core model and the surface constraint; the morphogenesis block,
-  3D field output and the web app's 3D view are not available yet.
+* 3D runs write the middle layer as images; volume output (VTK, PIF) and the web app's
+  3D view are not available yet.
 * The morphogenesis fields are not stored in the web app's replay recording; a replay
   shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the
@@ -307,7 +310,7 @@ These are possible future extensions:
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
-* 3D morphogenesis, 3D output formats and a 3D view in the web app
+* 3D output formats and a 3D view in the web app
 * side-by-side comparison of runs
 
 Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and

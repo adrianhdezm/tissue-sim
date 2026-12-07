@@ -208,6 +208,7 @@ fn typing_by_position_puts_light_cells_on_the_chosen_side() {
                 Side::Bottom => -y,
                 Side::Left => x,
                 Side::Right => -x,
+                Side::Front | Side::Back => unreachable!("2D"),
             }
         };
         let light = ids_of(&sim, CellType::Light);

@@ -20,17 +20,19 @@
 //! t = 0, never during the equilibration of the initial aggregate nor during the T = 0
 //! annealing of a measured copy) one *biology step* runs, in this order:
 //!
-//! 1. the domain grows to `initial_length + growth_per_mcs · max(0, t − start_mcs)`;
+//! 1. the domain grows to `initial_length + growth_per_mcs · max(0, t − start_mcs)`, plus
+//!    the steps of the density trigger, which may then fire;
 //! 2. `steps_per_mcs` reaction–diffusion steps on the integrated rows;
 //! 3. SAM decays and is secreted by every site of a secreting cell;
 //! 4. cells of type `from` whose mean activator exceeds `threshold` become `to`;
 //! 5. growing cells raise their target area; cells that reached twice their type's target
-//!    area divide.
+//!    area divide (unless the density trigger paused division).
 //!
 //! # Geometry
 //!
 //! The limb grows away from `proximal_side`. Positions are measured as *lateral* (across
-//! the limb) and *distal* (distance from the proximal edge, in lattice sites). Cells may
+//! the limb), *transverse* (the second direction across it on a 3D lattice) and *distal*
+//! (distance from the proximal edge, in lattice sites). Cells may
 //! only occupy sites whose distal distance is below the current domain length; a copy
 //! into any other site is refused ([`AttemptOutcome::OutsideDomain`]).
 //!
@@ -38,7 +40,9 @@
 //!
 //! The biology step draws from the simulation's single stream: at t = 0, two uniforms per
 //! reaction–diffusion grid cell (initial noise, only if positive); at every division, one
-//! integer choosing the boundary site the split starts from. A project without
+//! integer choosing the boundary site the split starts from (`breadth_first`), nothing
+//! (`long_axis`) or one uniform in 2D and two in 3D for the plane's normal
+//! (`random_plane`). A project without
 //! `morphogenesis` draws exactly the numbers it drew before.
 //!
 //! # Implementation
@@ -200,6 +204,50 @@ pub struct DomainConfig {
     /// Time at which growth starts (MCS).
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub start_mcs: u64,
+    /// Growth in steps when the tip region is crowded (Cickovski et al. 2005, §6), in
+    /// addition to `growth_per_mcs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub density_trigger: Option<DensityTrigger>,
+}
+
+/// Density-triggered domain growth (Cickovski et al. 2005, §6 and Fig. 9): once per MCS,
+/// if the fraction of sites occupied by cells in the last `window` sites below the
+/// domain tip exceeds `threshold`, the domain grows by `growth` sites and cells do not
+/// divide for the next `pause_mcs` MCS. The trigger is not tested during a pause.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DensityTrigger {
+    /// Cell density in the tip box above which the domain grows, in (0, 1].
+    pub threshold: f64,
+    /// Length of the tip box along the axis (sites).
+    pub window: u32,
+    /// Sites added to the domain length each time the trigger fires.
+    pub growth: u32,
+    /// MCS without division after the trigger fires.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub pause_mcs: u64,
+}
+
+impl DensityTrigger {
+    fn validate(&self, distal_len: u32) -> Result<()> {
+        let f = |name: &str| format!("morphogenesis.domain.density_trigger.{name}");
+        if !(self.threshold > 0.0 && self.threshold <= 1.0) {
+            return Err(SimulationError::invalid(
+                f("threshold"),
+                "must lie in (0, 1]",
+            ));
+        }
+        if self.window == 0 || self.window > distal_len {
+            return Err(SimulationError::invalid(
+                f("window"),
+                format!("must lie in [1, {distal_len}]"),
+            ));
+        }
+        if self.growth == 0 {
+            return Err(SimulationError::invalid(f("growth"), "must be at least 1"));
+        }
+        Ok(())
+    }
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -308,6 +356,29 @@ pub struct GrowthConfig {
     /// this value (Table 2: "target cell density"). `None`: never pauses.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_density: Option<f64>,
+    /// How a dividing cell is cut in two.
+    #[serde(skip_serializing_if = "is_breadth_first")]
+    pub division: Division,
+}
+
+/// How a dividing cell is cut in two.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Division {
+    /// Breadth-first search through the cell's face-connected sites from a random
+    /// boundary site; the first half visited is the daughter (Izaguirre et al. 2004,
+    /// Algorithm 3).
+    #[default]
+    BreadthFirst,
+    /// A plane through the centroid perpendicular to the cell's longest axis of inertia
+    /// (Cickovski et al. 2005, §3.1).
+    LongAxis,
+    /// A plane through the centroid with a uniformly random orientation.
+    RandomPlane,
+}
+
+fn is_breadth_first(division: &Division) -> bool {
+    *division == Division::BreadthFirst
 }
 
 /// Differentiation (paper Algorithm 4): a cell of type `from` whose mean activator
@@ -349,8 +420,14 @@ impl MorphogenesisConfig {
 
     /// Checks the block against the rest of the simulation.
     pub fn validate(&self, sim: &SimulationConfig) -> Result<()> {
-        let axis = Axis::new(self.proximal_side, sim.width, sim.height);
+        let axis = Axis::new(self.proximal_side, sim.width, sim.height, sim.depth);
         let f = |name: &str| format!("morphogenesis.{name}");
+        if self.proximal_side.is_3d_only() && !sim.is_3d() {
+            return Err(SimulationError::invalid(
+                f("proximal_side"),
+                "`front` and `back` exist only on 3D lattices",
+            ));
+        }
         if let Some(domain) = &self.domain {
             if domain.initial_length == 0 || domain.initial_length > axis.distal_len() {
                 return Err(SimulationError::invalid(
@@ -365,13 +442,20 @@ impl MorphogenesisConfig {
                 ));
             }
             let r = sim.aggregate_rect();
-            let corners = [(r.x, r.y), (r.x + r.width - 1, r.y + r.height - 1)];
-            let reach = corners.iter().map(|&(x, y)| axis.split(x, y).1).max();
+            let (z0, z1) = (r.z, r.z + r.layers() - 1);
+            let corners = [(r.x, r.y, z0), (r.x + r.width - 1, r.y + r.height - 1, z1)];
+            let reach = corners
+                .iter()
+                .map(|&(x, y, z)| axis.split3(x, y, z).2)
+                .max();
             if reach.unwrap_or(0) >= domain.initial_length {
                 return Err(SimulationError::invalid(
                     f("domain.initial_length"),
                     "the initial aggregate must lie inside the initial domain",
                 ));
+            }
+            if let Some(trigger) = &domain.density_trigger {
+                trigger.validate(axis.distal_len())?;
             }
         }
         if let Some(rd) = &self.reaction_diffusion {
@@ -521,7 +605,12 @@ impl MorphogenesisConfig {
 impl ReactionDiffusionConfig {
     fn validate(&self, sim: &SimulationConfig) -> Result<()> {
         let f = |name: &str| format!("morphogenesis.reaction_diffusion.{name}");
-        if self.grid_scale == 0 || self.grid_scale > sim.width.min(sim.height) {
+        let smallest = if sim.is_3d() {
+            sim.width.min(sim.height).min(sim.depth)
+        } else {
+            sim.width.min(sim.height)
+        };
+        if self.grid_scale == 0 || self.grid_scale > smallest {
             return Err(SimulationError::invalid(
                 f("grid_scale"),
                 "must lie between 1 and the lattice size",
@@ -556,12 +645,16 @@ impl ReactionDiffusionConfig {
         }
         let ratio =
             self.dt * self.diffusion_activator.max(self.diffusion_inhibitor) / (self.dx * self.dx);
-        if ratio > 0.25 {
+        // Forward Euler with the (2·dim + 1)-point Laplacian: dt·D/dx² ≤ 1/(2·dim).
+        let (limit, label) = if sim.is_3d() {
+            (1.0 / 6.0, "1/6 on a 3D lattice")
+        } else {
+            (0.25, "1/4 (paper Sec. 4.1)")
+        };
+        if ratio > limit {
             return Err(SimulationError::invalid(
                 f("dt"),
-                format!(
-                    "explicit scheme unstable: dt·max(D)/dx² = {ratio:.4} exceeds 1/4 (paper Sec. 4.1)"
-                ),
+                format!("explicit scheme unstable: dt·max(D)/dx² = {ratio:.4} exceeds {label}"),
             ));
         }
         let gamma_ok = self.gamma.first().is_some_and(|&(from, _)| from == 0)
@@ -593,29 +686,46 @@ impl ReactionDiffusionConfig {
 
 // ---------------------------------------------------------------- geometry
 
-/// Lateral/distal coordinates relative to the proximal side.
+/// Coordinates relative to the proximal side: *lateral* (across the limb), *transverse*
+/// (the second direction across the limb on a 3D lattice; always 0 in 2D) and *distal*
+/// (distance from the proximal edge).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Axis {
     side: Side,
     width: u32,
     height: u32,
+    depth: u32,
 }
 
 impl Axis {
-    pub fn new(side: Side, width: u32, height: u32) -> Self {
+    pub fn new(side: Side, width: u32, height: u32, depth: u32) -> Self {
         Self {
             side,
             width,
             height,
+            depth,
         }
     }
 
     /// Extent across the limb.
     pub fn lateral_len(&self) -> u32 {
         match self.side {
-            Side::Top | Side::Bottom => self.width,
+            Side::Top | Side::Bottom | Side::Front | Side::Back => self.width,
             Side::Left | Side::Right => self.height,
         }
+    }
+
+    /// Second extent across the limb (1 on a 2D lattice).
+    pub fn transverse_len(&self) -> u32 {
+        match self.side {
+            Side::Front | Side::Back => self.height,
+            _ => self.depth,
+        }
+    }
+
+    /// Sites in one cross-section perpendicular to the axis.
+    pub fn section(&self) -> u32 {
+        self.lateral_len() * self.transverse_len()
     }
 
     /// Extent along the limb.
@@ -623,17 +733,27 @@ impl Axis {
         match self.side {
             Side::Top | Side::Bottom => self.height,
             Side::Left | Side::Right => self.width,
+            Side::Front | Side::Back => self.depth,
         }
     }
 
-    /// `(lateral, distal)` of site `(x, y)`.
+    /// `(lateral, distal)` of site `(x, y)` of a 2D lattice.
     #[inline]
     pub fn split(&self, x: u32, y: u32) -> (u32, u32) {
+        let (l, _, d) = self.split3(x, y, 0);
+        (l, d)
+    }
+
+    /// `(lateral, transverse, distal)` of site `(x, y, z)`.
+    #[inline]
+    pub fn split3(&self, x: u32, y: u32, z: u32) -> (u32, u32, u32) {
         match self.side {
-            Side::Bottom => (x, self.height - 1 - y),
-            Side::Top => (x, y),
-            Side::Left => (y, x),
-            Side::Right => (y, self.width - 1 - x),
+            Side::Bottom => (x, z, self.height - 1 - y),
+            Side::Top => (x, z, y),
+            Side::Left => (y, z, x),
+            Side::Right => (y, z, self.width - 1 - x),
+            Side::Front => (x, y, z),
+            Side::Back => (x, y, self.depth - 1 - z),
         }
     }
 }
