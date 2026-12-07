@@ -3,6 +3,7 @@
 mod commands;
 mod export;
 mod figures;
+mod three_d;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -88,6 +89,25 @@ enum Command {
         #[arg(long, value_name = "PROJECT")]
         analysis: Option<PathBuf>,
     },
+    /// Convert snapshots to VTK ImageData (.vti, for ParaView) or CompuCell3D PIF.
+    Export {
+        /// A snapshot file (.json or .tsnap), or a run directory (every snapshot, written
+        /// next to it).
+        input: PathBuf,
+        /// Output format.
+        #[arg(long, value_enum, default_value = "vtk")]
+        format: FormatArg,
+        /// Output file (single snapshot only; default: the input with the format's
+        /// extension).
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+}
+
+#[derive(Copy, Clone, Debug, ValueEnum)]
+enum FormatArg {
+    Vtk,
+    Pif,
 }
 
 #[derive(Args, Debug)]
@@ -254,6 +274,14 @@ fn load_project(path: &Path) -> Result<Project, CliError> {
 fn resolve(path: &Path, overrides: &Overrides) -> Result<Project, CliError> {
     let mut project = load_project(path)?;
     overrides.apply(&mut project);
+    // A PIF file is named relative to the project file.
+    let init = &mut project.simulation.initialization;
+    if let Some(pif) = &init.pif
+        && Path::new(pif).is_relative()
+        && let Some(parent) = path.parent()
+    {
+        init.pif = Some(parent.join(pif).to_string_lossy().into_owned());
+    }
     project
         .validate()
         .map_err(|e| CliError::Io(format!("{} (after overrides): {e}", path.display())))?;
@@ -291,10 +319,13 @@ fn new_project(path: &Path, name: Option<String>, force: bool) -> Result<(), Cli
 
 fn summary(p: &Project) -> String {
     let s = &p.simulation;
+    let cells = match &s.initialization.pif {
+        Some(pif) => format!("cells from {pif}"),
+        None => format!("{} cells", s.initialization.cell_count),
+    };
     format!(
-        "{}: {} cells on a {} lattice, T = {}, seed {}, {} MCS",
+        "{}: {cells} on a {} lattice, T = {}, seed {}, {} MCS",
         p.name,
-        s.initialization.cell_count,
         s.size_label(),
         s.temperature,
         s.seed,
@@ -355,6 +386,18 @@ fn main_inner() -> Result<(), CliError> {
             commands::sweep(&p, &seeds, &dir, jobs, output.force)
         }
         Command::Figures { run } => commands::regenerate_figures(&run),
+        Command::Export {
+            input,
+            format,
+            output,
+        } => three_d::export(
+            &input,
+            match format {
+                FormatArg::Vtk => three_d::Format::Vtk,
+                FormatArg::Pif => three_d::Format::Pif,
+            },
+            output.as_deref(),
+        ),
         Command::Summarize { sweep, analysis } => {
             let analysis = analysis.map(|p| load_project(&p)).transpose()?;
             commands::summarize(&sweep, analysis.as_ref().map(|p| &p.analysis))

@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::simulation::Simulation;
 
+/// First line of the binary snapshot encoding.
+pub const BINARY_MAGIC: &[u8] = b"TISSUESIM-SNAPSHOT 1\n";
+
 /// Complete lattice state at one instant, independent of the engine's internal layout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SimulationSnapshot {
@@ -77,6 +80,99 @@ impl SimulationSnapshot {
         }
     }
 
+    /// The binary encoding used for 3D snapshots: the line [`BINARY_MAGIC`], the snapshot
+    /// as JSON with an empty `lattice` on one line, then the lattice as little-endian
+    /// `u32` ids in index order (4·W·H·D bytes).
+    pub fn to_binary(&self) -> Vec<u8> {
+        let header = serde_json::to_string(&SimulationSnapshot {
+            lattice: Vec::new(),
+            ..self.clone()
+        })
+        .expect("a snapshot serialises");
+        let mut out =
+            Vec::with_capacity(BINARY_MAGIC.len() + header.len() + 1 + 4 * self.lattice.len());
+        out.extend_from_slice(BINARY_MAGIC);
+        out.extend_from_slice(header.as_bytes());
+        out.push(b'\n');
+        for id in &self.lattice {
+            out.extend_from_slice(&id.to_le_bytes());
+        }
+        out
+    }
+
+    /// Reads [`to_binary`](Self::to_binary)'s encoding.
+    pub fn from_binary(bytes: &[u8]) -> std::result::Result<Self, String> {
+        let rest = bytes
+            .strip_prefix(BINARY_MAGIC)
+            .ok_or("not a TissueSim binary snapshot")?;
+        let end = rest
+            .iter()
+            .position(|&b| b == b'\n')
+            .ok_or("truncated snapshot header")?;
+        let mut snapshot: SimulationSnapshot =
+            serde_json::from_slice(&rest[..end]).map_err(|e| e.to_string())?;
+        let data = &rest[end + 1..];
+        let n = snapshot.width as usize * snapshot.height as usize * snapshot.depth as usize;
+        if data.len() != 4 * n {
+            return Err(format!(
+                "expected {} bytes of lattice data, found {}",
+                4 * n,
+                data.len()
+            ));
+        }
+        snapshot.lattice = data
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        if snapshot
+            .lattice
+            .iter()
+            .any(|&id| id as usize >= snapshot.cell_types.len())
+        {
+            return Err("a cell id has no type".into());
+        }
+        Ok(snapshot)
+    }
+
+    /// A slice through the middle of the lattice perpendicular to `axis` (0 = x, 1 = y,
+    /// 2 = z) at index `at`, as a 2D snapshot. Its rows run along the remaining axes in
+    /// order: (y, x) for z, (z, x) for y and (z, y) for x; i.e. its width is the first
+    /// remaining axis and its height the second.
+    pub fn slice(&self, axis: usize, at: u32) -> SimulationSnapshot {
+        let (w, h, d) = (self.width, self.height, self.depth.max(1));
+        let index = |x: u32, y: u32, z: u32| ((z * h + y) * w + x) as usize;
+        let (sw, sh, lattice): (u32, u32, Vec<u32>) = match axis {
+            2 => return self.layer(at),
+            1 => {
+                let y = at.min(h - 1);
+                let mut v = Vec::with_capacity((w * d) as usize);
+                for z in 0..d {
+                    for x in 0..w {
+                        v.push(self.lattice[index(x, y, z)]);
+                    }
+                }
+                (w, d, v)
+            }
+            _ => {
+                let x = at.min(w - 1);
+                let mut v = Vec::with_capacity((h * d) as usize);
+                for z in 0..d {
+                    for y in 0..h {
+                        v.push(self.lattice[index(x, y, z)]);
+                    }
+                }
+                (h, d, v)
+            }
+        };
+        SimulationSnapshot {
+            width: sw,
+            height: sh,
+            depth: 1,
+            lattice,
+            ..self.clone()
+        }
+    }
+
     /// Type code of the cell at row-major site `index`.
     pub fn type_at(&self, index: usize) -> u8 {
         self.cell_types[self.lattice[index] as usize]
@@ -115,5 +211,31 @@ mod tests {
         for (i, &id) in snap.lattice.iter().enumerate() {
             assert_eq!(id, sim.lattice().get(i).get());
         }
+    }
+
+    #[test]
+    fn binary_encoding_round_trips_and_slices_are_consistent() {
+        let mut c = SimulationConfig::default();
+        (c.width, c.height, c.depth) = (12, 10, 8);
+        c.target_cell_area = 27;
+        c.initialization.cell_count = 8;
+        c.initialization.equilibration_mcs = 1;
+        let snap = Simulation::new(c).unwrap().snapshot();
+        let bytes = snap.to_binary();
+        assert!(bytes.starts_with(super::BINARY_MAGIC));
+        assert_eq!(
+            super::SimulationSnapshot::from_binary(&bytes).unwrap(),
+            snap
+        );
+        assert!(super::SimulationSnapshot::from_binary(&bytes[..bytes.len() - 1]).is_err());
+        // Slices: z = layer, y = (x, z) plane, x = (y, z) plane.
+        let at = |x: u32, y: u32, z: u32| snap.lattice[((z * 10 + y) * 12 + x) as usize];
+        let xz = snap.slice(1, 4);
+        assert_eq!((xz.width, xz.height), (12, 8));
+        assert_eq!(xz.lattice[(3 * 12 + 5) as usize], at(5, 4, 3));
+        let yz = snap.slice(0, 6);
+        assert_eq!((yz.width, yz.height), (10, 8));
+        assert_eq!(yz.lattice[(2 * 10 + 7) as usize], at(6, 7, 2));
+        assert_eq!(snap.slice(2, 4), snap.mid_layer());
     }
 }

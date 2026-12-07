@@ -400,7 +400,13 @@ The aggregate is a centred cube of side ⌈(N·A)^{1/3}⌉ (A the target volume)
 `initialization.region: {x, y, z, width, height, depth}`. It is cut into
 round(N^{1/3}) slabs along z, each slab into round(√n) bands along y and each band into
 boxes along x, with the jittered cuts of the 2D tiling (§5) **[A]**. Equilibration and
-typing then follow §5; typing by position reads the x and y coordinates.
+typing then follow §5; typing by position reads the x and y coordinates (or z, for
+`light_side: front` or `back`).
+
+Instead, `initialization.pif` names a CompuCell3D PIF file (`cell type x1 x2 y1 y2 z1 z2`
+boxes) that gives the cells and their types, in 2D or 3D. The tiling, the
+equilibration and the typing are then skipped; cells take their type's target area, and
+the random stream is first used at t = 0 **[E]**.
 
 ### 12.4 Morphogenesis in 3D
 

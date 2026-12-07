@@ -1,6 +1,6 @@
 # Plan: 3D lattices and CompuCell3D-style extension points
 
-Status: **in progress**. Phases 0–4 are implemented; each phase's status line says what
+Status: **in progress**. Phases 0–5 are implemented; each phase's status line says what
 was done and what moved.
 
 Reference: T. M. Cickovski et al., *A Framework for Three-Dimensional Simulation of
@@ -422,6 +422,15 @@ rewritten (Crofton areas instead of face counts); their trajectories are unchang
     larger (qualitative, after Mombach et al. 2005).
 
 ### Phase 5: CLI and I/O for 3D (M)
+
+*Status: done. Binary `.tsnap` snapshots for 3D runs (2D keeps JSON), `tissue-sim
+export` to VTK ImageData (checked with VTK 9.7's reader) and PIF, PIF import
+(`initialization.pif`, moved here from Phase 3, with a round-trip test), xz/yz slice
+PNGs, `figures/slices.svg`, the "one type only" projections and the cross-sections along
+the growth axis, and the `lattice` record in `metadata.json`. The comparison script now
+allows keys that the candidate adds to `metadata.json`; every 2D output file is
+unchanged. Fields are not yet written into the `.vti` files of a run (the CLI keeps only
+the field PNGs).*
 
 * Binary snapshots, VTK `.vti` export, PIF export, slice PNGs, and the paper-style
   "one type only" and cross-section figures (§3.6).

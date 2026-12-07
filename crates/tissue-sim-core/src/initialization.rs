@@ -276,6 +276,12 @@ impl Initializer {
     /// Validates the configuration and builds the tiled homotypic aggregate.
     pub fn new(config: SimulationConfig) -> Result<Self> {
         config.validate()?;
+        if config.initialization.pif.is_some() {
+            return Err(crate::error::SimulationError::invalid(
+                "initialization.pif",
+                "the PIF file must be read by the caller and passed to `Initializer::from_layout`",
+            ));
+        }
         let mut rng = SimRng::seed_from_u64(config.seed);
         let state = tile_square_aggregate(&config, &mut rng);
         let total = config.initialization.equilibration_mcs as u64 * config.attempts_per_mcs();
@@ -285,6 +291,56 @@ impl Initializer {
             simulation,
             total,
             remaining: total,
+        })
+    }
+
+    /// Builds the initial condition from a PIF layout ([`crate::pif::parse`]): the cells,
+    /// their types and their target areas as given, with no tiling, equilibration or
+    /// typing. The random stream starts unused at t = 0.
+    pub fn from_layout(config: SimulationConfig, layout: crate::pif::Layout) -> Result<Self> {
+        config.validate()?;
+        if layout.sites.len() != config.geometry().len() {
+            return Err(crate::error::SimulationError::invalid(
+                "initialization.pif",
+                "was read for another lattice size",
+            ));
+        }
+        let rng = SimRng::seed_from_u64(config.seed);
+        let mut lattice = Lattice::new3(config.width, config.height, config.depth);
+        for (s, &id) in layout.sites.iter().enumerate() {
+            lattice.set(s, CellId::new(id));
+        }
+        let first = layout.types[0];
+        let mut cells = Cells::new(layout.cell_count(), first, config.target_area(first));
+        for (k, &t) in layout.types.iter().enumerate() {
+            let id = CellId::new(k as u32 + 1);
+            cells.set_type(id, t);
+            cells.set_target_area(id, config.target_area(t));
+        }
+        for &id in lattice.sites() {
+            cells.add_site(id);
+        }
+        let neighbors = Neighbors::new(
+            &config.geometry(),
+            config.bond_order(),
+            config.proposal_order(),
+            config.neighbor_lookup,
+        );
+        let state = State {
+            lattice,
+            cells,
+            neighbors,
+            trackers: Default::default(),
+        };
+        let mut simulation = Simulation::from_parts(config, state, rng);
+        simulation.begin_sorting();
+        simulation
+            .verify_invariants()
+            .map_err(|e| crate::error::SimulationError::invalid("initialization.pif", e))?;
+        Ok(Self {
+            simulation,
+            total: 0,
+            remaining: 0,
         })
     }
 
@@ -317,6 +373,10 @@ impl Initializer {
 
     /// Completes equilibration, assigns cell types and resets the clock to t = 0.
     pub fn finish(mut self) -> Simulation {
+        if self.simulation.config().initialization.pif.is_some() {
+            // Built by `from_layout`: already typed and at t = 0.
+            return self.simulation;
+        }
         self.advance(self.remaining);
         self.simulation.begin_sorting();
         self.simulation

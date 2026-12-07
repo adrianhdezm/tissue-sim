@@ -442,13 +442,14 @@ impl MorphogenesisConfig {
                 ));
             }
             let r = sim.aggregate_rect();
+            let from_file = sim.initialization.pif.is_some();
             let (z0, z1) = (r.z, r.z + r.layers() - 1);
             let corners = [(r.x, r.y, z0), (r.x + r.width - 1, r.y + r.height - 1, z1)];
             let reach = corners
                 .iter()
                 .map(|&(x, y, z)| axis.split3(x, y, z).2)
                 .max();
-            if reach.unwrap_or(0) >= domain.initial_length {
+            if !from_file && reach.unwrap_or(0) >= domain.initial_length {
                 return Err(SimulationError::invalid(
                     f("domain.initial_length"),
                     "the initial aggregate must lie inside the initial domain",

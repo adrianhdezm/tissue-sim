@@ -26,7 +26,9 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |
 | `simulation` | The public `Simulation`: running, time, annealed copies, invariants, state hash |
 | `measurements` | Observables, the Crofton boundary estimator, CSV columns (generated from the type names) |
-| `snapshot` | A serialisable lattice state |
+| `snapshot` | A serialisable lattice state, its binary encoding (3D) and orthogonal slices |
+| `pif` | CompuCell3D PIF files: parse into a `Layout` (for `Initializer::from_layout`) and write from a snapshot. Takes text, never touches the file system |
+| `vtk` | VTK ImageData (`.vti`, raw appended arrays): cell ids, types and optional fields |
 | `analysis` | Logarithmic fits and statistics across seeds |
 | `config` | `SimulationConfig`, `InitializationConfig`, `ProtocolConfig`: defaults and validation |
 | `project` | `Project` (name, description, reference, simulation, protocol, `analysis`): the YAML/JSON project format |
@@ -159,10 +161,11 @@ Steppables and constraints follow the same pattern, with `Step` and `Constraint`
 
 | File | Responsibility |
 |---|---|
-| `main.rs` | clap commands (`new`, `validate`, `run`, `sweep`, `figures`, `summarize`) and parameter overrides on top of a project |
+| `main.rs` | clap commands (`new`, `validate`, `run`, `sweep`, `figures`, `summarize`, `export`) and parameter overrides on top of a project; resolves `initialization.pif` relative to the project file |
 | `commands.rs` | The protocol loop of a run (samples, snapshots, optional fits), output directories, sweeps on threads, summaries; for morphogenesis projects also `morphogenesis.csv`, field PNGs and `figures/morphogenesis.svg` |
 | `export.rs` | JSON, CSV tables, PNG rendering of snapshots and of fields (grayscale) |
 | `figures.rs` | Self-contained SVG figures (log-time plots and the panel grid) |
+| `three_d.rs` | 3D outputs: binary snapshots, orthogonal slices, projections of one type, cross-sections along the growth axis, and the `export` command (VTK, PIF) |
 
 Independent seeds run in parallel threads. Each simulation stays sequential, which keeps
 the reference dynamics.

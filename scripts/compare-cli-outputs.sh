@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs every example project with two builds of the CLI and compares every output file
 # byte for byte. metadata.json is compared without the fields that legitimately differ
-# between builds: timings ("performance"), the git commit and the software version.
+# between builds (timings, git commit, software version); keys the candidate adds are
+# reported but allowed.
 #
 #   scripts/compare-cli-outputs.sh BASELINE_BIN CANDIDATE_BIN [MCS]
 #
@@ -17,12 +18,18 @@ mcs=${3:-40}
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
-strip_metadata() {
+# Compares two metadata.json files: every key of the baseline except the build-dependent
+# ones must have the same value in the candidate. Keys only the candidate has are new
+# records (additive) and are listed, not counted as differences.
+compare_metadata() {
   python3 -c 'import json,sys
-d=json.load(open(sys.argv[1]))
+base=json.load(open(sys.argv[1])); cand=json.load(open(sys.argv[2]))
 for k in ("performance","git_commit","version","software_version"):
-    d.pop(k,None)
-print(json.dumps(d,sort_keys=True,indent=1))' "$1"
+    base.pop(k,None); cand.pop(k,None)
+bad=[k for k in base if base[k]!=cand.get(k)]
+added=sorted(set(cand)-set(base))
+if added: print("  metadata adds: "+", ".join(added))
+sys.exit(1 if bad else 0)' "$1" "$2"
 }
 
 status=0
@@ -41,7 +48,7 @@ for project in projects/*.yaml projects/*/*.yaml; do
       echo "  missing in candidate: $rel"; diffs=1; continue
     fi
     if [ "$rel" = metadata.json ]; then
-      cmp -s <(strip_metadata "$file") <(strip_metadata "$other") || { echo "  differs: $rel"; diffs=1; }
+      compare_metadata "$file" "$other" || { echo "  differs: $rel"; diffs=1; }
     else
       cmp -s "$file" "$other" || { echo "  differs: $rel"; diffs=1; }
     fi

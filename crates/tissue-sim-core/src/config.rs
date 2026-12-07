@@ -250,6 +250,12 @@ pub struct InitializationConfig {
     /// `round(√(N·A))` centred in the lattice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<Region>,
+    /// A CompuCell3D PIF file (path relative to the project file) that gives the initial
+    /// cells and their types. With it, the tiling, the equilibration and the typing are
+    /// skipped (`cell_count`, `region`, the fractions and `equilibration_*` are not used).
+    /// The file is read by the caller: see [`crate::pif`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pif: Option<String>,
 }
 
 /// When a run ends and when it is measured.
@@ -316,6 +322,7 @@ impl Default for InitializationConfig {
             typing: CellTyping::Random,
             light_side: Side::Top,
             region: None,
+            pif: None,
         }
     }
 }
@@ -730,6 +737,16 @@ impl SimulationConfig {
                 "initialization.size_jitter",
                 "must lie in [0, 0.5]",
             ));
+        }
+        if let Some(pif) = &init.pif {
+            if pif.trim().is_empty() {
+                return Err(SimulationError::invalid(
+                    "initialization.pif",
+                    "must name a file",
+                ));
+            }
+            // The cells come from the file; it is checked when it is read.
+            return Ok(());
         }
         if let Some(region) = init.region {
             return self.validate_region(region);

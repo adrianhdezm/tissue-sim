@@ -38,12 +38,14 @@ pub(crate) mod model;
 pub mod monte_carlo;
 pub mod morphogenesis;
 pub mod neighborhood;
+pub mod pif;
 pub mod project;
 mod reaction_diffusion;
 pub mod regression;
 pub mod simulation;
 pub mod snapshot;
 pub mod type_map;
+pub mod vtk;
 
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{

@@ -58,11 +58,14 @@ every command-line override applied. It is enough to rerun:
 * the software version and git commit (marked `-dirty` for uncommitted builds)
 * the project name, its `reference` (if any) and the seed
 * every implementation convention
+* the lattice: dimension, size, per-axis boundary conditions, neighbour and proposal
+  orders, the neighbour lookup used and its memory, and whether the initial condition
+  was tiled or read from a PIF file (copied into the run directory as `initial.pif`)
 * the sample times, the final state digest, the platform and the timings
 
 `measurements_raw.csv` and `measurements_annealed.csv` hold every observable at every
 sample time. `snapshots/*.json` hold the complete lattices (raw and annealed) at the
-snapshot times. `fits.json` holds the logarithmic fits when the project asks for them
+snapshot times (`snapshots/*.tsnap`, a binary encoding, for 3D runs). `fits.json` holds the logarithmic fits when the project asks for them
 (`analysis.log_fits`). The figures can be regenerated from these files alone with
 `tissue-sim figures DIR`, and sweep summaries with `tissue-sim summarize DIR`.
 

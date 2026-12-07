@@ -134,7 +134,9 @@ neighbourhoods, and `boundary_condition` may be a map `{x, y, z}`
 block runs in 3D too (`proximal_side: front` or `back`, a 3D reaction–diffusion grid),
 and adds `growth.division: long_axis | random_plane` and a density-triggered
 `domain.density_trigger`. `lambda_volume` and `target_cell_volume` are accepted as
-aliases.
+aliases. `initialization.pif: start.pif` starts from a CompuCell3D PIF file (path
+relative to the project) instead of the tiled aggregate; `tissue-sim export` writes PIF
+and VTK ImageData (`.vti`) from any snapshot.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -207,6 +209,9 @@ tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46   # �
 tissue-sim figures results/gg-43             # regenerate fits and figures from saved outputs
 tissue-sim summarize results/graner-glazier-1992-sweep
 tissue-sim summarize results/graner-glazier-1992-sweep --analysis other.yaml   # re-analyse with another project's `analysis`
+
+tissue-sim export results/cube-seed42                         # every snapshot → .vti (ParaView)
+tissue-sim export results/cube-seed42/snapshots/t01000_raw.tsnap --format pif --output start.pif
 ```
 
 `validate`, `run` and `sweep` accept overrides that are applied on top of the
@@ -221,9 +226,12 @@ Each run directory contains:
 | File | Content |
 |---|---|
 | `project.yaml` | The complete project as run, overrides included. Rerun it with `tissue-sim run` |
-| `metadata.json` | Version, git commit, project name and reference, seed, conventions, final-state digest, timings |
+| `metadata.json` | Version, git commit, project name and reference, seed, conventions, the lattice (dimension, per-axis boundary conditions, neighbour orders, lookup, initial condition), final-state digest, timings |
 | `measurements_raw.csv`, `measurements_annealed.csv` | Every observable at every sample time |
-| `snapshots/tNNNNN_{raw,annealed}.{json,png}` | Lattices at the snapshot times |
+| `snapshots/tNNNNN_{raw,annealed}.{json,png}` | Lattices at the snapshot times. 3D runs write `.tsnap` (binary: a JSON header line and little-endian `u32` ids), and the PNG shows the middle xy layer |
+| `snapshots/tNNNNN_{raw,annealed}_{xz,yz}.png`, `figures/slices.svg`, `figures/projections.svg` | 3D runs: middle slices, and each type alone seen along z (deeper sites paler) |
+| `figures/cross_sections.svg` | 3D morphogenesis runs: four slices perpendicular to the growth axis |
+| `initial.pif` | The PIF initial condition, when the project starts from one |
 | `fits.json` | Logarithmic fits with slope, R² and n (only when the project has `analysis.log_fits`) |
 | `figures/snapshots*.svg`, `boundaries_internal*.svg`, `boundaries_edge*.svg` | Snapshot panel and boundary-fraction plots |
 | `morphogenesis.csv` | Domain length, density, divisions, differentiations, activator range, SAM and haptotaxis energy at every sample time (morphogenesis projects only) |
@@ -290,8 +298,8 @@ differentiation threshold (0.75) lies below the steady state, so the case study 
 ## Known limitations
 
 * At most 15 cell types plus medium.
-* 3D runs write the middle layer as images; volume output (VTK, PIF) and the web app's
-  3D view are not available yet.
+* The web app runs 2D projects only (3D comes in a later version); a PIF initial
+  condition is read by the CLI only.
 * The morphogenesis fields are not stored in the web app's replay recording; a replay
   shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the

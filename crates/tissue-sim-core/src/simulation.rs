@@ -96,7 +96,9 @@ impl Simulation {
     pub(crate) fn begin_sorting(&mut self) {
         self.params = Parameters::from_config(&self.config);
         let init = &self.config.initialization;
+        let from_file = init.pif.is_some();
         match init.typing {
+            _ if from_file => {}
             CellTyping::Random => {
                 let fractions = self.config.type_fraction_list();
                 assign_types(&mut self.state.cells, &fractions, &mut self.rng)

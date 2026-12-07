@@ -16,6 +16,7 @@ use tissue_sim_core::{
 
 use crate::export::{self, Crop, Table};
 use crate::figures::{FitLine, LogTimePlot, Marker, Panel, Series, panel_grid_svg};
+use crate::three_d;
 
 /// CLI error: configuration problems or I/O failures.
 #[derive(Debug)]
@@ -47,7 +48,7 @@ impl From<io::Error> for CliError {
     }
 }
 
-type Result<T> = std::result::Result<T, CliError>;
+pub type Result<T> = std::result::Result<T, CliError>;
 
 fn io_at(path: &Path) -> impl FnOnce(io::Error) -> CliError + '_ {
     move |e| CliError::Io(format!("{}: {e}", path.display()))
@@ -158,10 +159,27 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         if quiet { f64::INFINITY } else { 5.0 },
     );
     let project_path = dir.join("project.yaml");
-    fs::write(&project_path, project.to_yaml()).map_err(io_at(&project_path))?;
-
-    // Initial condition (tiling + homotypic equilibration + typing).
-    let mut init = Initializer::new(project.simulation.clone())?;
+    let mut init = match &project.simulation.initialization.pif {
+        // A PIF initial condition: copied into the run directory, which the saved project
+        // then names, so the run directory is self-contained.
+        Some(pif) => {
+            let source = Path::new(pif);
+            let text = fs::read_to_string(source).map_err(io_at(source))?;
+            let copy = dir.join("initial.pif");
+            fs::write(&copy, &text).map_err(io_at(&copy))?;
+            let mut saved = project.clone();
+            saved.simulation.initialization.pif = Some("initial.pif".into());
+            fs::write(&project_path, saved.to_yaml()).map_err(io_at(&project_path))?;
+            let sim = &project.simulation;
+            let layout = tissue_sim_core::pif::parse(&text, &sim.geometry(), &sim.types())?;
+            Initializer::from_layout(sim.clone(), layout)?
+        }
+        None => {
+            fs::write(&project_path, project.to_yaml()).map_err(io_at(&project_path))?;
+            // Initial condition (tiling + homotypic equilibration + typing).
+            Initializer::new(project.simulation.clone())?
+        }
+    };
     let chunk = project.simulation.attempts_per_mcs() * 10;
     while !init.advance(chunk) {
         progress.report(false, || {
@@ -169,6 +187,8 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         });
     }
     let mut sim = init.finish();
+    let three_d = project.simulation.is_3d();
+    let mut last_volume: Option<(u64, SimulationSnapshot)> = None;
     let initialization_seconds = started.elapsed().as_secs_f64();
     progress.report(!quiet, || {
         format!("initial condition ready in {initialization_seconds:.1} s")
@@ -212,11 +232,16 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         if protocol.snapshot_mcs.contains(&t) {
             let (r, a) = (sim.snapshot(), copy.snapshot());
             for (tag, s) in [("raw", &r), ("annealed", &a)] {
-                let path = dir.join(format!("snapshots/t{t:05}_{tag}.json"));
-                export::write_json(&path, s).map_err(io_at(&path))?;
+                three_d::write_snapshot(&three_d::snapshot_path(dir, t, tag, three_d), s)?;
+                if three_d {
+                    three_d::write_slices(dir, t, tag, s)?;
+                }
             }
             // Figures show the middle layer of a 3D lattice.
             snapshots.push((t, r.mid_layer(), a.mid_layer()));
+            if three_d {
+                last_volume = Some((t, r));
+            }
         }
         measurement_seconds += t1.elapsed().as_secs_f64();
         progress.report(false, || {
@@ -260,6 +285,7 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         "reference": project.reference,
         "seed": seed,
         "attempts_per_mcs": sim.attempts_per_mcs(),
+        "lattice": lattice_record(project, &sim),
         "sample_times_mcs": times,
         "final_state_hash": format!("{:016x}", sim.state_hash()),
         "conventions": conventions(project),
@@ -275,6 +301,9 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         &Table::from_measurements(&types, &annealed),
         &snapshots,
     )?;
+    if let Some(last) = &last_volume {
+        three_d::write_figures(dir, project, last)?;
+    }
     progress.report(!quiet, || {
         format!(
             "done in {:.1} s ({:.1} M attempts/s); outputs in {}",
@@ -287,6 +316,24 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         seed,
         annealed: Table::from_measurements(&types, &annealed),
         fits,
+    })
+}
+
+/// The lattice and neighbourhood a run used (`metadata.json`, key `lattice`).
+fn lattice_record(project: &Project, sim: &tissue_sim_core::Simulation) -> Value {
+    let c = &project.simulation;
+    let b = c.boundary_condition;
+    json!({
+        "width": c.width,
+        "height": c.height,
+        "depth": c.depth,
+        "dimension": if c.is_3d() { 3 } else { 2 },
+        "boundary_condition": { "x": b.x, "y": b.y, "z": b.z },
+        "neighbor_order": c.bond_order(),
+        "proposal_neighbor_order": c.proposal_order(),
+        "neighbor_lookup": if sim.uses_neighbor_table() { "table" } else { "offsets" },
+        "neighbor_memory_bytes": sim.neighbor_memory(),
+        "initial_condition": if c.initialization.pif.is_some() { "pif" } else { "tiling" },
     })
 }
 
@@ -680,15 +727,22 @@ pub fn regenerate_figures(dir: &Path) -> Result<()> {
     let raw = Table::read_csv(&dir.join("measurements_raw.csv"))?;
     let annealed = Table::read_csv(&dir.join("measurements_annealed.csv"))?;
     let mut snapshots = Vec::new();
+    let mut last_volume = None;
     for &t in &project.protocol.snapshot_mcs {
-        let load = |tag: &str| -> Result<SimulationSnapshot> {
-            let text = read(&format!("snapshots/t{t:05}_{tag}.json"))?;
-            serde_json::from_str(&text).map_err(|e| CliError::Io(e.to_string()))
-        };
-        snapshots.push((t, load("raw")?, load("annealed")?));
+        let (r, a) = (
+            three_d::read_run_snapshot(dir, t, "raw")?,
+            three_d::read_run_snapshot(dir, t, "annealed")?,
+        );
+        snapshots.push((t, r.mid_layer(), a.mid_layer()));
+        if r.depth > 1 {
+            last_volume = Some((t, r));
+        }
     }
     fs::create_dir_all(dir.join("figures")).map_err(io_at(dir))?;
     write_figures(dir, &project, &raw, &annealed, &snapshots)?;
+    if let Some(last) = &last_volume {
+        three_d::write_figures(dir, &project, last)?;
+    }
     eprintln!("figures regenerated in {}", dir.join("figures").display());
     Ok(())
 }
