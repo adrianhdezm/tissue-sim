@@ -17,14 +17,15 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 
 | Module | Responsibility |
 |---|---|
-| `cell` | `CellId` (the reserved medium id 0), `CellType` (matrix index), `Cells` (dense types, areas and target areas) |
+| `cell` | `CellId` (the reserved medium id 0), `CellType` (a `u8` matrix index, at most 16 with the medium), `CellTypes` (the declared names), `Cells` (dense types, areas and target areas) |
+| `type_map` | `TypeMap<T>`: per-type values keyed by name, normalised to declaration order |
 | `lattice` | Row-major `Vec<CellId>` and index/coordinate conversion. Read-only outside the crate |
 | `neighborhood` | Moore and von Neumann offsets, periodic and non-periodic edges, the shared neighbour table |
-| `hamiltonian` | `AdhesionMatrix` (symmetry is validated), full H and the local ΔH |
+| `hamiltonian` | `AdhesionMatrix` ((n + 1)², symmetry is validated) and the flat 16 × 16 `ContactTable` the hot loop reads without bounds checks; full H and the local ΔH |
 | `monte_carlo` | RNG helpers, the acceptance rule, a single attempt (`State::attempt`, and `attempt_with` over a `Coupling`) |
 | `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |
 | `simulation` | The public `Simulation`: running, time, annealed copies, invariants, state hash |
-| `measurements` | Observables, the Crofton boundary estimator, CSV columns |
+| `measurements` | Observables, the Crofton boundary estimator, CSV columns (generated from the type names) |
 | `snapshot` | A serialisable lattice state |
 | `analysis` | Logarithmic fits and statistics across seeds |
 | `config` | `SimulationConfig`, `InitializationConfig`, `ProtocolConfig`: defaults and validation |
@@ -73,8 +74,12 @@ let yaml = project.to_yaml();                    // commented header, readable l
   the documented defaults, and misspelt fields are errors.
 * Options added after the first release (per-type target areas, `medium_nucleation_probability`,
   the equilibration overrides, `typing` and `light_side`, `initialization.region` and the
-  `morphogenesis` block) are omitted from the YAML while unset, so older projects are
-  written, and run, exactly as before.
+  `morphogenesis` block, `surface_constraint`, `cell_types`, `target_cell_areas`,
+  `type_fractions`, `gradients` and `type_transitions`) are omitted from the YAML while
+  unset, so older projects are written, and run, exactly as before.
+* Per-type maps are normalised when a project is read (`SimulationConfig::normalize`):
+  they list every declared type, in declaration order. For the default types this is the
+  layout of the former `{dark, light}` structs, so saved files are byte-identical.
 * `analysis` holds post-processing that does not affect the trajectory: `log_fits`
   (fit window and columns) and `summary_mcs` (the times reported by sweep summaries).
   It is omitted from the YAML when empty. Because it never changes a run,
@@ -115,7 +120,7 @@ Fig. 3). A `Model` exists only when a project enables one: the `morphogenesis` b
 | Energy function | every attempt | `terms::EnergyTerm`, implemented by the enum `Term` (haptotaxis, surface) |
 | (domain restriction) | every attempt | `terms::Constraint` (domain) |
 | Cell-change watcher | every accepted copy | `watchers::CellWatcher`, collected in `Trackers` (surface) |
-| Steppable | every whole MCS of the run | `steppables::Steppable`, implemented by the enum `Step` (domain growth, RD, secretion, differentiation, growth and division) |
+| Steppable | every whole MCS of the run | `steppables::Steppable`, implemented by the enum `Step` (domain growth, RD, secretion, the cell-type map `TypeTransitions`, growth and division) |
 | Stepper | every attempt | not used: structural changes happen only between MCS, through `CellEditor` |
 | Plugin | — | a project block that switches parts on |
 

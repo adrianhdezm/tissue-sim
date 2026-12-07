@@ -12,7 +12,7 @@ use std::collections::{HashSet, VecDeque};
 use crate::cell::{CellId, CellType, Cells};
 use crate::lattice::Lattice;
 use crate::monte_carlo::{SimRng, State, uniform_below};
-use crate::morphogenesis::{DifferentiationConfig, DomainConfig, GrowthConfig, SamConfig};
+use crate::morphogenesis::DomainConfig;
 use crate::neighborhood::BoundaryCondition;
 
 use super::World;
@@ -77,11 +77,22 @@ pub(crate) enum Step {
     /// `steps_per_mcs` reaction–diffusion steps on the integrated rows.
     ReactionDiffusion,
     /// SAM decays and is secreted by every site of a secreting cell.
-    Secretion(SamConfig),
-    /// Cells of type `from` whose mean activator exceeds `threshold` become `to`.
-    Differentiation(DifferentiationConfig),
+    Secretion {
+        /// Secretion per site per MCS, by type.
+        rate: [f64; CellType::MAX],
+        /// Fraction lost per MCS.
+        decay: f64,
+    },
+    /// The cell-type map: each cell takes the first row whose `from` is its type and
+    /// whose conditions all hold on the field means at the start of the step.
+    TypeTransitions(Vec<Transition>),
     /// Growing cells raise their target area; cells at twice it divide.
-    GrowthAndDivision(GrowthConfig),
+    GrowthAndDivision {
+        /// Doubling time of the target area, by type (≤ 0: does not grow).
+        doubling: [f64; CellType::MAX],
+        /// Growth pauses at or above this cell density.
+        target_density: Option<f64>,
+    },
 }
 
 impl Steppable for Step {
@@ -101,58 +112,127 @@ impl Steppable for Step {
                     rd.advance(lo, hi);
                 }
             }
-            Step::Secretion(sam) => {
-                let keep = 1.0 - sam.decay;
-                let rate = sam.secretion.by_index();
+            Step::Secretion { rate, decay } => {
+                let keep = 1.0 - decay;
                 let cells = editor.cells();
                 for (s, id) in editor.lattice().sites().iter().enumerate() {
                     let value = &mut world.sam[s];
-                    if sam.decay > 0.0 {
+                    if *decay > 0.0 {
                         *value *= keep;
                     }
                     *value += rate[cells.cell_type(*id).index()];
                 }
             }
-            Step::Differentiation(rule) => differentiate(rule, world, editor),
-            Step::GrowthAndDivision(growth) => grow_and_divide(growth, world, editor, rng),
+            Step::TypeTransitions(rows) => transition(rows, world, editor),
+            Step::GrowthAndDivision {
+                doubling,
+                target_density,
+            } => grow_and_divide(doubling, *target_density, world, editor, rng),
         }
     }
 }
 
-fn differentiate(rule: &DifferentiationConfig, world: &mut World, editor: &mut CellEditor<'_>) {
-    let Some(rd) = &world.rd else {
-        return;
-    };
+/// A field a transition condition reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FieldRef {
+    Activator,
+    Inhibitor,
+    Sam,
+    /// Index into [`World::gradients`].
+    Gradient(usize),
+}
+
+/// `mean(field) > threshold` (`above`) or `mean(field) < threshold`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Condition {
+    pub field: FieldRef,
+    pub above: bool,
+    pub threshold: f64,
+}
+
+/// One row of the cell-type map, with resolved types and fields.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Transition {
+    pub from: CellType,
+    pub to: CellType,
+    pub when: Vec<Condition>,
+}
+
+/// The value of a field at site `s`.
+fn field_at(world: &World, field: FieldRef, s: usize) -> f64 {
+    match field {
+        FieldRef::Activator | FieldRef::Inhibitor => {
+            let rd = world.rd.as_ref().expect("validated: reaction–diffusion");
+            let values = if field == FieldRef::Activator {
+                rd.activator()
+            } else {
+                rd.inhibitor()
+            };
+            rd.sample(values, world.lateral[s], world.distal[s])
+        }
+        FieldRef::Sam => world.sam[s],
+        FieldRef::Gradient(g) => world.gradient_at(g, s),
+    }
+}
+
+fn transition(rows: &[Transition], world: &mut World, editor: &mut CellEditor<'_>) {
+    // Sum of every field a condition reads, over the sites of each cell that some row
+    // may change; the means are those of the state at the start of the step.
+    let mut fields: Vec<FieldRef> = Vec::new();
+    let mut responds = [false; CellType::MAX];
+    for row in rows {
+        responds[row.from.index()] = true;
+        for c in &row.when {
+            if !fields.contains(&c.field) {
+                fields.push(c.field);
+            }
+        }
+    }
     let cells = editor.cells();
-    let mut sum = vec![0.0; cells.len()];
+    let mut sums = vec![vec![0.0; cells.len()]; fields.len()];
     for (s, id) in editor.lattice().sites().iter().enumerate() {
-        if cells.cell_type(*id) == rule.from {
-            sum[id.index()] += rd.sample(rd.activator(), world.lateral[s], world.distal[s]);
+        if responds[cells.cell_type(*id).index()] {
+            for (f, &field) in fields.iter().enumerate() {
+                sums[f][id.index()] += field_at(world, field, s);
+            }
         }
     }
     for id in (1..cells.len() as u32).map(CellId::new) {
         let cells = editor.cells();
         let area = cells.area(id);
-        if area > 0
-            && cells.cell_type(id) == rule.from
-            && sum[id.index()] / area as f64 > rule.threshold
+        if area == 0 {
+            continue;
+        }
+        let t = cells.cell_type(id);
+        let holds = |c: &Condition| {
+            let f = fields.iter().position(|&x| x == c.field).expect("listed");
+            let mean = sums[f][id.index()] / area as f64;
+            if c.above {
+                mean > c.threshold
+            } else {
+                mean < c.threshold
+            }
+        };
+        if let Some(row) = rows
+            .iter()
+            .find(|row| row.from == t && row.when.iter().all(holds))
         {
-            editor.set_type(id, rule.to);
+            editor.set_type(id, row.to);
             let extra = world.growth[id.index()].floor() as u32;
-            editor.set_target_area(id, world.target_areas[rule.to.index()] + extra);
+            editor.set_target_area(id, world.target_areas[row.to.index()] + extra);
             world.differentiations += 1;
         }
     }
 }
 
 fn grow_and_divide(
-    growth: &GrowthConfig,
+    doubling: &[f64; CellType::MAX],
+    target_density: Option<f64>,
     world: &mut World,
     editor: &mut CellEditor<'_>,
     rng: &mut SimRng,
 ) {
-    let doubling = growth.doubling_mcs.by_index();
-    let grow = match growth.target_density {
+    let grow = match target_density {
         None => true,
         Some(target) => {
             let lattice = editor.lattice();

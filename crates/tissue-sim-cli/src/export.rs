@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 use serde::Serialize;
-use tissue_sim_core::{Measurements, SimulationSnapshot};
+use tissue_sim_core::{CellTypes, Measurements, SimulationSnapshot};
 
 /// Writes pretty-printed JSON.
 pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
@@ -14,8 +14,12 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
 }
 
 /// Writes a measurement series as CSV (header + one row per sample).
-pub fn write_measurements_csv(path: &Path, series: &[Measurements]) -> io::Result<()> {
-    let mut text = Measurements::csv_header();
+pub fn write_measurements_csv(
+    path: &Path,
+    types: &CellTypes,
+    series: &[Measurements],
+) -> io::Result<()> {
+    let mut text = Measurements::csv_header_for(types);
     text.push('\n');
     for m in series {
         text.push_str(&m.csv_row());
@@ -33,12 +37,9 @@ pub struct Table {
 
 impl Table {
     /// Builds a table from in-memory measurements.
-    pub fn from_measurements(series: &[Measurements]) -> Self {
+    pub fn from_measurements(types: &CellTypes, series: &[Measurements]) -> Self {
         Self {
-            columns: Measurements::columns()
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            columns: Measurements::columns_for(types),
             rows: series.iter().map(Measurements::values).collect(),
         }
     }
@@ -100,6 +101,25 @@ pub mod palette {
     pub const MEDIUM: [u8; 3] = [255, 255, 255];
     /// Cell boundaries.
     pub const OUTLINE: [u8; 3] = [112, 112, 112];
+    /// Types declared after the first two, in order (cycled).
+    pub const MORE: [[u8; 3]; 6] = [
+        [31, 119, 180],
+        [214, 39, 40],
+        [44, 160, 44],
+        [148, 103, 189],
+        [255, 127, 14],
+        [140, 86, 75],
+    ];
+
+    /// Colour of the biological type with code `code` (≥ 1): dark, light, then
+    /// [`MORE`].
+    pub fn of_type(code: u8) -> [u8; 3] {
+        match code {
+            1 => DARK,
+            2 => LIGHT,
+            c => MORE[(c as usize - 3) % MORE.len()],
+        }
+    }
 }
 
 /// Rectangle of lattice sites `[x0, x1) × [y0, y1)`.
@@ -175,9 +195,8 @@ pub fn render_rgb(
             let x = crop.x0 + px / scale;
             let id = id_at(x, y);
             let mut colour = match s.cell_types[id as usize] {
-                1 => palette::DARK,
-                2 => palette::LIGHT,
-                _ => palette::MEDIUM,
+                0 => palette::MEDIUM,
+                code => palette::of_type(code),
             };
             if outlines && scale >= 2 {
                 let right_edge = px % scale == scale - 1 && x + 1 < s.width;
@@ -293,6 +312,7 @@ mod tests {
             annealing_mcs: 0,
             lattice: vec![0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0],
             cell_types: vec![0, 1, 2],
+            type_names: tissue_sim_core::default_type_names(),
         }
     }
 

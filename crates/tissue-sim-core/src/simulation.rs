@@ -86,8 +86,8 @@ impl Simulation {
         if let Some(l) = init.equilibration_lambda_area {
             self.params.lambda_area = l;
         }
-        if let Some(m) = init.equilibration_adhesion_matrix {
-            self.params.adhesion = m;
+        if let Some(m) = &init.equilibration_adhesion_matrix {
+            self.params.contact = m.table();
         }
     }
 
@@ -98,7 +98,8 @@ impl Simulation {
         let init = &self.config.initialization;
         match init.typing {
             CellTyping::Random => {
-                assign_types(&mut self.state.cells, init.dark_fraction, &mut self.rng)
+                let fractions = self.config.type_fraction_list();
+                assign_types(&mut self.state.cells, &fractions, &mut self.rng)
             }
             CellTyping::ByPosition => assign_types_by_position(
                 &mut self.state.cells,
@@ -107,8 +108,8 @@ impl Simulation {
                 init.light_side,
             ),
         }
-        let areas = CellType::ALL.map(|t| self.config.target_area(t));
-        self.state.cells.set_target_areas(areas);
+        let areas = self.config.target_areas();
+        self.state.cells.set_target_areas(&areas);
         self.equilibration_attempts = self.attempts;
         self.attempts = 0;
         self.accepted = 0;
@@ -253,7 +254,7 @@ impl Simulation {
             &self.state.lattice,
             &self.state.cells,
             &self.state.neighbors,
-            &self.params.adhesion,
+            &self.params.contact,
             self.params.lambda_area,
         );
         if let Some(model) = &self.model {
@@ -292,7 +293,7 @@ impl Simulation {
 
     /// Names of the continuous fields of the morphogenesis extension (`activator`,
     /// `inhibitor`, `sam`), empty without it.
-    pub fn field_names(&self) -> Vec<&'static str> {
+    pub fn field_names(&self) -> Vec<String> {
         self.model.as_ref().map_or(Vec::new(), |m| m.field_names())
     }
 
@@ -304,6 +305,11 @@ impl Simulation {
     /// Current length of the morphogenesis domain (`None` without the extension).
     pub fn domain_length(&self) -> Option<f64> {
         self.model.as_ref()?.domain_length()
+    }
+
+    /// The cell types of the configuration.
+    pub fn types(&self) -> crate::cell::CellTypes {
+        self.config.types()
     }
 
     /// Configuration in effect (reflects runtime temperature/λ changes).
@@ -375,7 +381,7 @@ impl Simulation {
 
     /// Cell types as `u8` codes ([`CellType::index`]), indexed by cell id.
     pub fn cell_type_codes(&self) -> Vec<u8> {
-        self.state.cells.types().iter().map(|t| *t as u8).collect()
+        self.state.cells.types().iter().map(|t| t.code()).collect()
     }
 
     /// 64-bit FNV-1a digest of the lattice, cell types and counters; used to compare
@@ -386,7 +392,7 @@ impl Simulation {
             hash.write(&id.get().to_le_bytes());
         }
         for t in self.state.cells.types() {
-            hash.write(&[*t as u8]);
+            hash.write(&[t.code()]);
         }
         hash.write(&self.attempts.to_le_bytes());
         hash.write(&self.accepted.to_le_bytes());
@@ -568,6 +574,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn local_delta_matches_full_recomputation_with_four_types() {
+        use crate::type_map::TypeMap;
+        for (seed, nb) in [Neighborhood::Moore, Neighborhood::VonNeumann]
+            .into_iter()
+            .enumerate()
+        {
+            let mut config = small_config(seed as u64 + 300);
+            config.neighborhood = nb;
+            config.cell_types = ["a", "b", "c", "d"].map(str::to_owned).to_vec();
+            config.adhesion_matrix = crate::hamiltonian::AdhesionMatrix::new([
+                [0.0, 15.5, 16.25, 14.0, 12.5],
+                [15.5, 2.0, 10.75, 9.0, 8.25],
+                [16.25, 10.75, 13.5, 7.5, 6.0],
+                [14.0, 9.0, 7.5, 3.25, 11.0],
+                [12.5, 8.25, 6.0, 11.0, 5.5],
+            ]);
+            config.initialization.type_fractions =
+                TypeMap::from_pairs([("a", 0.25), ("b", 0.25), ("c", 0.25), ("d", 0.25)]);
+            config.target_cell_areas = TypeMap::from_pairs([("c", 30), ("d", 50)]);
+            config.validate().unwrap();
+            let mut sim = Simulation::new(config).unwrap();
+            let mut rng = SimRng::seed_from_u64(seed as u64);
+            for round in 0..10 {
+                sim.run_attempts(5_000);
+                let n_sites = sim.lattice().len() as u32;
+                let n_cells = sim.cells().len() as u32;
+                for _ in 0..50 {
+                    let site = uniform_below(&mut rng, n_sites) as usize;
+                    let new = CellId::new(uniform_below(&mut rng, n_cells));
+                    assert_local_matches_global(&sim, site, new);
+                }
+                assert!(sim.verify_invariants().is_ok(), "round {round}");
+            }
+            let used: std::collections::BTreeSet<u8> = sim.cell_type_codes().into_iter().collect();
+            assert_eq!(used.into_iter().collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        }
+    }
+
     /// Every combination of extension terms, on every neighbourhood and boundary: the
     /// local ΔH equals the change of the full H, accepted ΔH add up to the change of H,
     /// and every watcher equals its recomputation.
@@ -577,23 +622,14 @@ mod tests {
         use crate::morphogenesis::{MorphogenesisConfig, SamConfig, TypeValues};
         let surface = || SurfaceConstraintConfig {
             lambda: 0.35,
-            target: TypeValues {
-                dark: 21.5,
-                light: 30.0,
-            },
+            target: TypeValues::from_pairs([("dark", 21.5), ("light", 30.0)]),
         };
         let haptotaxis = || MorphogenesisConfig {
             sam: Some(SamConfig {
-                secretion: TypeValues {
-                    dark: 0.4,
-                    light: 0.1,
-                },
+                secretion: TypeValues::from_pairs([("dark", 0.4), ("light", 0.1)]),
                 decay: 0.02,
             }),
-            haptotaxis: TypeValues {
-                dark: 2.5,
-                light: -0.75,
-            },
+            haptotaxis: TypeValues::from_pairs([("dark", 2.5), ("light", -0.75)]),
             ..MorphogenesisConfig::default()
         };
         let mut seed = 500;
@@ -671,10 +707,7 @@ mod tests {
         let free = run(None);
         let constrained = run(Some(SurfaceConstraintConfig {
             lambda: 2.0,
-            target: TypeValues {
-                dark: 10.0,
-                light: 10.0,
-            },
+            target: TypeValues::from_pairs([("dark", 10.0), ("light", 10.0)]),
         }));
         assert!(constrained < free, "{constrained} vs {free}");
     }
@@ -685,16 +718,10 @@ mod tests {
         let mut config = small_config(31);
         config.morphogenesis = Some(MorphogenesisConfig {
             sam: Some(SamConfig {
-                secretion: TypeValues {
-                    dark: 0.7,
-                    light: 0.2,
-                },
+                secretion: TypeValues::from_pairs([("dark", 0.7), ("light", 0.2)]),
                 decay: 0.05,
             }),
-            haptotaxis: TypeValues {
-                dark: 3.5,
-                light: -1.25,
-            },
+            haptotaxis: TypeValues::from_pairs([("dark", 3.5), ("light", -1.25)]),
             ..MorphogenesisConfig::default()
         });
         let mut sim = Simulation::new(config).unwrap();

@@ -36,15 +36,29 @@
 //! Fields documented as *extension* (neighbour-number statistics and fragmented cells) are
 //! extensions beyond the observables of the original model.
 
-use serde::{Deserialize, Serialize};
+use serde::ser::SerializeMap;
+use serde::{Serialize, Serializer};
 
-use crate::cell::{CellId, CellType};
+use crate::cell::{CellId, CellType, CellTypes};
 use crate::lattice::Lattice;
 use crate::neighborhood::BoundaryCondition;
 use crate::simulation::Simulation;
 
 /// Snapshot of every observable at one instant.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Per-type observables have one column per declared cell type, named after it. For the
+/// default types (`dark`, `light`) the columns are, in order:
+///
+/// ```text
+/// dark_cells, light_cells, …, mean_area_dark, mean_area_light,
+/// boundary_dark_dark, boundary_light_light, boundary_dark_light,
+/// boundary_dark_medium, boundary_light_medium, boundary_total,
+/// fraction_dark_dark, …, fraction_light_medium
+/// ```
+///
+/// With more types, boundary categories list homotypic pairs in declaration order, then
+/// heterotypic pairs `a < b` in declaration order, then type–medium pairs.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Measurements {
     /// Monte Carlo time (MCS) since the start of sorting.
     pub mcs: f64,
@@ -70,47 +84,28 @@ pub struct Measurements {
 
     /// Cells occupying at least one site.
     pub active_cells: u32,
-    /// Active dark cells.
-    pub dark_cells: u32,
-    /// Active light cells.
-    pub light_cells: u32,
+    /// Active cells per type, in declaration order (`<type>_cells`).
+    pub cells_by_type: Vec<u32>,
     /// Cells whose area reached zero.
     pub disappeared_cells: u32,
     /// Mean area of active cells.
     pub mean_area: f64,
     /// Population variance of active-cell areas.
     pub area_variance: f64,
-    /// Mean area of active dark cells (0 if none).
-    pub mean_area_dark: f64,
-    /// Mean area of active light cells (0 if none).
-    pub mean_area_light: f64,
+    /// Mean area of the active cells of each type, 0 if none (`mean_area_<type>`).
+    pub mean_area_by_type: Vec<f64>,
 
-    /// Dark–dark (homotypic) boundary length.
-    pub boundary_dark_dark: f64,
-    /// Light–light (homotypic) boundary length.
-    pub boundary_light_light: f64,
-    /// Dark–light (heterotypic) boundary length.
-    pub boundary_dark_light: f64,
-    /// Dark–medium (edge) boundary length.
-    pub boundary_dark_medium: f64,
-    /// Light–medium (edge) boundary length.
-    pub boundary_light_medium: f64,
-    /// Sum of the five categories.
+    /// Boundary length per category, in [`boundary_categories`] order
+    /// (`boundary_<a>_<b>`).
+    pub boundaries: Vec<f64>,
+    /// Sum of every category.
     pub boundary_total: f64,
-    /// `boundary_dark_dark / boundary_total` (0 if the total is 0).
-    pub fraction_dark_dark: f64,
-    /// `boundary_light_light / boundary_total`.
-    pub fraction_light_light: f64,
-    /// `boundary_dark_light / boundary_total`.
-    pub fraction_dark_light: f64,
-    /// `boundary_dark_medium / boundary_total`.
-    pub fraction_dark_medium: f64,
-    /// `boundary_light_medium / boundary_total`.
-    pub fraction_light_medium: f64,
+    /// Each boundary over the total, 0 if the total is 0 (`fraction_<a>_<b>`).
+    pub fractions: Vec<f64>,
 
     /// Sites not occupied by the medium.
     pub aggregate_area: u64,
-    /// Aggregate–medium boundary length (dark–medium + light–medium).
+    /// Aggregate–medium boundary length (the sum of the type–medium categories).
     pub aggregate_perimeter: f64,
 
     /// *Extension.* Active cells with no medium contact.
@@ -122,6 +117,39 @@ pub struct Measurements {
     pub neighbor_mu2: f64,
     /// *Extension.* Cells whose sites form more than one 4-connected component.
     pub fragmented_cells: u32,
+
+    /// Names of the biological cell types, in declaration order.
+    types: Vec<String>,
+}
+
+/// The boundary categories of `types`: homotypic pairs in declaration order, heterotypic
+/// pairs `a < b`, then type–medium pairs (`(t, medium)`).
+pub fn boundary_categories(types: &CellTypes) -> Vec<(CellType, CellType)> {
+    let bio: Vec<CellType> = types.biological().collect();
+    let mut out: Vec<(CellType, CellType)> = bio.iter().map(|&t| (t, t)).collect();
+    for (i, &a) in bio.iter().enumerate() {
+        for &b in &bio[i + 1..] {
+            out.push((a, b));
+        }
+    }
+    out.extend(bio.iter().map(|&t| (t, CellType::Medium)));
+    out
+}
+
+/// A column value: integer counters are written as JSON integers.
+#[derive(Clone, Copy)]
+enum Value {
+    Real(f64),
+    Count(u64),
+}
+
+impl Value {
+    fn as_f64(self) -> f64 {
+        match self {
+            Value::Real(v) => v,
+            Value::Count(v) => v as f64,
+        }
+    }
 }
 
 impl Measurements {
@@ -131,10 +159,14 @@ impl Measurements {
         let cells = sim.cells();
         let energy = sim.energy();
         let boundary = sim.config().boundary_condition;
+        let types = sim.types();
+        let n = types.len();
 
         // Cell populations and areas.
-        let (mut active, mut dark, mut light, mut gone) = (0u32, 0u32, 0u32, 0u32);
-        let (mut sum, mut sum_sq, mut sum_dark, mut sum_light) = (0.0, 0.0, 0.0, 0.0);
+        let (mut active, mut gone) = (0u32, 0u32);
+        let (mut sum, mut sum_sq) = (0.0, 0.0);
+        let mut count = vec![0u32; n];
+        let mut type_sum = vec![0.0; n];
         for id in cells.ids() {
             let a = cells.area(id) as f64;
             if a == 0.0 {
@@ -144,17 +176,10 @@ impl Measurements {
             active += 1;
             sum += a;
             sum_sq += a * a;
-            match cells.cell_type(id) {
-                CellType::Dark => {
-                    dark += 1;
-                    sum_dark += a;
-                }
-                CellType::Light => {
-                    light += 1;
-                    sum_light += a;
-                }
-                CellType::Medium => unreachable!("only id 0 is medium"),
-            }
+            let t = cells.cell_type(id);
+            debug_assert!(t != CellType::Medium, "only id 0 is medium");
+            count[t.index() - 1] += 1;
+            type_sum[t.index() - 1] += a;
         }
         let mean = ratio(sum, active as f64);
         let variance = if active > 0 {
@@ -164,10 +189,10 @@ impl Measurements {
         };
 
         // Boundary lengths (weighted 8-neighbour pairs) and contact graph (axial pairs).
-        let mut axial = [[0u64; CellType::COUNT]; CellType::COUNT];
-        let mut diagonal = [[0u64; CellType::COUNT]; CellType::COUNT];
+        let mut axial = [[0u64; CellType::MAX]; CellType::MAX];
+        let mut diagonal = [[0u64; CellType::MAX]; CellType::MAX];
         let mut contacts: Vec<Vec<u32>> = vec![Vec::new(); cells.len()];
-        let tally = |a: usize, b: usize, counts: &mut [[u64; CellType::COUNT]; CellType::COUNT]| {
+        let tally = |a: usize, b: usize, counts: &mut [[u64; CellType::MAX]; CellType::MAX]| {
             let (ia, ib) = (lattice.get(a), lattice.get(b));
             if ia == ib {
                 return None;
@@ -185,21 +210,18 @@ impl Measurements {
         for_each_pair(lattice, boundary, &DIAGONAL_HALF, |a, b| {
             tally(a, b, &mut diagonal);
         });
-        let length = |i: usize, j: usize| {
+        let length = |a: CellType, b: CellType| {
+            let (i, j) = (a.index().min(b.index()), a.index().max(b.index()));
             AXIAL_WEIGHT * axial[i][j] as f64 + DIAGONAL_WEIGHT * diagonal[i][j] as f64
         };
-        let (m, d, l) = (
-            CellType::Medium.index(),
-            CellType::Dark.index(),
-            CellType::Light.index(),
-        );
-        let dd = length(d, d);
-        let ll = length(l, l);
-        let dl = length(d, l);
-        let dm = length(m, d);
-        let lm = length(m, l);
-        let total = dd + ll + dl + dm + lm;
-        let frac = |x: f64| ratio(x, total);
+        let categories = boundary_categories(&types);
+        let boundaries: Vec<f64> = categories.iter().map(|&(a, b)| length(a, b)).collect();
+        // Summed left to right, as the legacy `dd + ll + dl + dm + lm`.
+        let total = boundaries.iter().fold(0.0, |acc, b| acc + b);
+        let fractions = boundaries.iter().map(|&b| ratio(b, total)).collect();
+        let perimeter = boundaries[boundaries.len() - n..]
+            .iter()
+            .fold(0.0, |acc, b| acc + b);
 
         // Neighbour-number statistics of interior cells.
         let mut counts = Vec::new();
@@ -232,50 +254,153 @@ impl Measurements {
             energy_adhesion: energy.adhesion,
             energy_area: energy.area,
             active_cells: active,
-            dark_cells: dark,
-            light_cells: light,
+            mean_area_by_type: (0..n)
+                .map(|i| ratio(type_sum[i], count[i] as f64))
+                .collect(),
+            cells_by_type: count,
             disappeared_cells: gone,
             mean_area: mean,
             area_variance: variance,
-            mean_area_dark: ratio(sum_dark, dark as f64),
-            mean_area_light: ratio(sum_light, light as f64),
-            boundary_dark_dark: dd,
-            boundary_light_light: ll,
-            boundary_dark_light: dl,
-            boundary_dark_medium: dm,
-            boundary_light_medium: lm,
+            boundaries,
             boundary_total: total,
-            fraction_dark_dark: frac(dd),
-            fraction_light_light: frac(ll),
-            fraction_dark_light: frac(dl),
-            fraction_dark_medium: frac(dm),
-            fraction_light_medium: frac(lm),
+            fractions,
             aggregate_area: lattice.len() as u64 - cells.area(CellId::MEDIUM) as u64,
-            aggregate_perimeter: dm + lm,
+            aggregate_perimeter: perimeter,
             interior_cells: counts.len() as u32,
             mean_neighbors: mean_n,
             neighbor_mu2: mu2,
             fragmented_cells: fragmented_cells(sim),
+            types: types.names().to_vec(),
         }
     }
 
-    /// Column names, in the order of [`Measurements::values`].
-    pub fn columns() -> Vec<&'static str> {
-        Self::fields_of(&Self::zero())
+    /// Names of the biological cell types the per-type columns refer to.
+    pub fn type_names(&self) -> &[String] {
+        &self.types
+    }
+
+    /// Column names for the cell types `types`, in the order of [`Measurements::values`].
+    pub fn columns_for(types: &CellTypes) -> Vec<String> {
+        let names: Vec<String> = types
+            .biological()
+            .map(|t| types.name(t).to_owned())
+            .collect();
+        let pairs: Vec<String> = boundary_categories(types)
             .iter()
-            .map(|(k, _)| *k)
-            .collect()
+            .map(|&(a, b)| format!("{}_{}", types.name(a), types.name(b)))
+            .collect();
+        let mut cols: Vec<String> = Vec::new();
+        let mut push = |s: &str| cols.push(s.to_owned());
+        for c in [
+            "mcs",
+            "attempts",
+            "accepted",
+            "acceptance_rate",
+            "annealing_mcs",
+            "temperature",
+            "lambda_area",
+            "energy_total",
+            "energy_adhesion",
+            "energy_area",
+            "active_cells",
+        ] {
+            push(c);
+        }
+        for t in &names {
+            push(&format!("{t}_cells"));
+        }
+        for c in ["disappeared_cells", "mean_area", "area_variance"] {
+            push(c);
+        }
+        for t in &names {
+            push(&format!("mean_area_{t}"));
+        }
+        for p in &pairs {
+            push(&format!("boundary_{p}"));
+        }
+        push("boundary_total");
+        for p in &pairs {
+            push(&format!("fraction_{p}"));
+        }
+        for c in [
+            "aggregate_area",
+            "aggregate_perimeter",
+            "interior_cells",
+            "mean_neighbors",
+            "neighbor_mu2",
+            "fragmented_cells",
+        ] {
+            push(c);
+        }
+        cols
+    }
+
+    /// Column names of the default cell types (`dark`, `light`).
+    pub fn default_columns() -> Vec<String> {
+        Self::columns_for(&CellTypes::default())
+    }
+
+    /// Column names of this snapshot, in the order of [`Measurements::values`].
+    pub fn columns(&self) -> Vec<String> {
+        Self::columns_for(&CellTypes::new(self.types.clone()))
+    }
+
+    fn raw_values(&self) -> Vec<Value> {
+        use Value::{Count, Real};
+        let mut v = vec![
+            Real(self.mcs),
+            Count(self.attempts),
+            Count(self.accepted),
+            Real(self.acceptance_rate),
+            Count(self.annealing_mcs as u64),
+            Real(self.temperature),
+            Real(self.lambda_area),
+            Real(self.energy_total),
+            Real(self.energy_adhesion),
+            Real(self.energy_area),
+            Count(self.active_cells as u64),
+        ];
+        v.extend(self.cells_by_type.iter().map(|&c| Count(c as u64)));
+        v.extend([
+            Count(self.disappeared_cells as u64),
+            Real(self.mean_area),
+            Real(self.area_variance),
+        ]);
+        v.extend(self.mean_area_by_type.iter().map(|&a| Real(a)));
+        v.extend(self.boundaries.iter().map(|&b| Real(b)));
+        v.push(Real(self.boundary_total));
+        v.extend(self.fractions.iter().map(|&f| Real(f)));
+        v.extend([
+            Count(self.aggregate_area),
+            Real(self.aggregate_perimeter),
+            Count(self.interior_cells as u64),
+            Real(self.mean_neighbors),
+            Real(self.neighbor_mu2),
+            Count(self.fragmented_cells as u64),
+        ]);
+        v
     }
 
     /// Values as `f64`, in the order of [`Measurements::columns`]. Integer counters are
     /// exact up to 2^53.
     pub fn values(&self) -> Vec<f64> {
-        Self::fields_of(self).iter().map(|(_, v)| *v).collect()
+        self.raw_values().into_iter().map(Value::as_f64).collect()
     }
 
-    /// CSV header line (no trailing newline).
+    /// The value of one column, if it exists.
+    pub fn get(&self, column: &str) -> Option<f64> {
+        let i = self.columns().iter().position(|c| c == column)?;
+        Some(self.values()[i])
+    }
+
+    /// CSV header line of the default cell types (no trailing newline).
     pub fn csv_header() -> String {
-        Self::columns().join(",")
+        Self::default_columns().join(",")
+    }
+
+    /// CSV header line for the cell types `types` (no trailing newline).
+    pub fn csv_header_for(types: &CellTypes) -> String {
+        Self::columns_for(types).join(",")
     }
 
     /// CSV data line (no trailing newline).
@@ -287,70 +412,25 @@ impl Measurements {
             .join(",")
     }
 
-    fn fields_of(m: &Self) -> Vec<(&'static str, f64)> {
-        vec![
-            ("mcs", m.mcs),
-            ("attempts", m.attempts as f64),
-            ("accepted", m.accepted as f64),
-            ("acceptance_rate", m.acceptance_rate),
-            ("annealing_mcs", m.annealing_mcs as f64),
-            ("temperature", m.temperature),
-            ("lambda_area", m.lambda_area),
-            ("energy_total", m.energy_total),
-            ("energy_adhesion", m.energy_adhesion),
-            ("energy_area", m.energy_area),
-            ("active_cells", m.active_cells as f64),
-            ("dark_cells", m.dark_cells as f64),
-            ("light_cells", m.light_cells as f64),
-            ("disappeared_cells", m.disappeared_cells as f64),
-            ("mean_area", m.mean_area),
-            ("area_variance", m.area_variance),
-            ("mean_area_dark", m.mean_area_dark),
-            ("mean_area_light", m.mean_area_light),
-            ("boundary_dark_dark", m.boundary_dark_dark),
-            ("boundary_light_light", m.boundary_light_light),
-            ("boundary_dark_light", m.boundary_dark_light),
-            ("boundary_dark_medium", m.boundary_dark_medium),
-            ("boundary_light_medium", m.boundary_light_medium),
-            ("boundary_total", m.boundary_total),
-            ("fraction_dark_dark", m.fraction_dark_dark),
-            ("fraction_light_light", m.fraction_light_light),
-            ("fraction_dark_light", m.fraction_dark_light),
-            ("fraction_dark_medium", m.fraction_dark_medium),
-            ("fraction_light_medium", m.fraction_light_medium),
-            ("aggregate_area", m.aggregate_area as f64),
-            ("aggregate_perimeter", m.aggregate_perimeter),
-            ("interior_cells", m.interior_cells as f64),
-            ("mean_neighbors", m.mean_neighbors),
-            ("neighbor_mu2", m.neighbor_mu2),
-            ("fragmented_cells", m.fragmented_cells as f64),
-        ]
-    }
-
-    fn zero() -> Self {
-        serde_json::from_value(serde_json::json!({
-            "mcs": 0.0, "attempts": 0, "accepted": 0, "acceptance_rate": 0.0,
-            "annealing_mcs": 0, "temperature": 0.0, "lambda_area": 0.0,
-            "energy_total": 0.0, "energy_adhesion": 0.0, "energy_area": 0.0,
-            "active_cells": 0, "dark_cells": 0, "light_cells": 0, "disappeared_cells": 0,
-            "mean_area": 0.0, "area_variance": 0.0, "mean_area_dark": 0.0, "mean_area_light": 0.0,
-            "boundary_dark_dark": 0.0, "boundary_light_light": 0.0, "boundary_dark_light": 0.0,
-            "boundary_dark_medium": 0.0, "boundary_light_medium": 0.0, "boundary_total": 0.0,
-            "fraction_dark_dark": 0.0, "fraction_light_light": 0.0, "fraction_dark_light": 0.0,
-            "fraction_dark_medium": 0.0, "fraction_light_medium": 0.0,
-            "aggregate_area": 0, "aggregate_perimeter": 0.0, "interior_cells": 0,
-            "mean_neighbors": 0.0, "neighbor_mu2": 0.0, "fragmented_cells": 0
-        }))
-        .expect("zero measurements")
-    }
-
-    /// Sum of the five normalised boundary fractions (1 whenever the total is non-zero).
+    /// Sum of the normalised boundary fractions (1 whenever the total is non-zero).
     pub fn fraction_sum(&self) -> f64 {
-        self.fraction_dark_dark
-            + self.fraction_light_light
-            + self.fraction_dark_light
-            + self.fraction_dark_medium
-            + self.fraction_light_medium
+        self.fractions.iter().fold(0.0, |acc, f| acc + f)
+    }
+}
+
+impl Serialize for Measurements {
+    /// A flat object whose keys are [`Measurements::columns`], in order.
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let cols = self.columns();
+        let vals = self.raw_values();
+        let mut map = serializer.serialize_map(Some(cols.len()))?;
+        for (k, v) in cols.iter().zip(vals) {
+            match v {
+                Value::Real(x) => map.serialize_entry(k, &x)?,
+                Value::Count(x) => map.serialize_entry(k, &x)?,
+            }
+        }
+        map.end()
     }
 }
 
@@ -481,7 +561,11 @@ mod tests {
         let sim = tiny();
         let m = sim.measurements();
         assert_eq!(m.active_cells, 16);
-        assert_eq!(m.dark_cells + m.light_cells, 16);
+        assert_eq!(m.cells_by_type.iter().sum::<u32>(), 16);
+        assert_eq!(
+            m.get("dark_cells").unwrap() + m.get("light_cells").unwrap(),
+            16.0
+        );
         assert_eq!(m.aggregate_area, 625);
         // Square of side 25: 100 axial crossings, 4·50 − 4 diagonal crossings.
         let perimeter = 100.0 * AXIAL_WEIGHT + 196.0 * DIAGONAL_WEIGHT;
@@ -489,7 +573,7 @@ mod tests {
         assert!((m.aggregate_perimeter / 100.0 - response(0.0)).abs() < 0.02);
         // Internal boundaries: three full lines in each direction, 150 in total, up to
         // junction corrections.
-        let internal = m.boundary_dark_dark + m.boundary_light_light + m.boundary_dark_light;
+        let internal = m.boundaries[0] + m.boundaries[1] + m.boundaries[2];
         let straight = 150.0 * response(0.0);
         assert!(
             internal < straight && internal > 0.9 * straight,
@@ -549,7 +633,7 @@ mod tests {
             }
             assert_eq!(
                 m.aggregate_perimeter,
-                m.boundary_dark_medium + m.boundary_light_medium
+                m.get("boundary_dark_medium").unwrap() + m.get("boundary_light_medium").unwrap()
             );
         }
     }
@@ -557,23 +641,57 @@ mod tests {
     #[test]
     fn csv_columns_match_values() {
         let m = tiny().measurements();
-        assert_eq!(Measurements::columns().len(), m.values().len());
+        assert_eq!(m.columns(), Measurements::default_columns());
+        assert_eq!(m.columns().len(), m.values().len());
         assert_eq!(
             Measurements::csv_header().split(',').count(),
             m.values().len()
         );
-        // JSON keys are in the same order as the CSV columns.
-        let json = serde_json::to_value(&m).unwrap();
-        let keys: Vec<&str> = json
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(|k| k.as_str())
+        // JSON keys are in the same order as the CSV columns; counters are integers.
+        let json = serde_json::to_string(&m).unwrap();
+        let mut at = 0;
+        for c in m.columns() {
+            let key = format!("\"{c}\":");
+            at += json[at..]
+                .find(&key)
+                .unwrap_or_else(|| panic!("{c} missing or out of order"));
+        }
+        assert!(json.contains("\"active_cells\":16,"));
+        // The default columns are those of the two-type model (Graner & Glazier 1992).
+        assert_eq!(
+            Measurements::csv_header(),
+            "mcs,attempts,accepted,acceptance_rate,annealing_mcs,temperature,lambda_area,\
+             energy_total,energy_adhesion,energy_area,active_cells,dark_cells,light_cells,\
+             disappeared_cells,mean_area,area_variance,mean_area_dark,mean_area_light,\
+             boundary_dark_dark,boundary_light_light,boundary_dark_light,boundary_dark_medium,\
+             boundary_light_medium,boundary_total,fraction_dark_dark,fraction_light_light,\
+             fraction_dark_light,fraction_dark_medium,fraction_light_medium,aggregate_area,\
+             aggregate_perimeter,interior_cells,mean_neighbors,neighbor_mu2,fragmented_cells"
+        );
+    }
+
+    #[test]
+    fn three_types_have_a_column_per_category() {
+        let types = CellTypes::new(vec!["a".into(), "b".into(), "c".into()]);
+        let cols = Measurements::columns_for(&types);
+        let boundary: Vec<&str> = cols
+            .iter()
+            .filter(|c| c.starts_with("boundary_") && *c != "boundary_total")
+            .map(String::as_str)
             .collect();
-        let mut sorted_cols = Measurements::columns();
-        sorted_cols.sort();
-        let mut sorted_keys = keys.clone();
-        sorted_keys.sort();
-        assert_eq!(sorted_cols, sorted_keys);
+        assert_eq!(
+            boundary,
+            [
+                "boundary_a_a",
+                "boundary_b_b",
+                "boundary_c_c",
+                "boundary_a_b",
+                "boundary_a_c",
+                "boundary_b_c",
+                "boundary_a_medium",
+                "boundary_b_medium",
+                "boundary_c_medium"
+            ]
+        );
     }
 }

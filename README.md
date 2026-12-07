@@ -120,6 +120,13 @@ block adds the CompuCell sub-models, each optional: `domain`, `reaction_diffusio
 the commented [limb project](projects/izaguirre-2004/izaguirre-2004-limb.yaml).
 `simulation.surface_constraint: {lambda, target: {dark, light}}` adds CompuCell3D's
 surface term ([§10](docs/mathematical-model.md#10-surface-constraint-cickovski-et-al-2005)).
+`simulation.cell_types: [a, b, c]` declares named cell types (default `[dark, light]`):
+the adhesion matrix then has one row per type after the medium, per-type values are maps
+keyed by name (`target_cell_areas`, `initialization.type_fractions`), and measurement
+columns follow the names (`a_cells`, `fraction_a_b`, …).
+`morphogenesis.gradients` and `morphogenesis.type_transitions` add prescribed fields and
+a cell-type map
+([§11](docs/mathematical-model.md#11-named-cell-types-and-the-cell-type-map)).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.

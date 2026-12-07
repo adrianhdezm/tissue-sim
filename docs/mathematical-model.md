@@ -19,7 +19,8 @@ Each statement below carries one of four provenance tags:
 * A *cell* is the set of sites that share a spin. Cells need not be simply connected **[P]**.
 * Each spin has a type τ(σ) ∈ {M, d, l}: medium, dark (high cohesivity), light (low
   cohesivity) **[P]**. Spin 0 is the medium, a single unconstrained "cell" **[A]**. In
-  the paper the medium is one cell with its own type **[P]**.
+  the paper the medium is one cell with its own type **[P]**. Projects may declare other
+  or more types (§11) **[E]**.
 * Cell areas a(σ) are the number of sites with spin σ **[P]**.
 
 ## 2. Hamiltonian
@@ -242,7 +243,8 @@ the initial aggregate or the T = 0 annealing of a measured copy **[A]**, in this
 3. SAM decay and secretion;
 4. **differentiation** (Algorithm 4 **[P]**): a cell of type `from` whose *mean
    activator over its sites* exceeds `threshold` becomes type `to` **[A]**, keeping any
-   growth it had;
+   growth it had. It is the first row of the cell-type map (§11.3), followed by any
+   `type_transitions`;
 5. **growth and division** (Algorithm 3 **[P]**): if the cell density (occupied sites /
    domain sites) is below `target_density` **[A]**, every cell of a type with doubling
    time τ_d > 0 raises its target area by A/τ_d per MCS up to 2A **[A]**. A cell whose
@@ -283,3 +285,76 @@ H_surface = λ_s Σ_{σ ≠ medium} (s(σ) − S_τ(σ))²
 * The surfaces are kept incrementally by a cell watcher and checked against a full
   recount by `verify_invariants`.
 
+
+## 11. Named cell types and the cell-type map
+
+### 11.1 Cell types
+
+`simulation.cell_types` lists the biological types by name, at most 15 **[E]**. The
+default is `[dark, light]`, the types of Graner & Glazier (1992); a project that does not
+list them reads, runs and saves exactly as before.
+
+* Type k ≥ 1 is the k-th name; the medium is type 0. Names use `a–z`, `0–9` and `_`, and
+  `medium` is reserved.
+* `adhesion_matrix` has n + 1 rows: the medium, then the types in order. It must be
+  symmetric.
+* Per-type values are maps from names to values: `target_cell_areas`, `haptotaxis`,
+  `sam.secretion`, `growth.doubling_mcs`, `surface_constraint.target`. Types that a map
+  does not list take its default (0, or `target_cell_area` for areas). Saved projects list
+  every declared type, in declaration order.
+* `initialization.type_fractions` gives the fraction of each type after equilibration
+  (it must sum to 1, and is required with more than two types). Cell k of the shuffled
+  order takes the type whose cumulative count, ⌊N·Σ f + ½⌋, first exceeds k. For two
+  types this is exactly the rule of `dark_fraction` **[D]**.
+* `initialization.equilibration_cell_type` defaults to `dark`, which stands for the first
+  declared type when there is no `dark` type.
+* `typing: by_position` needs exactly two types.
+
+Measurement columns are generated from the names: `<type>_cells`, `mean_area_<type>`,
+`boundary_<a>_<b>` and `fraction_<a>_<b>`. Boundary categories list homotypic pairs in
+declaration order, then heterotypic pairs a < b, then type–medium pairs. For the default
+types these are the columns of earlier versions, in the same order.
+
+### 11.2 Prescribed gradients
+
+`morphogenesis.gradients` declares named fields that are not solved but prescribed: a
+piecewise-linear profile along the axis, constant beyond its first and last points, as
+the FGF of Cickovski et al. (2005), eq. 10 **[P]**:
+
+```yaml
+gradients:
+  - name: fgf
+    origin: tip            # positions measured from the domain tip (default: base)
+    points: [[0, 1.0], [8, 1.0], [24, 0.0]]   # [position (sites), value]
+```
+
+The position of a site is its distal coordinate d (`origin: base`) or L(t) − d, with L(t)
+the current domain length (`origin: tip`), so a tip gradient moves with the growing
+domain **[A]**. Gradients are listed with the other fields (`field_names`) and are written
+as field images by the CLI.
+
+### 11.3 Cell-type map
+
+`morphogenesis.type_transitions` is CompuCell3D's Cell-Type plugin driven by a table
+**[P]** (the state diagram of Cickovski et al. 2005, Fig. 8):
+
+```yaml
+type_transitions:
+  - from: non_condensing
+    to: condensing
+    when:
+      - {field: activator, above: 1.27}
+      - {field: fgf, below: 0.5}
+```
+
+* A condition compares the mean of a field (`activator`, `inhibitor`, `sam` or a
+  gradient) over the cell's sites with a threshold: `above` holds for mean > value,
+  `below` for mean < value. The conditions of a row are combined with AND **[A]**.
+* Once per MCS, in the biology step (§9.4, item 4), the means of every field a condition
+  reads are computed for the current state. Then each cell, in id order, takes the first
+  row whose `from` is its type and whose conditions all hold **[A]**. A cell changes type
+  at most once per step, and the order of the rows is a priority.
+* A cell that changes type takes the target area of its new type, plus any growth it had.
+* `differentiation: {from, to, threshold}` is the row
+  `{from, to, when: [{field: activator, above: threshold}]}` placed before the table, so
+  projects that use it run as before (the morphogenesis fixture is unchanged).

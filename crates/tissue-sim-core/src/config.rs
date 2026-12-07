@@ -8,11 +8,19 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cell::CellType;
+use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
 use crate::neighborhood::{BoundaryCondition, Neighborhood};
+use crate::type_map::TypeMap;
+
+/// Default `initialization.equilibration_cell_type`; it stands for the first declared
+/// type when no type has this name.
+const DEFAULT_EQUILIBRATION_TYPE: &str = "dark";
+
+/// Longest cell-type name.
+pub const MAX_TYPE_NAME: usize = 32;
 
 /// Largest lattice accepted (sites). Keeps indices in `u32` and memory bounded.
 pub const MAX_SITES: u64 = 1 << 26;
@@ -46,7 +54,15 @@ pub struct SimulationConfig {
     /// Target area of light cells; `None` uses `target_cell_area`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_cell_area_light: Option<u32>,
-    /// Symmetric contact energies J(τ, τ′), indexed medium/dark/light.
+    /// Target area per cell type, for types not covered by the two fields above; types
+    /// not listed use `target_cell_area`.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub target_cell_areas: TypeMap<u32>,
+    /// Names of the biological cell types, in order (at most 15). Type `k` is row and
+    /// column `k` of `adhesion_matrix`; row 0 is the medium.
+    #[serde(skip_serializing_if = "crate::cell::is_default_type_names")]
+    pub cell_types: Vec<String>,
+    /// Symmetric contact energies J(τ, τ′), indexed medium, then the cell types in order.
     pub adhesion_matrix: AdhesionMatrix,
     /// Copy attempts per lattice site that make up one Monte Carlo step (MCS).
     pub attempts_per_site_per_mcs: u32,
@@ -137,12 +153,18 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 pub struct InitializationConfig {
     /// Number of cells in the aggregate.
     pub cell_count: u32,
-    /// Exact fraction of cells assigned the dark type after equilibration.
+    /// Exact fraction of cells assigned the first cell type after equilibration (the rest
+    /// get the second); used with two cell types when `type_fractions` is not given.
     pub dark_fraction: f64,
+    /// Fraction of cells of each type after equilibration (must sum to 1). Required with
+    /// more than two cell types; with it, `dark_fraction` is ignored.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub type_fractions: TypeMap<f64>,
     /// MCS of homotypic equilibration before the cells are typed.
     pub equilibration_mcs: u32,
-    /// Type carried by every cell during equilibration (dark or light).
-    pub equilibration_cell_type: CellType,
+    /// Type carried by every cell during equilibration (a declared type name; the
+    /// default, `dark`, stands for the first type when no type is called `dark`).
+    pub equilibration_cell_type: String,
     /// Temperature during equilibration; `None` uses the run's temperature.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equilibration_temperature: Option<f64>,
@@ -201,6 +223,8 @@ impl Default for SimulationConfig {
             target_cell_area: 40,
             target_cell_area_dark: None,
             target_cell_area_light: None,
+            target_cell_areas: TypeMap::new(),
+            cell_types: default_type_names(),
             adhesion_matrix: AdhesionMatrix::default(),
             attempts_per_site_per_mcs: 16,
             medium_nucleation_probability: 0.0,
@@ -216,8 +240,9 @@ impl Default for InitializationConfig {
         Self {
             cell_count: 400,
             dark_fraction: 0.5,
+            type_fractions: TypeMap::new(),
             equilibration_mcs: 400,
-            equilibration_cell_type: CellType::Dark,
+            equilibration_cell_type: DEFAULT_EQUILIBRATION_TYPE.to_owned(),
             equilibration_temperature: None,
             equilibration_lambda_area: None,
             equilibration_adhesion_matrix: None,
@@ -249,19 +274,99 @@ impl SimulationConfig {
         self.attempts_per_site_per_mcs as u64 * self.width as u64 * self.height as u64
     }
 
+    /// The declared cell types.
+    pub fn types(&self) -> CellTypes {
+        CellTypes::new(self.cell_types.clone())
+    }
+
     /// Target area of cells of type `cell_type` (0 for the medium, which has none).
     pub fn target_area(&self, cell_type: CellType) -> u32 {
-        match cell_type {
-            CellType::Medium => 0,
-            CellType::Dark => self.target_cell_area_dark.unwrap_or(self.target_cell_area),
-            CellType::Light => self.target_cell_area_light.unwrap_or(self.target_cell_area),
+        if cell_type == CellType::Medium {
+            return 0;
+        }
+        let types = self.types();
+        let name = types.name(cell_type);
+        let legacy = match name {
+            "dark" => self.target_cell_area_dark,
+            "light" => self.target_cell_area_light,
+            _ => None,
+        };
+        legacy
+            .or_else(|| {
+                self.target_cell_areas
+                    .entries()
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|&(_, a)| a)
+            })
+            .unwrap_or(self.target_cell_area)
+    }
+
+    /// Target areas indexed by [`CellType::index`] (0 for the medium and undeclared
+    /// indices).
+    pub fn target_areas(&self) -> [u32; CellType::MAX] {
+        let mut out = [0; CellType::MAX];
+        for t in self.types().biological() {
+            out[t.index()] = self.target_area(t);
+        }
+        out
+    }
+
+    /// Fraction of cells given each type after equilibration, in type order: the
+    /// `type_fractions`, or `dark_fraction` and its complement with two types.
+    pub fn type_fraction_list(&self) -> Vec<f64> {
+        let init = &self.initialization;
+        let types = self.types();
+        if !init.type_fractions.is_empty() {
+            return types
+                .names()
+                .iter()
+                .map(|n| init.type_fractions.get(n))
+                .collect();
+        }
+        match types.len() {
+            1 => vec![1.0],
+            _ => vec![init.dark_fraction, 1.0 - init.dark_fraction],
+        }
+    }
+
+    /// The type every cell carries during equilibration (the first type if the name is
+    /// not declared, which validation rejects).
+    ///
+    /// The default name, `dark`, stands for the first declared type when no type is
+    /// called `dark`.
+    pub fn equilibration_type(&self) -> CellType {
+        self.types()
+            .id(&self.initialization.equilibration_cell_type)
+            .unwrap_or(CellType::Dark)
+    }
+
+    /// Lists every declared type in each per-type map, in declaration order, so a saved
+    /// project shows every value. Never changes a run.
+    pub fn normalize(&mut self) {
+        let types = self.types();
+        if types
+            .id(&self.initialization.equilibration_cell_type)
+            .is_none()
+            && self.initialization.equilibration_cell_type == DEFAULT_EQUILIBRATION_TYPE
+        {
+            self.initialization.equilibration_cell_type = types.names()[0].clone();
+        }
+        if let Some(m) = &mut self.morphogenesis {
+            m.normalize(&types);
+        }
+        if let Some(s) = &mut self.surface_constraint {
+            s.target.normalize(&types);
+        }
+        if !self.initialization.type_fractions.is_empty() {
+            self.initialization.type_fractions.normalize(&types);
         }
     }
 
     /// Side length (sites) of the initial square aggregate: `round(√(N·A))`, with A the
     /// target area of the equilibration cell type.
     pub fn aggregate_side(&self) -> u32 {
-        let target = self.target_area(self.initialization.equilibration_cell_type);
+        let target = self.target_area(self.equilibration_type());
         let area = self.initialization.cell_count as f64 * target as f64;
         area.sqrt().round().max(1.0) as u32
     }
@@ -313,7 +418,9 @@ impl SimulationConfig {
                 return Err(SimulationError::invalid(field, "must be at least 1"));
             }
         }
-        self.adhesion_matrix.validate()?;
+        self.validate_types()?;
+        self.adhesion_matrix
+            .validate_size(self.cell_types.len() + 1)?;
         if !(0.0..1.0).contains(&self.medium_nucleation_probability) {
             return Err(SimulationError::invalid(
                 "medium_nucleation_probability",
@@ -337,7 +444,68 @@ impl SimulationConfig {
                     "must be a finite number ≥ 0",
                 ));
             }
-            surface.target.validate("surface_constraint.target", true)?;
+            surface
+                .target
+                .validate("surface_constraint.target", true, &self.types())?;
+        }
+        Ok(())
+    }
+
+    fn validate_types(&self) -> Result<()> {
+        let names = &self.cell_types;
+        if names.is_empty() || names.len() >= CellType::MAX {
+            return Err(SimulationError::invalid(
+                "cell_types",
+                format!("must list 1 to {} cell types", CellType::MAX - 1),
+            ));
+        }
+        for (i, name) in names.iter().enumerate() {
+            let ok = !name.is_empty()
+                && name.len() <= MAX_TYPE_NAME
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                && name != "medium";
+            if !ok {
+                return Err(SimulationError::invalid(
+                    "cell_types",
+                    format!(
+                        "`{name}`: names use a–z, 0–9 and _ (at most {MAX_TYPE_NAME} characters) and cannot be `medium`"
+                    ),
+                ));
+            }
+            if names[..i].contains(name) {
+                return Err(SimulationError::invalid(
+                    "cell_types",
+                    format!("`{name}` is listed twice"),
+                ));
+            }
+        }
+        let types = self.types();
+        for (field, area) in [
+            ("target_cell_area_dark", self.target_cell_area_dark),
+            ("target_cell_area_light", self.target_cell_area_light),
+        ] {
+            let name = field.trim_start_matches("target_cell_area_");
+            if area.is_some() && types.id(name).is_none() {
+                return Err(SimulationError::invalid(
+                    field,
+                    format!("there is no `{name}` cell type; use target_cell_areas"),
+                ));
+            }
+        }
+        self.target_cell_areas
+            .check_names("target_cell_areas", &types)?;
+        if self
+            .target_cell_areas
+            .entries()
+            .iter()
+            .any(|&(_, a)| a == 0)
+        {
+            return Err(SimulationError::invalid(
+                "target_cell_areas",
+                "must be at least 1",
+            ));
         }
         Ok(())
     }
@@ -373,12 +541,47 @@ impl SimulationConfig {
             })?;
         }
         if let Some(m) = &init.equilibration_adhesion_matrix {
-            m.validate()?;
+            m.validate_size(self.cell_types.len() + 1).map_err(|e| {
+                SimulationError::invalid(
+                    "initialization.equilibration_adhesion_matrix",
+                    e.to_string(),
+                )
+            })?;
         }
-        if init.equilibration_cell_type == CellType::Medium {
+        let types = self.types();
+        if types.id(&init.equilibration_cell_type).is_none()
+            && init.equilibration_cell_type != DEFAULT_EQUILIBRATION_TYPE
+        {
             return Err(SimulationError::invalid(
                 "initialization.equilibration_cell_type",
-                "must be a biological cell type (dark or light)",
+                format!(
+                    "must be one of the cell types ({})",
+                    types.names().join(", ")
+                ),
+            ));
+        }
+        if init.type_fractions.is_empty() {
+            if types.len() > 2 {
+                return Err(SimulationError::invalid(
+                    "initialization.type_fractions",
+                    "is required with more than two cell types",
+                ));
+            }
+        } else {
+            init.type_fractions
+                .validate("initialization.type_fractions", true, &types)?;
+            let sum: f64 = init.type_fractions.entries().iter().map(|(_, f)| f).sum();
+            if (sum - 1.0).abs() > 1e-9 {
+                return Err(SimulationError::invalid(
+                    "initialization.type_fractions",
+                    format!("must sum to 1 (they sum to {sum})"),
+                ));
+            }
+        }
+        if init.typing == CellTyping::ByPosition && types.len() != 2 {
+            return Err(SimulationError::invalid(
+                "initialization.typing",
+                "`by_position` needs exactly two cell types",
             ));
         }
         if !(0.0..=0.5).contains(&init.size_jitter) {
@@ -547,7 +750,7 @@ mod tests {
             Box::new(|c| c.initialization.dark_fraction = 1.5),
             Box::new(|c| c.initialization.cell_count = 0),
             Box::new(|c| c.initialization.cell_count = 5000),
-            Box::new(|c| c.initialization.equilibration_cell_type = CellType::Medium),
+            Box::new(|c| c.initialization.equilibration_cell_type = "medium".to_owned()),
             Box::new(|c| c.initialization.size_jitter = 0.7),
             Box::new(|c| c.seed = MAX_SEED + 1),
             Box::new(|c| c.width = 400_000),

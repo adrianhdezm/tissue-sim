@@ -93,8 +93,8 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
 
     let mut cells = Cells::new(
         n,
-        init.equilibration_cell_type,
-        config.target_area(init.equilibration_cell_type),
+        config.equilibration_type(),
+        config.target_area(config.equilibration_type()),
     );
     for &id in lattice.sites() {
         cells.add_site(id);
@@ -113,21 +113,34 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
     }
 }
 
-/// Step 3: assigns exactly `round(dark_fraction · N)` dark cells via a Fisher–Yates shuffle.
-pub(crate) fn assign_types(cells: &mut Cells, dark_fraction: f64, rng: &mut impl Rng) {
+/// Step 3: shuffles the cells (Fisher–Yates) and gives the first `round(F₁·N)` of them the
+/// first type, the next `round(F₂·N) − round(F₁·N)` the second, and so on, with Fₖ the
+/// cumulative fraction of the first k types. With two types and fractions (f, 1 − f)
+/// this is exactly `round(f · N)` cells of the first type.
+pub(crate) fn assign_types(cells: &mut Cells, fractions: &[f64], rng: &mut impl Rng) {
     let mut ids: Vec<CellId> = cells.ids().collect();
     for i in (1..ids.len()).rev() {
         let j = crate::monte_carlo::uniform_below(rng, i as u32 + 1) as usize;
         ids.swap(i, j);
     }
-    let dark = (dark_fraction * ids.len() as f64).round() as usize;
-    for (k, &id) in ids.iter().enumerate() {
-        let t = if k < dark {
-            CellType::Dark
+    let n = ids.len();
+    let mut ends = Vec::with_capacity(fractions.len());
+    let mut cumulative = 0.0;
+    for (k, f) in fractions.iter().enumerate() {
+        cumulative += f;
+        let end = if k + 1 == fractions.len() {
+            n
         } else {
-            CellType::Light
+            ((cumulative * n as f64).round() as usize).min(n)
         };
-        cells.set_type(id, t);
+        ends.push(end);
+    }
+    let mut t = 0;
+    for (k, &id) in ids.iter().enumerate() {
+        while t + 1 < ends.len() && k >= ends[t] {
+            t += 1;
+        }
+        cells.set_type(id, CellType::new(t as u8 + 1));
     }
 }
 
@@ -315,13 +328,13 @@ mod tests {
     fn typing_assigns_exact_fraction() {
         let mut cells = Cells::new(1024, CellType::Dark, 40);
         let mut rng = SimRng::seed_from_u64(5);
-        assign_types(&mut cells, 0.5, &mut rng);
+        assign_types(&mut cells, &[0.5, 0.5], &mut rng);
         let dark = cells
             .ids()
             .filter(|&id| cells.cell_type(id) == CellType::Dark)
             .count();
         assert_eq!(dark, 512);
-        assign_types(&mut cells, 0.0, &mut rng);
+        assign_types(&mut cells, &[0.0, 1.0], &mut rng);
         assert!(cells.ids().all(|id| cells.cell_type(id) == CellType::Light));
     }
 }

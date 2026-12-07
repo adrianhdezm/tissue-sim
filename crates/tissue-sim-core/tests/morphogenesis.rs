@@ -29,7 +29,7 @@ fn limb_config(seed: u64) -> SimulationConfig {
     init.cell_count = 30;
     init.dark_fraction = 0.0;
     init.equilibration_mcs = 2;
-    init.equilibration_cell_type = CellType::Light;
+    init.equilibration_cell_type = "light".into();
     init.region = Some(Region {
         x: 0,
         y: 46,
@@ -57,28 +57,20 @@ fn limb_config(seed: u64) -> SimulationConfig {
             ..ReactionDiffusionConfig::default()
         }),
         sam: Some(SamConfig {
-            secretion: TypeValues {
-                dark: 0.5,
-                light: 0.0,
-            },
+            secretion: TypeValues::from_pairs([("dark", 0.5), ("light", 0.0)]),
             decay: 0.01,
         }),
-        haptotaxis: TypeValues {
-            dark: 25.0,
-            light: 0.0,
-        },
+        haptotaxis: TypeValues::from_pairs([("dark", 25.0), ("light", 0.0)]),
         growth: Some(GrowthConfig {
-            doubling_mcs: TypeValues {
-                dark: 0.0,
-                light: 4.0,
-            },
+            doubling_mcs: TypeValues::from_pairs([("dark", 0.0), ("light", 4.0)]),
             target_density: Some(0.7),
         }),
         differentiation: Some(DifferentiationConfig {
-            from: CellType::Light,
-            to: CellType::Dark,
+            from: "light".into(),
+            to: "dark".into(),
             threshold: 1.04,
         }),
+        ..MorphogenesisConfig::default()
     });
     c
 }
@@ -265,7 +257,7 @@ fn projects_with_the_extension_round_trip_and_are_validated() {
         ),
         (
             "medium differentiation",
-            Box::new(|m| m.differentiation.as_mut().unwrap().to = CellType::Medium),
+            Box::new(|m| m.differentiation.as_mut().unwrap().to = "medium".into()),
         ),
         (
             "density above one",

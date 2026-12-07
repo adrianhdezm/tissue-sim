@@ -75,3 +75,5 @@ alternately on one project and compares the median attempts per second.
 |---|---|---|---|
 | Extension points (`model`: terms, constraints, watchers, steppables) | `graner-glazier-1992-400-cells`, 300 MCS × 5 | 0.997 | plain path, monomorphised as before |
 | Same | `izaguirre-2004-limb`, 2000 MCS × 9 | 0.964 | extended path; within the run-to-run spread (±10%) of the shared Linux VM used |
+| Named cell types (flat 16 × 16 contact table, generated measurement columns, cell-type map) | `graner-glazier-1992`, 300 MCS × 7 | 1.044 | the contact lookup no longer indexes nested arrays |
+| Same | `izaguirre-2004-limb`, 100 MCS × 7 | 0.996 | |

@@ -51,7 +51,7 @@ pub(crate) enum Term {
     /// 2004, eq. 3).
     Haptotaxis {
         /// μ per cell type.
-        mu: [f64; CellType::COUNT],
+        mu: [f64; CellType::MAX],
     },
     /// Surface constraint λ_s Σ_{σ ≠ medium} (s(σ) − S(τ))², with s the bond count of
     /// [`SurfaceTracker`] (Cickovski et al. 2005, eq. 7).
@@ -59,7 +59,7 @@ pub(crate) enum Term {
         /// λ_s.
         lambda: f64,
         /// Target surface S per cell type.
-        target: [f64; CellType::COUNT],
+        target: [f64; CellType::MAX],
     },
 }
 

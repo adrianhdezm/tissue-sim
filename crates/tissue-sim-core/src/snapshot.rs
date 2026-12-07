@@ -23,8 +23,16 @@ pub struct SimulationSnapshot {
     pub annealing_mcs: u32,
     /// Row-major cell ids (0 = medium).
     pub lattice: Vec<u32>,
-    /// Cell type code per id: 0 = medium, 1 = dark, 2 = light.
+    /// Cell type code per id: 0 = medium, then the declared types in order (1 = dark,
+    /// 2 = light by default).
     pub cell_types: Vec<u8>,
+    /// Names of the biological types, code 1 first (omitted for the default
+    /// `[dark, light]`).
+    #[serde(
+        default = "crate::cell::default_type_names",
+        skip_serializing_if = "crate::cell::is_default_type_names"
+    )]
+    pub type_names: Vec<String>,
 }
 
 impl SimulationSnapshot {
@@ -41,6 +49,7 @@ impl SimulationSnapshot {
             annealing_mcs: sim.annealing_mcs(),
             lattice,
             cell_types: sim.cell_type_codes(),
+            type_names: sim.config().types().names().to_vec(),
         }
     }
 

@@ -31,11 +31,13 @@ use crate::cell::{CellId, CellType, Cells};
 use crate::config::SimulationConfig;
 use crate::lattice::Lattice;
 use crate::monte_carlo::{Coupling, SimRng, State};
-use crate::morphogenesis::{Axis, MorphogenesisConfig, MorphogenesisMeasurements};
+use crate::morphogenesis::{
+    Axis, GradientConfig, GradientOrigin, MorphogenesisConfig, MorphogenesisMeasurements,
+};
 use crate::neighborhood::BoundaryCondition;
 use crate::reaction_diffusion::ReactionDiffusion;
 
-use steppables::{CellEditor, Step, Steppable};
+use steppables::{CellEditor, Condition, FieldRef, Step, Steppable, Transition};
 use terms::{Constraint, EnergyTerm, Term};
 use watchers::{SurfaceTracker, Trackers};
 
@@ -45,7 +47,7 @@ use watchers::{SurfaceTracker, Trackers};
 pub(crate) struct World {
     pub axis: Axis,
     pub boundary: BoundaryCondition,
-    pub target_areas: [u32; CellType::COUNT],
+    pub target_areas: [u32; CellType::MAX],
     /// Lateral coordinate of every site (empty without morphogenesis).
     pub lateral: Vec<u32>,
     /// Distal distance of every site (empty without morphogenesis).
@@ -60,7 +62,24 @@ pub(crate) struct World {
     /// Steps done (= MCS since t = 0).
     pub steps: u64,
     pub divisions: u64,
+    /// Type changes made by the cell-type map.
     pub differentiations: u64,
+    /// Prescribed fields (empty without `gradients`).
+    pub gradients: Vec<GradientConfig>,
+}
+
+impl World {
+    /// Value of gradient `g` at site `s`.
+    #[inline]
+    pub fn gradient_at(&self, g: usize, s: usize) -> f64 {
+        let gradient = &self.gradients[g];
+        let d = self.distal[s] as f64;
+        let position = match gradient.origin {
+            GradientOrigin::Base => d,
+            GradientOrigin::Tip => self.domain_length - d,
+        };
+        gradient.value(position)
+    }
 }
 
 /// The parts a project switched on, and their shared state.
@@ -87,7 +106,7 @@ impl Model {
         let mut world = World {
             axis,
             boundary: sim.boundary_condition,
-            target_areas: CellType::ALL.map(|t| sim.target_area(t)),
+            target_areas: sim.target_areas(),
             lateral: Vec::new(),
             distal: Vec::new(),
             domain_length: axis.distal_len() as f64,
@@ -98,7 +117,9 @@ impl Model {
             steps: 0,
             divisions: 0,
             differentiations: 0,
+            gradients: Vec::new(),
         };
+        let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
         if let Some(config) = &morph {
             let n = sim.width as usize * sim.height as usize;
@@ -123,7 +144,7 @@ impl Model {
             if config.sam.is_some() {
                 world.sam = vec![0.0; n];
             }
-            let mu = config.haptotaxis.by_index();
+            let mu = config.haptotaxis.by_type(&types);
             if mu.iter().any(|&m| m != 0.0) {
                 terms.push(Term::Haptotaxis { mu });
             }
@@ -135,19 +156,66 @@ impl Model {
                 steps.push(Step::ReactionDiffusion);
             }
             if let Some(sam) = &config.sam {
-                steps.push(Step::Secretion(sam.clone()));
+                steps.push(Step::Secretion {
+                    rate: sam.secretion.by_type(&types),
+                    decay: sam.decay,
+                });
             }
+            world.gradients = config.gradients.clone();
+            let ty = |name: &str| types.id(name).expect("validated type");
+            let mut rows = Vec::new();
             if let Some(rule) = &config.differentiation {
-                steps.push(Step::Differentiation(rule.clone()));
+                rows.push(Transition {
+                    from: ty(&rule.from),
+                    to: ty(&rule.to),
+                    when: vec![Condition {
+                        field: FieldRef::Activator,
+                        above: true,
+                        threshold: rule.threshold,
+                    }],
+                });
+            }
+            for row in &config.type_transitions {
+                let when = row
+                    .when
+                    .iter()
+                    .map(|c| Condition {
+                        field: match c.field.as_str() {
+                            "activator" => FieldRef::Activator,
+                            "inhibitor" => FieldRef::Inhibitor,
+                            "sam" => FieldRef::Sam,
+                            name => FieldRef::Gradient(
+                                config
+                                    .gradients
+                                    .iter()
+                                    .position(|g| g.name == name)
+                                    .expect("validated field"),
+                            ),
+                        },
+                        above: c.above.is_some(),
+                        threshold: c.above.or(c.below).expect("validated threshold"),
+                    })
+                    .collect();
+                rows.push(Transition {
+                    from: ty(&row.from),
+                    to: ty(&row.to),
+                    when,
+                });
+            }
+            if !rows.is_empty() {
+                steps.push(Step::TypeTransitions(rows));
             }
             if let Some(growth) = &config.growth {
-                steps.push(Step::GrowthAndDivision(growth.clone()));
+                steps.push(Step::GrowthAndDivision {
+                    doubling: growth.doubling_mcs.by_type(&types),
+                    target_density: growth.target_density,
+                });
             }
         }
         if let Some(surface) = &sim.surface_constraint {
             terms.push(Term::Surface {
                 lambda: surface.lambda,
-                target: surface.target.by_index(),
+                target: surface.target.by_type(&types),
             });
         }
         Some(Self {
@@ -209,14 +277,15 @@ impl Model {
     }
 
     /// Names of the fields this configuration has, in a fixed order.
-    pub fn field_names(&self) -> Vec<&'static str> {
-        let mut names = Vec::new();
+    pub fn field_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
         if self.world.rd.is_some() {
-            names.extend(["activator", "inhibitor"]);
+            names.extend(["activator".into(), "inhibitor".into()]);
         }
         if !self.world.sam.is_empty() {
-            names.push("sam");
+            names.push("sam".into());
         }
+        names.extend(self.world.gradients.iter().map(|g| g.name.clone()));
         names
     }
 
@@ -238,7 +307,10 @@ impl Model {
                 )
             }
             "sam" if !w.sam.is_empty() => Some(w.sam.clone()),
-            _ => None,
+            name => {
+                let g = w.gradients.iter().position(|g| g.name == name)?;
+                Some((0..w.distal.len()).map(|s| w.gradient_at(g, s)).collect())
+            }
         }
     }
 

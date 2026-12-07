@@ -325,6 +325,8 @@ Each phase is one or more PRs. Sizes are relative: S < M < L.
 
 ### Phase 0: Safety net (S)
 
+*Status: done. `regression::RunDigest`, `tests/golden.rs`, `scripts/compare-cli-outputs.sh`.*
+
 * Add determinism fixtures that cover options the two current fixtures miss: von Neumann,
   non-periodic edges, medium nucleation, per-type target areas, typing by position. Each
   is a small project with a digest after N MCS, checked natively and under Node/WASM.
@@ -333,6 +335,8 @@ Each phase is one or more PRs. Sizes are relative: S < M < L.
 * Record benchmark baselines for this machine and for CI (relative numbers only).
 
 ### Phase 1: Extension points in 2D, behaviour unchanged (M)
+
+*Status: done. `crates/tissue-sim-core/src/model/`, `surface_constraint`.*
 
 * Introduce `EnergyTerm`, `Constraint`, `CellWatcher`, `Steppable`, `CellEditor`,
   `Fields` and the enum-dispatched `Model` (§2).
@@ -352,6 +356,8 @@ Each phase is one or more PRs. Sizes are relative: S < M < L.
   "Extension points (not implemented)".
 
 ### Phase 2: Named cell types and a Cell-Type-Map (M–L)
+
+*Status: done. `cell_types`, `TypeMap`, `ContactTable`, generated measurement columns, `gradients`, `type_transitions` ([model §11](../mathematical-model.md#11-named-cell-types-and-the-cell-type-map)).*
 
 * N named cell types (§4), with the default `[dark, light]` bit-identical.
 * `type_transitions:` a list of `{from, to, when: [conditions]}`. Each condition

@@ -152,8 +152,8 @@ impl Project {
                     "must satisfy 0 < start < end (log axis)",
                 ));
             }
-            let known = Measurements::columns();
-            if let Some(bad) = fits.columns.iter().find(|c| !known.contains(&c.as_str())) {
+            let known = Measurements::columns_for(&self.simulation.types());
+            if let Some(bad) = fits.columns.iter().find(|c| !known.contains(c)) {
                 return Err(SimulationError::invalid(
                     "analysis.log_fits.columns",
                     format!("`{bad}` is not a measurement column"),
@@ -173,16 +173,18 @@ impl Project {
 
     /// Parses and validates a project document (YAML or JSON).
     pub fn from_yaml(text: &str) -> Result<Self> {
-        let project: Self =
+        let mut project: Self =
             serde_yaml_ng::from_str(text).map_err(|e| SimulationError::Parse(e.to_string()))?;
+        project.simulation.normalize();
         project.validate()?;
         Ok(project)
     }
 
     /// Parses and validates a JSON project document.
     pub fn from_json(text: &str) -> Result<Self> {
-        let project: Self =
+        let mut project: Self =
             serde_json::from_str(text).map_err(|e| SimulationError::Parse(e.to_string()))?;
+        project.simulation.normalize();
         project.validate()?;
         Ok(project)
     }

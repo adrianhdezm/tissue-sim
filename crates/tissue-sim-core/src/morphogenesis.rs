@@ -52,57 +52,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cell::CellType;
 use crate::config::{Side, SimulationConfig};
 use crate::error::{Result, SimulationError};
 
 // ---------------------------------------------------------------- configuration
 
-/// A value per biological cell type.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct TypeValues {
-    /// Value for dark cells.
-    pub dark: f64,
-    /// Value for light cells.
-    pub light: f64,
-}
-
-impl TypeValues {
-    /// Value for `cell_type` (0 for the medium).
-    #[inline]
-    pub fn get(&self, cell_type: CellType) -> f64 {
-        match cell_type {
-            CellType::Medium => 0.0,
-            CellType::Dark => self.dark,
-            CellType::Light => self.light,
-        }
-    }
-
-    /// Values indexed by [`CellType::index`].
-    pub fn by_index(&self) -> [f64; CellType::COUNT] {
-        CellType::ALL.map(|t| self.get(t))
-    }
-
-    /// Whether both values are zero.
-    pub fn is_zero(&self) -> bool {
-        self.dark == 0.0 && self.light == 0.0
-    }
-
-    pub(crate) fn validate(&self, field: &str, non_negative: bool) -> Result<()> {
-        for v in [self.dark, self.light] {
-            if !v.is_finite() || (non_negative && v < 0.0) {
-                let what = if non_negative {
-                    "values must be finite numbers ≥ 0"
-                } else {
-                    "values must be finite"
-                };
-                return Err(SimulationError::invalid(field, what));
-            }
-        }
-        Ok(())
-    }
-}
+pub use crate::type_map::TypeValues;
 
 /// The `simulation.morphogenesis` block.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -125,9 +80,18 @@ pub struct MorphogenesisConfig {
     /// Cell growth and division.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub growth: Option<GrowthConfig>,
-    /// Differentiation rule driven by the activator.
+    /// Differentiation rule driven by the activator (a one-row shorthand of
+    /// `type_transitions`, applied before them).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub differentiation: Option<DifferentiationConfig>,
+    /// Prescribed fields, piecewise linear along the axis (e.g. FGF, Cickovski et al.
+    /// 2005, eq. 10).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gradients: Vec<GradientConfig>,
+    /// Cell-type map (CompuCell3D's Cell-Type plugin): at every MCS, each cell takes the
+    /// first row whose `from` is its type and whose conditions all hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_transitions: Vec<TransitionConfig>,
 }
 
 impl Default for MorphogenesisConfig {
@@ -140,9 +104,88 @@ impl Default for MorphogenesisConfig {
             haptotaxis: TypeValues::default(),
             growth: None,
             differentiation: None,
+            gradients: Vec::new(),
+            type_transitions: Vec::new(),
         }
     }
 }
+
+/// Where the positions of a gradient are measured from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradientOrigin {
+    /// The proximal edge: position = distal coordinate of the site.
+    #[default]
+    Base,
+    /// The current tip of the domain: position = domain length − distal coordinate (it
+    /// moves as the domain grows).
+    Tip,
+}
+
+/// A prescribed field, piecewise linear in the position along the axis and constant
+/// beyond its first and last points.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GradientConfig {
+    /// Field name, used by transition conditions (not `activator`, `inhibitor`, `sam`).
+    pub name: String,
+    /// Where positions are measured from.
+    #[serde(default, skip_serializing_if = "is_base")]
+    pub origin: GradientOrigin,
+    /// `[position, value]` points, positions strictly increasing (sites).
+    pub points: Vec<[f64; 2]>,
+}
+
+fn is_base(origin: &GradientOrigin) -> bool {
+    *origin == GradientOrigin::Base
+}
+
+impl GradientConfig {
+    /// The value at `position`.
+    pub fn value(&self, position: f64) -> f64 {
+        let p = &self.points;
+        if position <= p[0][0] {
+            return p[0][1];
+        }
+        for w in p.windows(2) {
+            let ([x0, y0], [x1, y1]) = (w[0], w[1]);
+            if position <= x1 {
+                return y0 + (y1 - y0) * (position - x0) / (x1 - x0);
+            }
+        }
+        p[p.len() - 1][1]
+    }
+}
+
+/// One row of the cell-type map.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransitionConfig {
+    /// Type that changes.
+    pub from: String,
+    /// Type it becomes.
+    pub to: String,
+    /// Conditions on the cell's field means, all of which must hold.
+    pub when: Vec<ConditionConfig>,
+}
+
+/// A threshold on the mean of a field over a cell's sites: exactly one of `above`
+/// (mean > value) and `below` (mean < value).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionConfig {
+    /// `activator`, `inhibitor`, `sam` or the name of a gradient.
+    pub field: String,
+    /// Holds if the mean is greater than this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above: Option<f64>,
+    /// Holds if the mean is less than this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
+}
+
+/// Names of the built-in fields.
+const BUILT_IN_FIELDS: [&str; 3] = ["activator", "inhibitor", "sam"];
 
 /// Prescribed growth of the domain (the paper's growth model, which "assumes that we know
 /// a priori the shape as a function of time").
@@ -272,10 +315,10 @@ pub struct GrowthConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DifferentiationConfig {
-    /// Type that responds (non-condensing).
-    pub from: CellType,
-    /// Type it becomes (condensing).
-    pub to: CellType,
+    /// Name of the type that responds (non-condensing).
+    pub from: String,
+    /// Name of the type it becomes (condensing).
+    pub to: String,
     /// Activator threshold.
     pub threshold: f64,
 }
@@ -283,14 +326,27 @@ pub struct DifferentiationConfig {
 impl Default for DifferentiationConfig {
     fn default() -> Self {
         Self {
-            from: CellType::Light,
-            to: CellType::Dark,
+            from: "light".to_owned(),
+            to: "dark".to_owned(),
             threshold: 0.75,
         }
     }
 }
 
 impl MorphogenesisConfig {
+    /// Lists every declared type in each per-type map (see [`TypeValues`]).
+    pub(crate) fn normalize(&mut self, types: &crate::cell::CellTypes) {
+        if let Some(sam) = &mut self.sam {
+            sam.secretion.normalize(types);
+        }
+        if !self.haptotaxis.is_empty() {
+            self.haptotaxis.normalize(types);
+        }
+        if let Some(growth) = &mut self.growth {
+            growth.doubling_mcs.normalize(types);
+        }
+    }
+
     /// Checks the block against the rest of the simulation.
     pub fn validate(&self, sim: &SimulationConfig) -> Result<()> {
         let axis = Axis::new(self.proximal_side, sim.width, sim.height);
@@ -321,8 +377,9 @@ impl MorphogenesisConfig {
         if let Some(rd) = &self.reaction_diffusion {
             rd.validate(sim)?;
         }
+        let types = sim.types();
         if let Some(sam) = &self.sam {
-            sam.secretion.validate(&f("sam.secretion"), true)?;
+            sam.secretion.validate(&f("sam.secretion"), true, &types)?;
             if !(0.0..=1.0).contains(&sam.decay) {
                 return Err(SimulationError::invalid(
                     f("sam.decay"),
@@ -330,7 +387,7 @@ impl MorphogenesisConfig {
                 ));
             }
         }
-        self.haptotaxis.validate(&f("haptotaxis"), false)?;
+        self.haptotaxis.validate(&f("haptotaxis"), false, &types)?;
         if !self.haptotaxis.is_zero() && self.sam.is_none() {
             return Err(SimulationError::invalid(
                 f("haptotaxis"),
@@ -340,7 +397,7 @@ impl MorphogenesisConfig {
         if let Some(growth) = &self.growth {
             growth
                 .doubling_mcs
-                .validate(&f("growth.doubling_mcs"), true)?;
+                .validate(&f("growth.doubling_mcs"), true, &types)?;
             if let Some(d) = growth.target_density
                 && !(d > 0.0 && d <= 1.0)
             {
@@ -351,11 +408,14 @@ impl MorphogenesisConfig {
             }
         }
         if let Some(diff) = &self.differentiation {
-            if diff.from == CellType::Medium || diff.to == CellType::Medium || diff.from == diff.to
-            {
+            let (from, to) = (types.id(&diff.from), types.id(&diff.to));
+            if from.is_none() || to.is_none() || from == to {
                 return Err(SimulationError::invalid(
                     f("differentiation"),
-                    "`from` and `to` must be two different cell types (dark, light)",
+                    format!(
+                        "`from` and `to` must be two different cell types ({})",
+                        types.names().join(", ")
+                    ),
                 ));
             }
             if !diff.threshold.is_finite() {
@@ -369,6 +429,89 @@ impl MorphogenesisConfig {
                     f("differentiation"),
                     "needs `reaction_diffusion` (it responds to the activator)",
                 ));
+            }
+        }
+        self.validate_gradients()?;
+        self.validate_transitions(&types)?;
+        Ok(())
+    }
+
+    fn validate_gradients(&self) -> Result<()> {
+        for (i, g) in self.gradients.iter().enumerate() {
+            let field = format!("morphogenesis.gradients[{i}]");
+            let name_ok = !g.name.is_empty()
+                && g.name.len() <= crate::config::MAX_TYPE_NAME
+                && g.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !name_ok || BUILT_IN_FIELDS.contains(&g.name.as_str()) {
+                return Err(SimulationError::invalid(
+                    format!("{field}.name"),
+                    "names use a–z, 0–9 and _ and cannot be activator, inhibitor or sam",
+                ));
+            }
+            if self.gradients[..i].iter().any(|o| o.name == g.name) {
+                return Err(SimulationError::invalid(
+                    format!("{field}.name"),
+                    format!("`{}` is listed twice", g.name),
+                ));
+            }
+            let finite = g.points.iter().flatten().all(|v| v.is_finite());
+            let increasing = g.points.windows(2).all(|w| w[0][0] < w[1][0]);
+            if g.points.is_empty() || !finite || !increasing {
+                return Err(SimulationError::invalid(
+                    format!("{field}.points"),
+                    "needs at least one finite [position, value], positions strictly increasing",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_transitions(&self, types: &crate::cell::CellTypes) -> Result<()> {
+        for (i, row) in self.type_transitions.iter().enumerate() {
+            let field = format!("morphogenesis.type_transitions[{i}]");
+            let (from, to) = (types.id(&row.from), types.id(&row.to));
+            if from.is_none() || to.is_none() || from == to {
+                return Err(SimulationError::invalid(
+                    field,
+                    format!(
+                        "`from` and `to` must be two different cell types ({})",
+                        types.names().join(", ")
+                    ),
+                ));
+            }
+            if row.when.is_empty() {
+                return Err(SimulationError::invalid(
+                    format!("{field}.when"),
+                    "needs at least one condition",
+                ));
+            }
+            for (j, c) in row.when.iter().enumerate() {
+                let cf = format!("{field}.when[{j}]");
+                let known = match c.field.as_str() {
+                    "activator" | "inhibitor" => self.reaction_diffusion.is_some(),
+                    "sam" => self.sam.is_some(),
+                    name => self.gradients.iter().any(|g| g.name == name),
+                };
+                if !known {
+                    return Err(SimulationError::invalid(
+                        format!("{cf}.field"),
+                        format!(
+                            "`{}` is not a field of this project (activator and inhibitor need reaction_diffusion, sam needs sam, others a gradient)",
+                            c.field
+                        ),
+                    ));
+                }
+                match (c.above, c.below) {
+                    (Some(v), None) | (None, Some(v)) if v.is_finite() => {}
+                    _ => {
+                        return Err(SimulationError::invalid(
+                            cf,
+                            "needs exactly one finite `above` or `below`",
+                        ));
+                    }
+                }
             }
         }
         Ok(())

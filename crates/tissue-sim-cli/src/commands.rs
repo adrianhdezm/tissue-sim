@@ -10,7 +10,9 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tissue_sim_core::analysis::{LogFit, fit_log10, mean_std};
-use tissue_sim_core::{AnalysisConfig, Initializer, Project, SimulationError, SimulationSnapshot};
+use tissue_sim_core::{
+    AnalysisConfig, CellType, CellTypes, Initializer, Project, SimulationError, SimulationSnapshot,
+};
 
 use crate::export::{self, Crop, Table};
 use crate::figures::{FitLine, LogTimePlot, Marker, Panel, Series, panel_grid_svg};
@@ -196,7 +198,10 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
             let fields = sim
                 .field_names()
                 .into_iter()
-                .filter_map(|name| Some((name, sim.field(name)?)))
+                .filter_map(|name| {
+                    let values = sim.field(&name)?;
+                    Some((name, values))
+                })
                 .collect();
             field_snapshots.push((t, fields));
         }
@@ -221,8 +226,10 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         });
     }
 
-    export::write_measurements_csv(&dir.join("measurements_raw.csv"), &raw).map_err(io_at(dir))?;
-    export::write_measurements_csv(&dir.join("measurements_annealed.csv"), &annealed)
+    let types = project.simulation.types();
+    export::write_measurements_csv(&dir.join("measurements_raw.csv"), &types, &raw)
+        .map_err(io_at(dir))?;
+    export::write_measurements_csv(&dir.join("measurements_annealed.csv"), &types, &annealed)
         .map_err(io_at(dir))?;
     if !morphogenesis.is_empty() {
         let path = dir.join("morphogenesis.csv");
@@ -259,8 +266,8 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
     let fits = write_figures(
         dir,
         project,
-        &Table::from_measurements(&raw),
-        &Table::from_measurements(&annealed),
+        &Table::from_measurements(&types, &raw),
+        &Table::from_measurements(&types, &annealed),
         &snapshots,
     )?;
     progress.report(!quiet, || {
@@ -273,13 +280,13 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
     });
     Ok(RunOutcome {
         seed,
-        annealed: Table::from_measurements(&annealed),
+        annealed: Table::from_measurements(&types, &annealed),
         fits,
     })
 }
 
 /// Fields sampled at every lattice site at one snapshot time.
-type FieldSnapshot = (u64, Vec<(&'static str, Vec<f64>)>);
+type FieldSnapshot = (u64, Vec<(String, Vec<f64>)>);
 
 /// Writes a PNG per field and snapshot time (`snapshots/tNNNNN_<field>.png`, black = the
 /// largest value of that field over all snapshots) and `figures/morphogenesis.svg`: one
@@ -397,6 +404,98 @@ fn fit_of<'a>(fits: &'a Fits, column: &str) -> Option<&'a LogFit> {
         .and_then(|(_, f)| f.as_ref())
 }
 
+/// One boundary-fraction series of the figures: column, label, marker, colour.
+type BoundarySeries = (String, String, Marker, &'static str);
+
+/// Short names of the cell types for figure labels: first letters if they are distinct
+/// (`d`, `l` for the default types), else the full names.
+fn short_type_names(types: &CellTypes) -> Vec<String> {
+    let names = types.names();
+    let initials: Vec<String> = names
+        .iter()
+        .map(|n| n.chars().next().map(String::from).unwrap_or_default())
+        .collect();
+    let distinct = initials
+        .iter()
+        .enumerate()
+        .all(|(i, a)| initials[..i].iter().all(|b| a != b));
+    if distinct { initials } else { names.to_vec() }
+}
+
+/// Colours of homotypic series, by declaration order (dark, light, …).
+const HOMOTYPIC_COLOURS: [&str; 6] = ["#111", "#555", "#1f77b4", "#2ca02c", "#9467bd", "#8c564b"];
+/// Colours of heterotypic series.
+const HETEROTYPIC_COLOURS: [&str; 6] = [
+    "#c0392b", "#e67e22", "#d35400", "#e84393", "#b8860b", "#16a085",
+];
+
+/// The internal (heterotypic, then homotypic) and edge (type–medium) boundary-fraction
+/// series of `types`.
+fn boundary_series(types: &CellTypes) -> (Vec<BoundarySeries>, Vec<BoundarySeries>) {
+    let short = short_type_names(types);
+    let name = |t: CellType| types.name(t).to_owned();
+    let marker = |i: usize| {
+        if i % 2 == 0 {
+            Marker::FilledSquare
+        } else {
+            Marker::OpenSquare
+        }
+    };
+    let colour = |i: usize| HOMOTYPIC_COLOURS[i % HOMOTYPIC_COLOURS.len()];
+    let (mut hetero, mut homo, mut edge) = (Vec::new(), Vec::new(), Vec::new());
+    for (a, b) in tissue_sim_core::measurements::boundary_categories(types) {
+        let (i, j) = (a.index() - 1, b.index());
+        let column = format!("fraction_{}_{}", name(a), name(b));
+        if b == CellType::Medium {
+            edge.push((column, format!("{}-medium", name(a)), marker(i), colour(i)));
+        } else if a == b {
+            let label = format!("{} homotypic ({}-{})", name(a), short[i], short[i]);
+            homo.push((column, label, marker(i), colour(i)));
+        } else {
+            let label = format!("heterotypic ({}-{})", short[i], short[j - 1]);
+            let c = HETEROTYPIC_COLOURS[hetero.len() % HETEROTYPIC_COLOURS.len()];
+            hetero.push((column, label, Marker::Triangle, c));
+        }
+    }
+    hetero.extend(homo);
+    (hetero, edge)
+}
+
+/// The contact energies of the figure captions: `J(d,d)=… J(d,l)=… J(l,l)=… J(d,M)=…
+/// J(l,M)=…` for the default types (homotypic and heterotypic pairs in row order, then
+/// the medium pairs).
+fn contact_energies(project: &Project) -> String {
+    let s = &project.simulation;
+    let types = s.types();
+    let short = short_type_names(&types);
+    let label = |t: CellType| {
+        if t == CellType::Medium {
+            "M".to_owned()
+        } else {
+            short[t.index() - 1].clone()
+        }
+    };
+    let mut parts = Vec::new();
+    for a in types.biological() {
+        for b in types.biological().filter(|b| *b >= a) {
+            parts.push((a, b));
+        }
+    }
+    parts.extend(types.biological().map(|t| (t, CellType::Medium)));
+    parts
+        .iter()
+        .map(|&(a, b)| {
+            format!(
+                "J({},{})={}",
+                label(a),
+                label(b),
+                s.adhesion_matrix.get(a, b)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn series(
     table: &Table,
     column: &str,
@@ -446,7 +545,7 @@ pub fn write_figures(
 
     let s = &project.simulation;
     let params = format!(
-        "{}: {} cells, {}x{} lattice, T = {}, lambda = {}, A = {}, J(d,d)={} J(d,l)={} J(l,l)={} J(d,M)={} J(l,M)={}, seed {}",
+        "{}: {} cells, {}x{} lattice, T = {}, lambda = {}, A = {}, {}, seed {}",
         project.name,
         s.initialization.cell_count,
         s.width,
@@ -454,13 +553,10 @@ pub fn write_figures(
         s.temperature,
         s.lambda_area,
         s.target_cell_area,
-        s.adhesion_matrix.rows()[1][1],
-        s.adhesion_matrix.rows()[1][2],
-        s.adhesion_matrix.rows()[2][2],
-        s.adhesion_matrix.rows()[0][1],
-        s.adhesion_matrix.rows()[0][2],
+        contact_energies(project),
         s.seed
     );
+    let (internal, edge) = boundary_series(&s.types());
     let t_max = project.protocol.simulation_mcs as f64;
     let annealing = project.protocol.annealing_mcs;
     for (table, tag, f) in [(annealed, "", &fits), (raw, "_raw", &raw_fits)] {
@@ -469,26 +565,6 @@ pub fn write_figures(
         } else {
             "raw (unannealed)".to_owned()
         };
-        let internal = [
-            (
-                "fraction_dark_light",
-                "heterotypic (d-l)",
-                Marker::Triangle,
-                "#c0392b",
-            ),
-            (
-                "fraction_dark_dark",
-                "dark homotypic (d-d)",
-                Marker::FilledSquare,
-                "#111",
-            ),
-            (
-                "fraction_light_light",
-                "light homotypic (l-l)",
-                Marker::OpenSquare,
-                "#555",
-            ),
-        ];
         let mut fit_lines = Vec::new();
         let mut caption = vec!["t = 0 not shown (log axis).".to_owned()];
         if let Some(config) = &project.analysis.log_fits {
@@ -497,7 +573,7 @@ pub fn write_figures(
                 config.range_mcs[0], config.range_mcs[1]
             );
         }
-        for (column, label, _, colour) in internal {
+        for (column, label, _, colour) in &internal {
             if let Some(fit) = fit_of(f, column) {
                 fit_lines.push(FitLine { fit: *fit, colour });
                 caption.push(format!(
@@ -512,8 +588,8 @@ pub fn write_figures(
             y_label: "boundary length / total".into(),
             series: internal
                 .iter()
-                .map(|&(column, label, marker, colour)| {
-                    series(table, column, label, marker, colour)
+                .map(|(column, label, marker, colour)| {
+                    series(table, column, label, *marker, colour)
                 })
                 .collect(),
             fits: fit_lines,
@@ -523,22 +599,12 @@ pub fn write_figures(
         let plot_edge = LogTimePlot {
             title: format!("Edge boundary length, {state}"),
             y_label: "boundary length / total".into(),
-            series: vec![
-                series(
-                    table,
-                    "fraction_dark_medium",
-                    "dark-medium",
-                    Marker::FilledSquare,
-                    "#111",
-                ),
-                series(
-                    table,
-                    "fraction_light_medium",
-                    "light-medium",
-                    Marker::OpenSquare,
-                    "#555",
-                ),
-            ],
+            series: edge
+                .iter()
+                .map(|(column, label, marker, colour)| {
+                    series(table, column, label, *marker, colour)
+                })
+                .collect(),
             fits: vec![],
             t_max,
             caption: vec!["t = 0 not shown (log axis).".into(), params.clone()],
@@ -698,13 +764,11 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect();
-    let fractions = [
-        "fraction_dark_dark",
-        "fraction_light_light",
-        "fraction_dark_light",
-        "fraction_dark_medium",
-        "fraction_light_medium",
-    ];
+    let types = base.simulation.types();
+    let fractions: Vec<String> = tissue_sim_core::measurements::boundary_categories(&types)
+        .iter()
+        .map(|&(a, b)| format!("fraction_{}_{}", types.name(a), types.name(b)))
+        .collect();
     let tables: Vec<&Table> = outcomes.iter().map(|o| &o.annealed).collect();
 
     let fit_columns: Vec<String> = base
@@ -720,7 +784,7 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
         csv += &format!(",fit_{name}_intercept,fit_{name}_slope,fit_{name}_r2,fit_{name}_n");
     }
     for &t in &checkpoints {
-        for f in fractions {
+        for f in &fractions {
             csv += &format!(",{f}_t{t}");
         }
     }
@@ -751,7 +815,7 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
             }
         }
         for &t in &checkpoints {
-            for f in fractions {
+            for f in &fractions {
                 let v = table.value_at(f, t as f64).unwrap_or(f64::NAN);
                 csv += &format!(",{v}");
                 push_stat(format!("{f}_t{t}"), v, &mut stats);
@@ -787,17 +851,22 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
     .map_err(io_at(dir))?;
 
     // Overlay of all seeds.
-    let colours: [(&str, &'static str); 5] = [
-        ("fraction_dark_light", "#c0392b"),
-        ("fraction_dark_dark", "#111111"),
-        ("fraction_light_light", "#7f8c8d"),
-        ("fraction_dark_medium", "#111111"),
-        ("fraction_light_medium", "#7f8c8d"),
-    ];
-    let make = |names: &[&str], title: &str| {
+    // Homotypic and edge series in the colours of their type; heterotypic in red.
+    let (internal, edge) = boundary_series(&types);
+    let sweep_colour = |colour: &'static str| match colour {
+        "#111" => "#111111",
+        "#555" => "#7f8c8d",
+        other => other,
+    };
+    let colours: Vec<(String, &'static str)> = internal
+        .iter()
+        .chain(&edge)
+        .map(|(column, _, _, colour)| (column.clone(), sweep_colour(colour)))
+        .collect();
+    let make = |names: &[String], title: &str| {
         let mut series = Vec::new();
-        for &name in names {
-            let colour = colours.iter().find(|(n, _)| *n == name).unwrap().1;
+        for name in names {
+            let colour = colours.iter().find(|(n, _)| n == name).unwrap().1;
             for (i, table) in tables.iter().enumerate() {
                 let mut s = self::series(table, name, "", Marker::Line, colour);
                 s.opacity = 0.55;
@@ -820,18 +889,9 @@ fn write_sweep_summary(base: &Project, outcomes: &[RunOutcome], dir: &Path) -> R
             )],
         }
     };
-    let a = make(
-        &[
-            "fraction_dark_light",
-            "fraction_dark_dark",
-            "fraction_light_light",
-        ],
-        "Internal boundary length across seeds",
-    );
-    let b = make(
-        &["fraction_dark_medium", "fraction_light_medium"],
-        "Edge boundary length across seeds",
-    );
+    let columns = |list: &[BoundarySeries]| list.iter().map(|s| s.0.clone()).collect::<Vec<_>>();
+    let a = make(&columns(&internal), "Internal boundary length across seeds");
+    let b = make(&columns(&edge), "Edge boundary length across seeds");
     fs::write(dir.join("boundaries_internal_seeds.svg"), a.to_svg()).map_err(io_at(dir))?;
     fs::write(dir.join("boundaries_edge_seeds.svg"), b.to_svg()).map_err(io_at(dir))?;
     eprintln!("sweep summary written to {}", dir.display());

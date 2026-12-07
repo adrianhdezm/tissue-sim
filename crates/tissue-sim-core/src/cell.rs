@@ -44,59 +44,126 @@ impl CellId {
     }
 }
 
-/// Cell type τ. The discriminant is the row/column index into the contact-energy matrix.
+/// Cell type τ: an index into the project's list of cell types ([`CellTypes`]), with 0
+/// the medium. It selects the contact energies and every per-type parameter.
 ///
-/// Adding a type later means adding a variant, bumping [`CellType::COUNT`] and extending
-/// the adhesion matrix; no other structural change is required.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[repr(u8)]
-pub enum CellType {
-    /// Extracellular medium (τ = M). Exactly one "cell" (id 0) has this type.
-    Medium = 0,
-    /// High-cohesivity, low-surface-energy cells (τ = d).
-    Dark = 1,
-    /// Low-cohesivity, high-surface-energy cells (τ = l).
-    Light = 2,
-}
+/// A project declares up to [`CellType::MAX`] − 1 biological types by name
+/// (`simulation.cell_types`, default `[dark, light]`); type `k` is the `k`-th name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(transparent)]
+pub struct CellType(u8);
 
+#[allow(non_upper_case_globals)]
 impl CellType {
-    /// Number of cell types (dimension of the adhesion matrix).
-    pub const COUNT: usize = 3;
+    /// Number of type indices, the medium included (so at most 15 biological types).
+    pub const MAX: usize = 16;
+    /// Extracellular medium (τ = M). Exactly one "cell" (id 0) has this type.
+    pub const Medium: CellType = CellType(0);
+    /// The first declared type (`dark` in the default list).
+    pub const Dark: CellType = CellType(1);
+    /// The second declared type (`light` in the default list).
+    pub const Light: CellType = CellType(2);
 
-    /// All types in matrix order.
-    pub const ALL: [CellType; Self::COUNT] = [CellType::Medium, CellType::Dark, CellType::Light];
+    /// The type with index `index` (callers keep `index < MAX`).
+    #[inline]
+    pub const fn new(index: u8) -> Self {
+        debug_assert!((index as usize) < Self::MAX);
+        Self(index)
+    }
 
-    /// Matrix index of this type.
+    /// Index of this type (row and column of the contact-energy matrix).
     #[inline]
     pub const fn index(self) -> usize {
-        self as usize
+        self.0 as usize
     }
 
-    /// Inverse of [`CellType::index`].
-    pub const fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(CellType::Medium),
-            1 => Some(CellType::Dark),
-            2 => Some(CellType::Light),
-            _ => None,
-        }
-    }
-
-    /// Lower-case name, as used in configuration files and exports.
-    pub const fn name(self) -> &'static str {
-        match self {
-            CellType::Medium => "medium",
-            CellType::Dark => "dark",
-            CellType::Light => "light",
-        }
+    /// The type's code in snapshots and the web app (its index).
+    #[inline]
+    pub const fn code(self) -> u8 {
+        self.0
     }
 
     /// Whether cells of this type carry the elastic area constraint. The medium does not
     /// (Graner & Glazier (1992) achieve this with a negative target area and θ(A_τ)).
     #[inline]
     pub const fn has_area_constraint(self) -> bool {
-        !matches!(self, CellType::Medium)
+        self.0 != 0
+    }
+}
+
+/// The cell types of a project: the medium plus the declared biological types, in
+/// order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CellTypes {
+    names: Vec<String>,
+}
+
+impl Default for CellTypes {
+    /// `[dark, light]`: the two types of Graner & Glazier (1992).
+    fn default() -> Self {
+        Self::new(default_type_names())
+    }
+}
+
+/// The default type names, `[dark, light]`.
+pub fn default_type_names() -> Vec<String> {
+    vec!["dark".to_owned(), "light".to_owned()]
+}
+
+/// Whether `names` is the default list (serde `skip_serializing_if`).
+pub fn is_default_type_names(names: &[String]) -> bool {
+    names == ["dark", "light"]
+}
+
+impl CellTypes {
+    /// Types with the given biological names (not validated; see
+    /// [`SimulationConfig::validate`](crate::SimulationConfig::validate)).
+    pub fn new(names: Vec<String>) -> Self {
+        Self { names }
+    }
+
+    /// Number of biological types.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Whether no biological type is declared (never true for a validated project).
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// The biological types, in order.
+    pub fn biological(&self) -> impl Iterator<Item = CellType> + '_ {
+        (1..=self.names.len()).map(|i| CellType::new(i as u8))
+    }
+
+    /// The medium followed by the biological types.
+    pub fn all(&self) -> impl Iterator<Item = CellType> + '_ {
+        (0..=self.names.len()).map(|i| CellType::new(i as u8))
+    }
+
+    /// Name of a type (`medium` for the medium).
+    pub fn name(&self, t: CellType) -> &str {
+        if t == CellType::Medium {
+            "medium"
+        } else {
+            &self.names[t.index() - 1]
+        }
+    }
+
+    /// The biological type called `name`, if declared.
+    pub fn id(&self, name: &str) -> Option<CellType> {
+        self.names
+            .iter()
+            .position(|n| n == name)
+            .map(|i| CellType::new(i as u8 + 1))
+    }
+
+    /// Biological type names, in order.
+    pub fn names(&self) -> &[String] {
+        &self.names
     }
 }
 
@@ -194,7 +261,7 @@ impl Cells {
     }
 
     /// Sets every cell's target area from its type (`areas` indexed by type).
-    pub(crate) fn set_target_areas(&mut self, areas: [u32; CellType::COUNT]) {
+    pub(crate) fn set_target_areas(&mut self, areas: &[u32; CellType::MAX]) {
         for (target, cell_type) in self.target_areas.iter_mut().zip(&self.types) {
             *target = areas[cell_type.index()];
         }
@@ -254,11 +321,20 @@ mod tests {
     }
 
     #[test]
-    fn type_index_roundtrip() {
-        for t in CellType::ALL {
-            assert_eq!(CellType::from_index(t.index()), Some(t));
-        }
-        assert_eq!(CellType::from_index(CellType::COUNT), None);
+    fn type_registry_names_and_ids() {
+        let types = CellTypes::default();
+        assert_eq!(types.id("dark"), Some(CellType::Dark));
+        assert_eq!(types.id("light"), Some(CellType::Light));
+        assert_eq!(types.id("medium"), None);
+        assert_eq!(types.name(CellType::Medium), "medium");
+        assert_eq!(types.name(CellType::Light), "light");
+        assert_eq!(types.all().count(), 3);
+        let custom = CellTypes::new(vec!["a".into(), "b".into(), "c".into()]);
+        assert_eq!(custom.id("c"), Some(CellType::new(3)));
+        assert_eq!(
+            custom.biological().map(|t| t.index()).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
         assert!(!CellType::Medium.has_area_constraint());
         assert!(CellType::Dark.has_area_constraint());
     }
@@ -276,8 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn serde_names() {
-        assert_eq!(serde_json::to_string(&CellType::Dark).unwrap(), "\"dark\"");
+    fn serde_ids() {
         assert_eq!(serde_json::to_string(&CellId::new(7)).unwrap(), "7");
     }
 }

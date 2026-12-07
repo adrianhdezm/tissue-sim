@@ -40,7 +40,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 
 use crate::cell::{CellId, Cells};
-use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, adhesion_delta_over, area_delta};
+use crate::hamiltonian::{ContactTable, adhesion_delta, adhesion_delta_over, area_delta};
 use crate::lattice::Lattice;
 use crate::model::watchers::{CellWatcher, Trackers};
 use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
@@ -109,7 +109,7 @@ pub fn accept(delta: f64, temperature: f64, rng: &mut impl Rng) -> bool {
 pub(crate) struct Parameters {
     pub temperature: f64,
     pub lambda_area: f64,
-    pub adhesion: AdhesionMatrix,
+    pub contact: ContactTable,
     pub medium_nucleation_probability: f64,
 }
 
@@ -119,7 +119,7 @@ impl Parameters {
         Self {
             temperature: config.temperature,
             lambda_area: config.lambda_area,
-            adhesion: config.adhesion_matrix,
+            contact: config.adhesion_matrix.table(),
             medium_nucleation_probability: config.medium_nucleation_probability,
         }
     }
@@ -160,7 +160,7 @@ impl State {
             &self.lattice,
             &self.cells,
             &self.neighbors,
-            &params.adhesion,
+            &params.contact,
             site,
             old,
             new,
@@ -227,7 +227,7 @@ impl State {
             &self.lattice,
             &self.cells,
             around,
-            &params.adhesion,
+            &params.contact,
             old,
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new);
