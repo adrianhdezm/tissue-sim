@@ -53,7 +53,7 @@ pub use config::{
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
 pub use initialization::Initializer;
-pub use lattice::Lattice;
+pub use lattice::{Geometry, Lattice};
 pub use measurements::Measurements;
 pub use monte_carlo::AttemptOutcome;
 pub use morphogenesis::{
@@ -61,7 +61,7 @@ pub use morphogenesis::{
     GradientOrigin, GrowthConfig, MorphogenesisConfig, MorphogenesisMeasurements,
     ReactionDiffusionConfig, SamConfig, TransitionConfig, TypeValues,
 };
-pub use neighborhood::{BoundaryCondition, Neighborhood};
+pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use simulation::Simulation;
 pub use snapshot::SimulationSnapshot;

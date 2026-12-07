@@ -5,18 +5,28 @@
 * **Lattice.** `Vec<CellId>`, row-major, with `CellId` a `u32` newtype; 0 is the medium.
 * **Cell metadata.** Dense arrays indexed by id: `types: Vec<CellType>`,
   `areas: Vec<u32>`, `target_areas: Vec<u32>`. There are no hash maps.
-* **Neighbour table.** `Arc<[u32]>` with 8 (Moore) or 4 (von Neumann) entries per
-  site, precomputed for the configured boundary condition. `u32::MAX` marks a missing
-  neighbour on non-periodic edges. The table is shared between a simulation and its
-  annealed copies.
+* **Neighbours.** `Neighbors` holds the bond list of the configured order and, when
+  the proposal order is lower, a map from direction to bond slot. Two lookups give the
+  same list for every site (a test compares them for every order and boundary
+  combination), so the choice never changes a trajectory:
+  * the *table*: `Arc<[u32]>` with k entries per site (8 for Moore, 4 for von
+    Neumann), precomputed for the boundary conditions. `u32::MAX` marks a missing
+    neighbour on non-periodic edges;
+  * the *offsets*: interior sites add k fixed linear offsets to their index; only the
+    sites within reach of a face keep a precomputed list.
+
+  `neighbor_lookup: auto` (the default) uses the table in 2D when it fits a budget
+  (256 MB natively, 64 MB in WebAssembly) and the offsets in 3D, where they are both
+  faster and 4–12× smaller ([performance](performance.md#neighbour-lookup)). The
+  lookup is shared between a simulation and its annealed copies.
 
 ## Monte Carlo attempt
 
 ```
 target    ← uniform_below(W·H)
 if p > 0 and uniform_unit() < p: new ← medium     (p = medium_nucleation_probability, t ≥ 0)
-else: direction ← uniform_below(k)       (k = 8 for Moore)
-      new ← σ(table[target·k + direction]); null move if that source is missing
+else: direction ← uniform_below(k_p)     (k_p proposal neighbours; 8 for Moore)
+      new ← σ(neighbour[target][map(direction)]); null move if that source is missing
 if new = σ(target): null move
 ΔH ← ΔH_adh (8 lookups) + ΔH_area (2 cells)
 accept with the rule of mathematical-model.md §4; if accepted, write σ and update 2 areas
@@ -112,6 +122,10 @@ On reference snapshots all three estimators give fractions within 0.005 of each 
 
 Pairs are binned by the unordered type pair (d–d, l–l, d–l, d–M, l–M). Fractions divide
 by the sum of the five categories, and the tests check that they sum to 1.
+
+On a 3D lattice the estimator counts face-adjacent pairs with weight 1, so the
+`boundary_*` columns are interface areas in lattice faces. A Crofton estimator for
+surfaces is future work.
 
 ## Logarithmic fits
 

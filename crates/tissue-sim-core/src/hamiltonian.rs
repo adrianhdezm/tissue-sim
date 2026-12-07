@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use crate::cell::{CellId, CellType, Cells};
 use crate::error::{Result, SimulationError};
 use crate::lattice::Lattice;
-use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
+use crate::neighborhood::{MAX_NEIGHBORS, NO_NEIGHBOR, Neighbors};
 
 /// Symmetric contact-energy matrix J(τ, τ′), indexed by [`CellType::index`] (the medium,
 /// then the declared types in order). Serialised as nested arrays.
@@ -191,7 +191,7 @@ impl EnergyBreakdown {
 pub fn total_energy(
     lattice: &Lattice,
     cells: &Cells,
-    neighbors: &NeighborTable,
+    neighbors: &Neighbors,
     adhesion: &ContactTable,
     lambda_area: f64,
 ) -> EnergyBreakdown {
@@ -207,14 +207,15 @@ pub fn total_energy(
 pub fn adhesion_energy(
     lattice: &Lattice,
     cells: &Cells,
-    neighbors: &NeighborTable,
+    neighbors: &Neighbors,
     adhesion: &ContactTable,
 ) -> f64 {
     let sites = lattice.sites();
     let mut energy = 0.0;
+    let mut buf = [0; MAX_NEIGHBORS];
     for (s, &id) in sites.iter().enumerate() {
         let t = cells.cell_type(id);
-        for &n in neighbors.of(s) {
+        for &n in neighbors.of(s, &mut buf) {
             if n == NO_NEIGHBOR || (n as usize) <= s {
                 continue;
             }
@@ -244,13 +245,21 @@ pub fn area_energy(cells: &Cells, lambda_area: f64) -> f64 {
 pub fn adhesion_delta(
     lattice: &Lattice,
     cells: &Cells,
-    neighbors: &NeighborTable,
+    neighbors: &Neighbors,
     adhesion: &ContactTable,
     site: usize,
     old: CellId,
     new: CellId,
 ) -> f64 {
-    adhesion_delta_over(lattice, cells, neighbors.of(site), adhesion, old, new)
+    let mut buf = [0; MAX_NEIGHBORS];
+    adhesion_delta_over(
+        lattice,
+        cells,
+        neighbors.of(site, &mut buf),
+        adhesion,
+        old,
+        new,
+    )
 }
 
 /// [`adhesion_delta`] over an already computed neighbour list of the site.
@@ -353,7 +362,7 @@ mod tests {
             &[1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0],
             &[CellType::Dark, CellType::Light],
         );
-        let t = NeighborTable::new(
+        let t = Neighbors::plane(
             4,
             3,
             Neighborhood::VonNeumann,
@@ -375,7 +384,7 @@ mod tests {
             &[1, 1, 1, 1, 1, 1, 1, 1, 1],
             &[CellType::Dark, CellType::Dark],
         );
-        let t = NeighborTable::new(3, 3, Neighborhood::Moore, BoundaryCondition::Periodic);
+        let t = Neighbors::plane(3, 3, Neighborhood::Moore, BoundaryCondition::Periodic);
         let j = AdhesionMatrix::default().table();
         assert_eq!(adhesion_energy(&lattice, &cells, &t, &j), 0.0);
         let (lattice, cells) = setup(

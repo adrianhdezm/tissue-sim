@@ -399,6 +399,268 @@
         "temperature": 10.0,
         "width": 60
       }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 76381,
+        "hash_after_init": "8c016f28dc33c0cc",
+        "hash_after_run": "19d77b96f6b2a9b1",
+        "measurements": "253de26f1bfa3a6c"
+      },
+      "name": "moore-periodic-offset-lookup",
+      "run_mcs": 20,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighbor_lookup": "offsets",
+        "neighborhood": "moore",
+        "seed": 20250101,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 23883,
+        "hash_after_init": "86a5fca8ee9751c6",
+        "hash_after_run": "47cf88a9c33deea3",
+        "measurements": "ba1c402f4ce09fef"
+      },
+      "name": "2d-order4-proposals-order2-mixed-boundaries",
+      "run_mcs": 10,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": {
+          "x": "periodic",
+          "y": "non_periodic",
+          "z": "periodic"
+        },
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighbor_order": 4,
+        "neighborhood": "moore",
+        "proposal_neighbor_order": 2,
+        "seed": 7,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 8287,
+        "hash_after_init": "c99725a2e90ca5f8",
+        "hash_after_run": "f40a677b9ab4a7b5",
+        "measurements": "226de5ccdc6cc461"
+      },
+      "name": "3d-order3-periodic",
+      "run_mcs": 6,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0,
+            16,
+            16
+          ],
+          [
+            16,
+            2,
+            11
+          ],
+          [
+            16,
+            11,
+            14
+          ]
+        ],
+        "attempts_per_site_per_mcs": 4,
+        "depth": 16,
+        "height": 16,
+        "initialization": {
+          "cell_count": 27,
+          "dark_fraction": 0.5,
+          "equilibration_mcs": 3,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighbor_order": 3,
+        "seed": 31,
+        "target_cell_area": 64,
+        "temperature": 40.0,
+        "width": 16
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 3673,
+        "hash_after_init": "ba0afcea963a8370",
+        "hash_after_run": "5a1db5195ad264c9",
+        "measurements": "9bd2c4a3620457e8"
+      },
+      "name": "3d-mixed-boundaries-proposals-order1-offsets",
+      "run_mcs": 6,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0,
+            16,
+            16
+          ],
+          [
+            16,
+            2,
+            11
+          ],
+          [
+            16,
+            11,
+            14
+          ]
+        ],
+        "attempts_per_site_per_mcs": 4,
+        "boundary_condition": {
+          "x": "periodic",
+          "y": "non_periodic",
+          "z": "non_periodic"
+        },
+        "depth": 14,
+        "height": 14,
+        "initialization": {
+          "cell_count": 8,
+          "dark_fraction": 0.5,
+          "equilibration_mcs": 3,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighbor_lookup": "offsets",
+        "neighbor_order": 3,
+        "proposal_neighbor_order": 1,
+        "seed": 5,
+        "target_cell_area": 125,
+        "temperature": 40.0,
+        "width": 14
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1400,
+        "hash_after_init": "b7ab4efa6bfd4737",
+        "hash_after_run": "297e11ea043db62a",
+        "measurements": "d4c22de6724fb7c2"
+      },
+      "name": "3d-surface-three-types",
+      "run_mcs": 5,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0,
+            16,
+            16,
+            16
+          ],
+          [
+            16,
+            2,
+            11,
+            12
+          ],
+          [
+            16,
+            11,
+            14,
+            13
+          ],
+          [
+            16,
+            12,
+            13,
+            15
+          ]
+        ],
+        "attempts_per_site_per_mcs": 4,
+        "cell_types": [
+          "a",
+          "b",
+          "c"
+        ],
+        "depth": 16,
+        "height": 16,
+        "initialization": {
+          "cell_count": 27,
+          "equilibration_mcs": 2,
+          "size_jitter": 0.25,
+          "type_fractions": {
+            "a": 0.4,
+            "b": 0.3,
+            "c": 0.3
+          }
+        },
+        "lambda_area": 1.0,
+        "neighbor_order": 2,
+        "seed": 77,
+        "surface_constraint": {
+          "lambda": 0.5,
+          "target": {
+            "a": 80,
+            "b": 90,
+            "c": 100
+          }
+        },
+        "target_cell_area": 64,
+        "temperature": 40.0,
+        "width": 16
+      }
     }
   ]
 }

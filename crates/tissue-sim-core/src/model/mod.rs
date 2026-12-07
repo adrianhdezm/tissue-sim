@@ -34,7 +34,7 @@ use crate::monte_carlo::{Coupling, SimRng, State};
 use crate::morphogenesis::{
     Axis, GradientConfig, GradientOrigin, MorphogenesisConfig, MorphogenesisMeasurements,
 };
-use crate::neighborhood::BoundaryCondition;
+use crate::neighborhood::Boundaries;
 use crate::reaction_diffusion::ReactionDiffusion;
 
 use steppables::{CellEditor, Condition, FieldRef, Step, Steppable, Transition};
@@ -46,7 +46,7 @@ use watchers::{SurfaceTracker, Trackers};
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct World {
     pub axis: Axis,
-    pub boundary: BoundaryCondition,
+    pub boundary: Boundaries,
     pub target_areas: [u32; CellType::MAX],
     /// Lateral coordinate of every site (empty without morphogenesis).
     pub lateral: Vec<u32>,

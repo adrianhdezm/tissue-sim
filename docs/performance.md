@@ -66,6 +66,38 @@ this. Not done on purpose:
 * A different RNG consumption, such as drawing the target and direction from one 64-bit
   word, would change every published trajectory.
 
+## Neighbour lookup
+
+`cargo run --release -p tissue-sim-core --example neighbor_lookup` times whole MCS with
+each lookup; both give identical trajectories. 2D: the default 400-cell sorting run on
+300². 3D: a cube aggregate of 125-site cells filling about a third of the box, T = 40,
+λ = 5, without equilibration.
+
+| Lattice | Order | Table: M attempts/s | Offsets: M attempts/s | Table bytes/site | Offsets bytes/site |
+|---|---|---|---|---|---|
+| 300² | 1 | 80.1 | 114.5 | 16 | 4.2 |
+| 300² | 2 | 68.0 | 100.1 | 32 | 4.4 |
+| 64³ | 1 | 27.5 | 33.3 | 24 | 6.2 |
+| 64³ | 2 | 18.2 | 22.9 | 72 | 10.5 |
+| 64³ | 3 | 14.4 | 18.2 | 104 | 13.4 |
+| 128³ | 1 | 15.2 | 26.4 | 24 | 5.1 |
+| 128³ | 2 | 10.4 | 13.3 | 72 | 7.3 |
+| 128³ | 3 | 6.8 | 9.9 | 104 | 8.8 |
+
+The absolute rates vary by up to 30% between runs on the shared VM; the ordering was
+the same in both runs made. The offsets win in 3D at every order, so `auto` uses them
+there.
+
+In 2D the offsets were also faster by the clock (here, and 1.03× / 1.17× in an earlier
+run), but they execute 29% more instructions on `quick-demo` (cachegrind: 14.53 G vs
+11.26 G for 200 MCS, identical output). The table therefore stays the 2D default, as the
+published 2D runs were measured with it; `neighbor_lookup: offsets` selects the other
+lookup without changing any trajectory. Settling the 2D default needs a quieter machine.
+
+A third strategy, padding the lattice with ghost sites, was not implemented: the offsets
+already meet the memory budget and are the faster of the two measured. 200³ was not
+measured.
+
 ## Throughput across refactors
 
 `scripts/compare-throughput.sh BASE CAND PROJECT [MCS] [REPEATS]` runs two CLI builds
@@ -77,3 +109,4 @@ alternately on one project and compares the median attempts per second.
 | Same | `izaguirre-2004-limb`, 2000 MCS × 9 | 0.964 | extended path; within the run-to-run spread (±10%) of the shared Linux VM used |
 | Named cell types (flat 16 × 16 contact table, generated measurement columns, cell-type map) | `graner-glazier-1992`, 300 MCS × 7 | 1.044 | the contact lookup no longer indexes nested arrays |
 | Same | `izaguirre-2004-limb`, 100 MCS × 7 | 0.996 | |
+| 3D core (geometry, neighbour orders, proposal map, per-axis boundaries, two lookups) | `quick-demo`, cachegrind instruction count | 1.0016 | wall clock 0.93–1.08 between runs; the instruction count is the noise-free check |

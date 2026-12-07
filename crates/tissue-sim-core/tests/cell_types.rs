@@ -279,6 +279,7 @@ mod transitions {
             y: 0,
             width: 40,
             height: 10,
+            ..Default::default()
         });
         c.morphogenesis = Some(MorphogenesisConfig {
             proximal_side: Side::Top,

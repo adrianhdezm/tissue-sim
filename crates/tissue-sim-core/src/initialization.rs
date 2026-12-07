@@ -19,6 +19,10 @@
 //! 4. **Clock reset.** Attempt and acceptance counters restart at zero; the run
 //!    begins at t = 0 MCS.
 //!
+//! In 3D the aggregate is a cube of side `round(∛(N·V))` (or the `region` box), cut into
+//! `L = round(∛N)` jittered slabs along z; slab `l` holds `⌊N/L⌋` or `⌈N/L⌉` cells and is
+//! tiled like the 2D square (`round(√n)` bands of jittered boxes). Ids run slab by slab.
+//!
 //! All random numbers come from the simulation's single seeded stream, in the order above.
 
 use rand_chacha::rand_core::{Rng, SeedableRng};
@@ -28,7 +32,7 @@ use crate::config::{Side, SimulationConfig};
 use crate::error::Result;
 use crate::lattice::Lattice;
 use crate::monte_carlo::{SimRng, State, uniform_unit};
-use crate::neighborhood::NeighborTable;
+use crate::neighborhood::Neighbors;
 use crate::simulation::Simulation;
 
 /// Number of horizontal bands used to tile `cell_count` cells.
@@ -61,8 +65,91 @@ fn partition(length: u32, parts: u32, jitter: f64, rng: &mut impl Rng) -> Vec<u3
     cuts
 }
 
+/// Slabs of a 3D box tiling of `cell_count` cells: `round(∛N)`, clamped to the box depth.
+fn slab_count(cell_count: u32, depth: u32) -> u32 {
+    ((cell_count as f64).cbrt().round() as u32).clamp(1, cell_count.max(1).min(depth.max(1)))
+}
+
+/// Bands of one slab of `cells` cells: `round(√n)`, clamped to the box height.
+fn slab_row_count(cells: u32, height: u32) -> u32 {
+    ((cells as f64).sqrt().round() as u32).clamp(1, cells.max(1).min(height.max(1)))
+}
+
+/// Whether `cell_count` cells can be tiled into `region` (3D) with boxes of at least one
+/// site.
+pub(crate) fn box_tiling_fits(cell_count: u32, region: crate::config::Region) -> bool {
+    let layers = slab_count(cell_count, region.layers());
+    let largest = cell_count.div_ceil(layers);
+    let rows = slab_row_count(largest, region.height);
+    cell_count >= 1 && largest.div_ceil(rows) <= region.width && layers <= region.layers()
+}
+
+/// The 3D box tiling of step 1 (see the module documentation).
+fn tile_box(config: &SimulationConfig, lattice: &mut Lattice, rng: &mut impl Rng) {
+    let init = &config.initialization;
+    let n = init.cell_count;
+    let rect = config.aggregate_rect();
+    let layers = slab_count(n, rect.layers());
+    let (base, extra) = (n / layers, n % layers);
+    let slab_cuts = partition(rect.layers(), layers, init.size_jitter, rng);
+    let mut next_id = 1u32;
+    for l in 0..layers {
+        let in_slab = base + u32::from(l < extra);
+        let rows = slab_row_count(in_slab, rect.height);
+        let (row_base, row_extra) = (in_slab / rows, in_slab % rows);
+        let row_cuts = partition(rect.height, rows, init.size_jitter, rng);
+        for r in 0..rows {
+            let columns = row_base + u32::from(r < row_extra);
+            let col_cuts = partition(rect.width, columns, init.size_jitter, rng);
+            for c in 0..columns as usize {
+                let id = CellId::new(next_id);
+                for z in slab_cuts[l as usize]..slab_cuts[l as usize + 1] {
+                    for y in row_cuts[r as usize]..row_cuts[r as usize + 1] {
+                        for x in col_cuts[c]..col_cuts[c + 1] {
+                            let index = lattice.index3(rect.x + x, rect.y + y, rect.z + z);
+                            lattice.set(index, id);
+                        }
+                    }
+                }
+                next_id += 1;
+            }
+        }
+    }
+}
+
 /// Builds the tiled aggregate (step 1: the centred square, or `initialization.region`) with every cell of the equilibration type.
 pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rng) -> State {
+    let mut lattice = Lattice::new3(config.width, config.height, config.depth);
+    if config.is_3d() {
+        tile_box(config, &mut lattice, rng);
+    } else {
+        tile_rectangle(config, &mut lattice, rng);
+    }
+    let n = config.initialization.cell_count;
+    let mut cells = Cells::new(
+        n,
+        config.equilibration_type(),
+        config.target_area(config.equilibration_type()),
+    );
+    for &id in lattice.sites() {
+        cells.add_site(id);
+    }
+    let neighbors = Neighbors::new(
+        &config.geometry(),
+        config.bond_order(),
+        config.proposal_order(),
+        config.neighbor_lookup,
+    );
+    State {
+        lattice,
+        cells,
+        neighbors,
+        trackers: Default::default(),
+    }
+}
+
+/// The 2D tiling of step 1.
+fn tile_rectangle(config: &SimulationConfig, lattice: &mut Lattice, rng: &mut impl Rng) {
     let init = &config.initialization;
     let n = init.cell_count;
     let rect = config.aggregate_rect();
@@ -73,7 +160,6 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
     let (base, extra) = (n / rows, n % rows);
     let (x0, y0) = (rect.x, rect.y);
 
-    let mut lattice = Lattice::new(config.width, config.height);
     let row_cuts = partition(rect.height, rows, init.size_jitter, rng);
     let mut next_id = 1u32;
     for r in 0..rows {
@@ -89,27 +175,6 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
             }
             next_id += 1;
         }
-    }
-
-    let mut cells = Cells::new(
-        n,
-        config.equilibration_type(),
-        config.target_area(config.equilibration_type()),
-    );
-    for &id in lattice.sites() {
-        cells.add_site(id);
-    }
-    let neighbors = NeighborTable::new(
-        config.width,
-        config.height,
-        config.neighborhood,
-        config.boundary_condition,
-    );
-    State {
-        lattice,
-        cells,
-        neighbors,
-        trackers: Default::default(),
     }
 }
 
@@ -156,7 +221,7 @@ pub(crate) fn assign_types_by_position(
     let n = cells.len();
     let (mut sum_x, mut sum_y, mut count) = (vec![0u64; n], vec![0u64; n], vec![0u64; n]);
     for (i, id) in lattice.sites().iter().enumerate() {
-        let (x, y) = lattice.coords(i);
+        let (x, y, _) = lattice.coords3(i);
         let k = id.index();
         sum_x[k] += x as u64;
         sum_y[k] += y as u64;

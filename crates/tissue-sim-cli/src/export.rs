@@ -306,6 +306,7 @@ mod tests {
             version: "test".into(),
             width: 4,
             height: 3,
+            depth: 1,
             seed: 1,
             mcs: 0.0,
             attempts: 0,

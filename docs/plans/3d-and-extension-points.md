@@ -1,6 +1,7 @@
 # Plan: 3D lattices and CompuCell3D-style extension points
 
-Status: **proposal**. Nothing here is implemented yet.
+Status: **in progress**. Phases 0–3 are implemented; each phase's status line says what
+was done and what moved.
 
 Reference: T. M. Cickovski et al., *A Framework for Three-Dimensional Simulation of
 Morphogenesis*, IEEE/ACM TCBB **2**, 273 (2005), the CompuCell3D paper. It is the
@@ -370,6 +371,14 @@ Each phase is one or more PRs. Sizes are relative: S < M < L.
   paper's FGF, eq. 10), usable by transitions, constraints and terms.
 
 ### Phase 3: 3D core (L)
+
+*Status: done. `Geometry`, `depth`, neighbour orders and `proposal_neighbor_order`,
+per-axis `Boundaries`, lookups A (table) and B (offsets) with `auto` choosing B in 3D,
+3D box tiling, 3D golden cases (native and WASM), the equivalence test over orders 1–5
+and every boundary mix, and the lookup benchmark ([performance](../performance.md#neighbour-lookup)).
+Moved or dropped: PIF import moves to Phase 5 with PIF export; strategy C (ghost
+padding) was not built, because B met the memory budget and was the faster of the two;
+200³ was not benchmarked. Morphogenesis is refused on 3D lattices until Phase 4.*
 
 * `depth`, the 3D index, `coords3` and `Geometry` (§3.1).
 * Neighbour orders and the separate proposal order (§3.2). Unit test: the 2D offset

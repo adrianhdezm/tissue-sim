@@ -280,7 +280,8 @@ impl Simulation {
         match &self.model {
             None => plain,
             Some(model) => {
-                let around = self.state.neighbors.of(site);
+                let mut buf = [0; crate::neighborhood::MAX_NEIGHBORS];
+                let around = self.state.neighbors.of(site, &mut buf);
                 plain + model.coupling().delta(&self.state, site, around, old, new)
             }
         }
@@ -305,6 +306,16 @@ impl Simulation {
     /// Current length of the morphogenesis domain (`None` without the extension).
     pub fn domain_length(&self) -> Option<f64> {
         self.model.as_ref()?.domain_length()
+    }
+
+    /// Bytes held by the neighbour lookup.
+    pub fn neighbor_memory(&self) -> usize {
+        self.state.neighbors.memory()
+    }
+
+    /// Whether the neighbour lookup is the full table (strategy A).
+    pub fn uses_neighbor_table(&self) -> bool {
+        self.state.neighbors.is_table()
     }
 
     /// The cell types of the configuration.
@@ -406,7 +417,7 @@ impl Simulation {
     pub fn verify_invariants(&self) -> std::result::Result<(), String> {
         let cells = &self.state.cells;
         let sites = self.state.lattice.sites();
-        if sites.len() != self.config.width as usize * self.config.height as usize {
+        if sites.len() != self.config.geometry().len() {
             return Err("site count changed".into());
         }
         if let Some(id) = sites.iter().find(|id| id.index() >= cells.len()) {
@@ -541,7 +552,7 @@ mod tests {
         for (seed, &(nb, bc, t, lambda)) in variants.iter().enumerate() {
             let mut config = small_config(seed as u64 + 100);
             config.neighborhood = nb;
-            config.boundary_condition = bc;
+            config.boundary_condition = bc.into();
             config.temperature = t;
             config.lambda_area = lambda;
             // Non-integer, asymmetric-looking (but symmetric) matrix exercises rounding.
@@ -572,6 +583,113 @@ mod tests {
                 assert!(sim.verify_invariants().is_ok(), "round {round}");
             }
         }
+    }
+
+    /// A small 3D configuration: 8 cells of volume 27 in a 12³ box.
+    pub(crate) fn small_config_3d(seed: u64, order: u32) -> SimulationConfig {
+        let mut c = SimulationConfig::default();
+        (c.width, c.height, c.depth) = (12, 12, 12);
+        c.seed = seed;
+        c.neighbor_order = Some(order);
+        c.temperature = 30.0;
+        c.target_cell_area = 27;
+        c.attempts_per_site_per_mcs = 2;
+        c.initialization.cell_count = 8;
+        c.initialization.equilibration_mcs = 2;
+        c
+    }
+
+    /// Every 3D order with every combination of boundary conditions, with and without
+    /// the surface term: the local ΔH equals the change of the full H, the surface
+    /// watcher equals its recount, and both lookup strategies give the same trajectory.
+    #[test]
+    fn three_d_local_delta_matches_full_recomputation() {
+        use crate::config::SurfaceConstraintConfig;
+        use crate::morphogenesis::TypeValues;
+        use crate::neighborhood::{Boundaries, NeighborLookup};
+        use BoundaryCondition::{NonPeriodic as N, Periodic as P};
+        let mut seed = 900;
+        for order in 1..=crate::neighborhood::MAX_ORDER_3D {
+            for (x, y, z) in [(P, P, P), (N, N, N), (P, N, P), (N, P, N)] {
+                for surface in [false, true] {
+                    seed += 1;
+                    let mut config = small_config_3d(seed, order);
+                    config.boundary_condition = Boundaries { x, y, z };
+                    config.proposal_neighbor_order = Some(1 + seed as u32 % order);
+                    if surface {
+                        config.surface_constraint = Some(SurfaceConstraintConfig {
+                            lambda: 0.3,
+                            target: TypeValues::from_pairs([("dark", 40.0), ("light", 55.0)]),
+                        });
+                    }
+                    config.validate().unwrap();
+                    let mut offsets = config.clone();
+                    config.neighbor_lookup = NeighborLookup::Table;
+                    offsets.neighbor_lookup = NeighborLookup::Offsets;
+                    let mut sim = Simulation::new(config).unwrap();
+                    let mut other = Simulation::new(offsets).unwrap();
+                    assert!(sim.state.neighbors.is_table() && !other.state.neighbors.is_table());
+                    let mut rng = SimRng::seed_from_u64(seed);
+                    for _ in 0..3 {
+                        sim.run(1);
+                        other.run(1);
+                        assert_eq!(sim.state_hash(), other.state_hash(), "order {order}");
+                        let n_sites = sim.lattice().len() as u32;
+                        let n_cells = sim.cells().len() as u32;
+                        for _ in 0..25 {
+                            let site = uniform_below(&mut rng, n_sites) as usize;
+                            let dir = uniform_below(&mut rng, sim.state.neighbors.size() as u32);
+                            let src = sim.state.neighbors.get(site, dir as usize);
+                            if src != crate::neighborhood::NO_NEIGHBOR {
+                                let new = sim.lattice().get(src as usize);
+                                assert_local_matches_global(&sim, site, new);
+                            }
+                            let new = CellId::new(uniform_below(&mut rng, n_cells));
+                            assert_local_matches_global(&sim, site, new);
+                        }
+                        sim.verify_invariants().unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn three_d_tiling_makes_boxes_of_the_target_volume() {
+        let mut c = small_config_3d(4, 2);
+        c.initialization.equilibration_mcs = 0;
+        c.initialization.size_jitter = 0.0;
+        let sim = Simulation::new(c.clone()).unwrap();
+        // 8 cells of volume 27: a centred 6³ cube cut into 2 × 2 × 2 boxes of 3³.
+        assert_eq!(c.aggregate_side(), 6);
+        let cells = sim.cells();
+        assert_eq!(cells.ids().count(), 8);
+        for id in cells.ids() {
+            assert_eq!(cells.area(id), 27);
+        }
+        let (x, y, z) = sim.lattice().coords3(sim.lattice().index3(3, 3, 3));
+        assert_eq!((x, y, z), (3, 3, 3));
+        assert_eq!(
+            sim.lattice().get(sim.lattice().index3(3, 3, 3)),
+            CellId::new(1)
+        );
+        assert_eq!(
+            sim.lattice().get(sim.lattice().index3(8, 8, 8)),
+            CellId::new(8)
+        );
+        assert!(sim.lattice().get(sim.lattice().index3(2, 3, 3)).is_medium());
+        let m = sim.measurements();
+        // Interfaces in face units: the cube's surface is 6 · 6² faces.
+        assert_eq!(m.aggregate_perimeter, 216.0);
+        assert_eq!(m.fragmented_cells, 0);
+        assert_eq!(sim.attempts_per_mcs(), 2 * 12 * 12 * 12);
+        // `auto` uses offsets in 3D and the table in 2D.
+        assert!(!sim.uses_neighbor_table());
+        assert!(
+            Simulation::new(small_config(1))
+                .unwrap()
+                .uses_neighbor_table()
+        );
     }
 
     #[test]
@@ -640,7 +758,7 @@ mod tests {
                     seed += 1;
                     let mut config = small_config(seed);
                     config.neighborhood = nb;
-                    config.boundary_condition = bc;
+                    config.boundary_condition = bc.into();
                     config.temperature = 6.0;
                     config.surface_constraint = with_surface.then(surface);
                     config.morphogenesis = with_haptotaxis.then(haptotaxis);

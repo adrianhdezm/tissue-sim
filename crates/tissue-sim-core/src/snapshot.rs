@@ -13,6 +13,9 @@ pub struct SimulationSnapshot {
     pub width: u32,
     /// Lattice rows.
     pub height: u32,
+    /// Lattice layers (1 in 2D, omitted from the JSON).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub depth: u32,
     /// Run seed.
     pub seed: u64,
     /// Monte Carlo time of the primary simulation.
@@ -43,6 +46,7 @@ impl SimulationSnapshot {
             version: crate::VERSION.to_owned(),
             width: sim.lattice().width(),
             height: sim.lattice().height(),
+            depth: sim.lattice().depth(),
             seed: sim.config().seed,
             mcs: sim.mcs(),
             attempts: sim.attempts(),
@@ -53,10 +57,38 @@ impl SimulationSnapshot {
         }
     }
 
+    /// The layer `z` of a 3D snapshot as a 2D snapshot (a 2D snapshot is its own layer 0).
+    pub fn layer(&self, z: u32) -> SimulationSnapshot {
+        let plane = self.width as usize * self.height as usize;
+        let start = z.min(self.depth - 1) as usize * plane;
+        SimulationSnapshot {
+            depth: 1,
+            lattice: self.lattice[start..start + plane].to_vec(),
+            ..self.clone()
+        }
+    }
+
+    /// The middle layer (`depth / 2`); the snapshot itself in 2D.
+    pub fn mid_layer(&self) -> SimulationSnapshot {
+        if self.depth <= 1 {
+            self.clone()
+        } else {
+            self.layer(self.depth / 2)
+        }
+    }
+
     /// Type code of the cell at row-major site `index`.
     pub fn type_at(&self, index: usize) -> u8 {
         self.cell_types[self.lattice[index] as usize]
     }
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn is_one(v: &u32) -> bool {
+    *v == 1
 }
 
 #[cfg(test)]

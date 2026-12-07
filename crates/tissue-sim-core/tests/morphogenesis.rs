@@ -18,7 +18,7 @@ use tissue_sim_core::{
 fn limb_config(seed: u64) -> SimulationConfig {
     let mut c = SimulationConfig::default();
     (c.width, c.height, c.seed) = (40, 60, seed);
-    c.boundary_condition = tissue_sim_core::BoundaryCondition::NonPeriodic;
+    c.boundary_condition = tissue_sim_core::BoundaryCondition::NonPeriodic.into();
     c.temperature = 7.0;
     c.lambda_area = 3.0;
     c.target_cell_area = 16;
@@ -35,6 +35,7 @@ fn limb_config(seed: u64) -> SimulationConfig {
         y: 46,
         width: 40,
         height: 14,
+        ..Default::default()
     });
     c.morphogenesis = Some(MorphogenesisConfig {
         proximal_side: Side::Bottom,
@@ -275,6 +276,7 @@ fn projects_with_the_extension_round_trip_and_are_validated() {
         y: 50,
         width: 20,
         height: 5,
+        ..Default::default()
     });
     assert!(c.validate().is_err(), "region outside the lattice");
     assert!(

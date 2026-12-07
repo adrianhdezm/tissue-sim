@@ -211,7 +211,8 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
                 let path = dir.join(format!("snapshots/t{t:05}_{tag}.json"));
                 export::write_json(&path, s).map_err(io_at(&path))?;
             }
-            snapshots.push((t, r, a));
+            // Figures show the middle layer of a 3D lattice.
+            snapshots.push((t, r.mid_layer(), a.mid_layer()));
         }
         measurement_seconds += t1.elapsed().as_secs_f64();
         progress.report(false, || {
@@ -545,11 +546,10 @@ pub fn write_figures(
 
     let s = &project.simulation;
     let params = format!(
-        "{}: {} cells, {}x{} lattice, T = {}, lambda = {}, A = {}, {}, seed {}",
+        "{}: {} cells, {} lattice, T = {}, lambda = {}, A = {}, {}, seed {}",
         project.name,
         s.initialization.cell_count,
-        s.width,
-        s.height,
+        s.size_label(),
         s.temperature,
         s.lambda_area,
         s.target_cell_area,

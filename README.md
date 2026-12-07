@@ -127,6 +127,11 @@ columns follow the names (`a_cells`, `fraction_a_b`, …).
 `morphogenesis.gradients` and `morphogenesis.type_transitions` add prescribed fields and
 a cell-type map
 ([§11](docs/mathematical-model.md#11-named-cell-types-and-the-cell-type-map)).
+`simulation.depth: D` (D ≥ 3) makes the lattice three-dimensional. `neighbor_order`
+(1–4 in 2D, 1–5 in 3D) and `proposal_neighbor_order` set the bond and the copy-source
+neighbourhoods, and `boundary_condition` may be a map `{x, y, z}`
+([§12](docs/mathematical-model.md#12-three-dimensional-lattices)). The morphogenesis
+block is not available in 3D yet.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -281,7 +286,9 @@ differentiation threshold (0.75) lies below the steady state, so the case study 
 
 ## Known limitations
 
-* Two cell types (dark and light) plus medium. The adhesion matrix is 3 × 3.
+* At most 15 cell types plus medium.
+* 3D lattices run the core model and the surface constraint; the morphogenesis block,
+  3D field output and the web app's 3D view are not available yet.
 * The morphogenesis fields are not stored in the web app's replay recording; a replay
   shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the
@@ -295,13 +302,12 @@ differentiation threshold (0.75) lies below the steady state, so the case study 
 
 These are possible future extensions:
 
-* more cell types
 * cell death
 * motility and chemotaxis to a diffusing field
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
-* 3D lattices
+* 3D morphogenesis, 3D output formats and a 3D view in the web app
 * side-by-side comparison of runs
 
 Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and

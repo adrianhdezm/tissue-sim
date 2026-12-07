@@ -13,7 +13,7 @@ use crate::cell::{CellId, CellType, Cells};
 use crate::lattice::Lattice;
 use crate::monte_carlo::{SimRng, State, uniform_below};
 use crate::morphogenesis::DomainConfig;
-use crate::neighborhood::BoundaryCondition;
+use crate::neighborhood::{Boundaries, BoundaryCondition};
 
 use super::World;
 use super::watchers::CellWatcher;
@@ -296,7 +296,7 @@ fn grow_and_divide(
 /// the daughter. Returns `None` (no division this step) if the search cannot reach that
 /// many sites.
 fn split(
-    boundary: BoundaryCondition,
+    boundary: Boundaries,
     lattice: &Lattice,
     cell: CellId,
     sites: &[usize],
@@ -340,23 +340,21 @@ fn split(
 }
 
 /// Calls `f` for the up-to-four axial neighbours of `site` (left, right, up, down).
-fn for_each_axial(
-    boundary: BoundaryCondition,
-    lattice: &Lattice,
-    site: usize,
-    mut f: impl FnMut(usize),
-) {
+fn for_each_axial(boundary: Boundaries, lattice: &Lattice, site: usize, mut f: impl FnMut(usize)) {
     let (w, h) = (lattice.width() as i64, lattice.height() as i64);
     let (x, y) = lattice.coords(site);
-    let periodic = boundary == BoundaryCondition::Periodic;
-    for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-        let (mut nx, mut ny) = (x as i64 + dx, y as i64 + dy);
-        if periodic {
-            nx = nx.rem_euclid(w);
-            ny = ny.rem_euclid(h);
-        } else if !(0..w).contains(&nx) || !(0..h).contains(&ny) {
-            continue;
+    let wrap = |v: i64, n: i64, axis: usize| -> Option<i64> {
+        if (0..n).contains(&v) {
+            Some(v)
+        } else if boundary.axis(axis) == BoundaryCondition::Periodic {
+            Some(v.rem_euclid(n))
+        } else {
+            None
         }
-        f((ny * w + nx) as usize);
+    };
+    for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+        if let (Some(nx), Some(ny)) = (wrap(x as i64 + dx, w, 0), wrap(y as i64 + dy, h, 1)) {
+            f((ny * w + nx) as usize);
+        }
     }
 }

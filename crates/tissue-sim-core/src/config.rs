@@ -11,8 +11,11 @@ use serde::{Deserialize, Serialize};
 use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
+use crate::lattice::Geometry;
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
-use crate::neighborhood::{BoundaryCondition, Neighborhood};
+use crate::neighborhood::{
+    Boundaries, BoundaryCondition, MAX_ORDER_2D, MAX_ORDER_3D, NeighborLookup, Neighborhood,
+};
 use crate::type_map::TypeMap;
 
 /// Default `initialization.equilibration_cell_type`; it stands for the first declared
@@ -36,10 +39,26 @@ pub struct SimulationConfig {
     pub width: u32,
     /// Lattice rows.
     pub height: u32,
-    /// Edge treatment of the lattice.
-    pub boundary_condition: BoundaryCondition,
-    /// Neighbourhood used both for bonds of the Hamiltonian and for copy proposals.
+    /// Lattice layers; 1 (the default) is a 2D lattice, more makes it 3D.
+    #[serde(skip_serializing_if = "is_one")]
+    pub depth: u32,
+    /// Edge treatment of the lattice: one condition for every axis, or one per axis
+    /// (`{x, y, z}`).
+    pub boundary_condition: Boundaries,
+    /// Neighbourhood used both for bonds of the Hamiltonian and for copy proposals, unless
+    /// `neighbor_order` is given (`moore` is order 2, `von_neumann` order 1).
     pub neighborhood: Neighborhood,
+    /// Neighbour order of the Hamiltonian's bonds (1–4 in 2D, 1–5 in 3D); overrides
+    /// `neighborhood`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neighbor_order: Option<u32>,
+    /// Neighbour order of copy proposals (at most the bond order); `None`: the bond order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proposal_neighbor_order: Option<u32>,
+    /// How neighbour lists are looked up (`auto`, `table` or `offsets`); never changes a
+    /// trajectory.
+    #[serde(skip_serializing_if = "is_auto_lookup")]
+    pub neighbor_lookup: NeighborLookup,
     /// Seed of the ChaCha8 random stream; the same seed gives the same trajectory.
     pub seed: u64,
     /// Temperature T in energy units (k_B = 1). T = 0 accepts neutral moves with P = ½.
@@ -97,7 +116,7 @@ pub struct SurfaceConstraintConfig {
     pub target: TypeValues,
 }
 
-/// A rectangle of lattice sites (row 0 is the top).
+/// A rectangle of lattice sites (row 0 is the top), or a box in 3D.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Region {
@@ -109,6 +128,31 @@ pub struct Region {
     pub width: u32,
     /// Number of rows.
     pub height: u32,
+    /// First layer (3D).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub z: u32,
+    /// Number of layers (3D; 0 stands for 1).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub depth: u32,
+}
+
+impl Region {
+    /// Number of layers (at least 1).
+    pub fn layers(&self) -> u32 {
+        self.depth.max(1)
+    }
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+fn is_one(v: &u32) -> bool {
+    *v == 1
+}
+
+fn is_auto_lookup(v: &NeighborLookup) -> bool {
+    *v == NeighborLookup::Auto
 }
 
 /// How cell types are assigned to the equilibrated aggregate.
@@ -215,8 +259,12 @@ impl Default for SimulationConfig {
         Self {
             width: 200,
             height: 200,
-            boundary_condition: BoundaryCondition::Periodic,
+            depth: 1,
+            boundary_condition: Boundaries::uniform(BoundaryCondition::Periodic),
             neighborhood: Neighborhood::Moore,
+            neighbor_order: None,
+            proposal_neighbor_order: None,
+            neighbor_lookup: NeighborLookup::Auto,
             seed: 42,
             temperature: 10.0,
             lambda_area: 1.0,
@@ -269,9 +317,9 @@ impl Default for ProtocolConfig {
 }
 
 impl SimulationConfig {
-    /// Attempts that make up one MCS: `attempts_per_site_per_mcs × width × height`.
+    /// Attempts that make up one MCS: `attempts_per_site_per_mcs × sites`.
     pub fn attempts_per_mcs(&self) -> u64 {
-        self.attempts_per_site_per_mcs as u64 * self.width as u64 * self.height as u64
+        self.attempts_per_site_per_mcs as u64 * self.geometry().len() as u64
     }
 
     /// The declared cell types.
@@ -364,26 +412,69 @@ impl SimulationConfig {
     }
 
     /// Side length (sites) of the initial square aggregate: `round(√(N·A))`, with A the
-    /// target area of the equilibration cell type.
+    /// target area of the equilibration cell type; in 3D the cube of side
+    /// `round(∛(N·V))`.
     pub fn aggregate_side(&self) -> u32 {
         let target = self.target_area(self.equilibration_type());
         let area = self.initialization.cell_count as f64 * target as f64;
-        area.sqrt().round().max(1.0) as u32
+        let side = if self.is_3d() {
+            area.cbrt()
+        } else {
+            area.sqrt()
+        };
+        side.round().max(1.0) as u32
     }
 
     /// The rectangle `(x, y, width, height)` tiled by the initial cells: the configured
-    /// `region`, or the centred square of side [`SimulationConfig::aggregate_side`].
+    /// `region`, or the centred square of side [`SimulationConfig::aggregate_side`] (a
+    /// centred cube in 3D).
     pub fn aggregate_rect(&self) -> Region {
         if let Some(region) = self.initialization.region {
             return region;
         }
         let side = self.aggregate_side();
+        let (z, depth) = if self.is_3d() {
+            (self.depth.saturating_sub(side) / 2, side)
+        } else {
+            (0, 0)
+        };
         Region {
             x: self.width.saturating_sub(side) / 2,
             y: self.height.saturating_sub(side) / 2,
             width: side,
             height: side,
+            z,
+            depth,
         }
+    }
+
+    /// The lattice size as text: `WxH`, or `WxHxD` in 3D.
+    pub fn size_label(&self) -> String {
+        if self.is_3d() {
+            format!("{}x{}x{}", self.width, self.height, self.depth)
+        } else {
+            format!("{}x{}", self.width, self.height)
+        }
+    }
+
+    /// Whether the lattice is 3D (`depth > 1`).
+    pub fn is_3d(&self) -> bool {
+        self.depth > 1
+    }
+
+    /// The lattice geometry.
+    pub fn geometry(&self) -> Geometry {
+        Geometry::new(self.width, self.height, self.depth, self.boundary_condition)
+    }
+
+    /// Neighbour order of the bonds.
+    pub fn bond_order(&self) -> u32 {
+        self.neighbor_order.unwrap_or(self.neighborhood.order())
+    }
+
+    /// Neighbour order of copy proposals.
+    pub fn proposal_order(&self) -> u32 {
+        self.proposal_neighbor_order.unwrap_or(self.bond_order())
     }
 
     /// Checks every parameter; returns the first violation found.
@@ -394,11 +485,37 @@ impl SimulationConfig {
                 "lattice must be at least 3×3",
             ));
         }
-        let sites = self.width as u64 * self.height as u64;
+        if self.depth == 0 || self.depth == 2 {
+            return Err(SimulationError::invalid(
+                "depth",
+                "must be 1 (2D) or at least 3 (3D)",
+            ));
+        }
+        let sites = self.width as u64 * self.height as u64 * self.depth as u64;
         if sites > MAX_SITES {
             return Err(SimulationError::invalid(
-                "width/height",
+                "width/height/depth",
                 format!("lattice has {sites} sites; the maximum is {MAX_SITES}"),
+            ));
+        }
+        let max_order = if self.is_3d() {
+            MAX_ORDER_3D
+        } else {
+            MAX_ORDER_2D
+        };
+        if !(1..=max_order).contains(&self.bond_order()) {
+            return Err(SimulationError::invalid(
+                "neighbor_order",
+                format!(
+                    "must lie in [1, {max_order}] on a {}D lattice",
+                    if self.is_3d() { 3 } else { 2 }
+                ),
+            ));
+        }
+        if !(1..=self.bond_order()).contains(&self.proposal_order()) {
+            return Err(SimulationError::invalid(
+                "proposal_neighbor_order",
+                format!("must lie in [1, {}] (the bond order)", self.bond_order()),
             ));
         }
         if self.seed > MAX_SEED {
@@ -435,6 +552,12 @@ impl SimulationConfig {
         }
         self.validate_initialization()?;
         if let Some(morphogenesis) = &self.morphogenesis {
+            if self.is_3d() {
+                return Err(SimulationError::invalid(
+                    "morphogenesis",
+                    "is not available on 3D lattices yet",
+                ));
+            }
             morphogenesis.validate(self)?;
         }
         if let Some(surface) = &self.surface_constraint {
@@ -593,6 +716,9 @@ impl SimulationConfig {
         if let Some(region) = init.region {
             return self.validate_region(region);
         }
+        if self.is_3d() {
+            return self.validate_region_3d(self.aggregate_rect(), "initialization.cell_count");
+        }
         let side = self.aggregate_side();
         let rows = crate::initialization::row_count(init.cell_count);
         let max_per_row = init.cell_count.div_ceil(rows);
@@ -616,8 +742,67 @@ impl SimulationConfig {
 }
 
 impl SimulationConfig {
+    /// A 3D aggregate box must lie inside the lattice, with a medium margin when it is the
+    /// default cube, and be large enough for one site per cell in every slab, row and
+    /// column.
+    fn validate_region_3d(&self, region: Region, field: &str) -> Result<()> {
+        let n = self.initialization.cell_count;
+        if region.width == 0 || region.height == 0 || region.depth == 0 {
+            return Err(SimulationError::invalid(
+                field,
+                "width, height and depth must be at least 1",
+            ));
+        }
+        let margin = if self.initialization.region.is_some() {
+            0
+        } else {
+            1
+        };
+        let fits = |start: u32, len: u32, size: u32| {
+            start >= margin && start as u64 + len as u64 + margin as u64 <= size as u64
+        };
+        if !(fits(region.x, region.width, self.width)
+            && fits(region.y, region.height, self.height)
+            && fits(region.z, region.depth, self.depth))
+        {
+            return Err(SimulationError::invalid(
+                field,
+                format!(
+                    "the initial {}×{}×{} aggregate does not fit in the {}×{}×{} lattice{}",
+                    region.width,
+                    region.height,
+                    region.depth,
+                    self.width,
+                    self.height,
+                    self.depth,
+                    if margin > 0 {
+                        " with a medium margin"
+                    } else {
+                        ""
+                    }
+                ),
+            ));
+        }
+        if !crate::initialization::box_tiling_fits(n, region) {
+            return Err(SimulationError::invalid(
+                field,
+                format!("too small to tile {n} cells with boxes of at least one site"),
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_region(&self, region: Region) -> Result<()> {
         let field = "initialization.region";
+        if self.is_3d() {
+            return self.validate_region_3d(region, field);
+        }
+        if region.depth > 1 || region.z > 0 {
+            return Err(SimulationError::invalid(
+                field,
+                "z and depth apply only to 3D lattices",
+            ));
+        }
         if region.width == 0 || region.height == 0 {
             return Err(SimulationError::invalid(
                 field,

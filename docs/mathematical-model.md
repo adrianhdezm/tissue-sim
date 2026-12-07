@@ -16,6 +16,7 @@ Each statement below carries one of four provenance tags:
 ## 1. State
 
 * Square lattice of W × H sites, stored row-major. Site *i* carries a spin σ(i) ∈ {0, 1, …, N} **[P]**.
+  A project may add a depth D for a cubic lattice of W × H × D sites (§12) **[E]**.
 * A *cell* is the set of sites that share a spin. Cells need not be simply connected **[P]**.
 * Each spin has a type τ(σ) ∈ {M, d, l}: medium, dark (high cohesivity), light (low
   cohesivity) **[P]**. Spin 0 is the medium, a single unconstrained "cell" **[A]**. In
@@ -358,3 +359,53 @@ type_transitions:
 * `differentiation: {from, to, threshold}` is the row
   `{from, to, when: [{field: activator, above: threshold}]}` placed before the table, so
   projects that use it run as before (the morphogenesis fixture is unchanged).
+
+## 12. Three-dimensional lattices
+
+A project with `simulation.depth: D` (D ≥ 3; the default 1 is a 2D lattice) runs on a
+cubic lattice of W × H × D sites, as in CompuCell3D (Cickovski et al. 2005) **[E]**.
+Sites are stored as `(z·H + y)·W + x`. The Hamiltonian, the dynamics and the constraints
+are those of §2–§4 with "area" read as volume.
+
+### 12.1 Neighbour orders
+
+The neighbours of order n are every site whose squared distance is at most the n-th
+distinct squared distance (CompuCell3D's `NeighborOrder`) **[P]**:
+
+| Order | 2D sites | 3D sites |
+|---|---|---|
+| 1 | 4 (von Neumann) | 6 (faces) |
+| 2 | 8 (Moore) | 18 (+ edges) |
+| 3 | 12 | 26 (+ corners) |
+| 4 | 20 | 32 |
+| 5 | — | 56 |
+
+* `neighbor_order` sets the bonds of the adhesion energy. It overrides `neighborhood`
+  (`von_neumann` is order 1, `moore` order 2), which stays valid in 2D.
+* `proposal_neighbor_order` (default: the bond order, at most the bond order) sets the
+  candidate source sites of a copy attempt. CompuCell3D uses order 1 for proposals and a
+  larger order for bonds **[P]**. A lower order changes the dynamics, not the energy.
+* Every bond has weight 1 **[A]**, in 2D and 3D alike. Order 1 bonds give strongly
+  anisotropic surface energies on a cubic lattice; orders 2–3 are the usual choice.
+
+### 12.2 Boundary conditions per axis
+
+`boundary_condition` is either one value for every axis (as before) or a map
+`{x, y, z}` of `periodic` / `non_periodic` **[E]**. A 2D lattice ignores `z`.
+Measurements, division and the neighbour lists all follow the same rule.
+
+### 12.3 Initial aggregate
+
+The aggregate is a centred cube of side ⌈(N·A)^{1/3}⌉ (A the target volume), or the box
+`initialization.region: {x, y, z, width, height, depth}`. It is cut into
+round(N^{1/3}) slabs along z, each slab into round(√n) bands along y and each band into
+boxes along x, with the jittered cuts of the 2D tiling (§5) **[A]**. Equilibration and
+typing then follow §5; typing by position reads the x and y coordinates.
+
+### 12.4 What is not 3D yet
+
+The morphogenesis block (§9) is refused on 3D lattices; the 3D reaction–diffusion
+solver, oriented division and the growing domain come in a later version. In 3D the
+`boundary_*` columns are interface areas counted in lattice faces (face-adjacent pairs,
+weight 1), an L1 measure that overestimates oblique interfaces, and contacts and
+fragmentation use face adjacency.

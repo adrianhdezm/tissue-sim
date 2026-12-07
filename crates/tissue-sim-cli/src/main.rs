@@ -215,7 +215,8 @@ impl Overrides {
             s.boundary_condition = match v {
                 BoundaryArg::Periodic => BoundaryCondition::Periodic,
                 BoundaryArg::NonPeriodic => BoundaryCondition::NonPeriodic,
-            };
+            }
+            .into();
         }
         let p = &mut c.protocol;
         if let Some(v) = self.mcs {
@@ -291,11 +292,10 @@ fn new_project(path: &Path, name: Option<String>, force: bool) -> Result<(), Cli
 fn summary(p: &Project) -> String {
     let s = &p.simulation;
     format!(
-        "{}: {} cells on a {}x{} lattice, T = {}, seed {}, {} MCS",
+        "{}: {} cells on a {} lattice, T = {}, seed {}, {} MCS",
         p.name,
         s.initialization.cell_count,
-        s.width,
-        s.height,
+        s.size_label(),
         s.temperature,
         s.seed,
         p.protocol.simulation_mcs

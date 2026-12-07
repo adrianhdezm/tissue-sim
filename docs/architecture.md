@@ -19,8 +19,8 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 |---|---|
 | `cell` | `CellId` (the reserved medium id 0), `CellType` (a `u8` matrix index, at most 16 with the medium), `CellTypes` (the declared names), `Cells` (dense types, areas and target areas) |
 | `type_map` | `TypeMap<T>`: per-type values keyed by name, normalised to declaration order |
-| `lattice` | Row-major `Vec<CellId>` and index/coordinate conversion. Read-only outside the crate |
-| `neighborhood` | Moore and von Neumann offsets, periodic and non-periodic edges, the shared neighbour table |
+| `lattice` | `Geometry` (W × H × D and per-axis boundaries) and the `Vec<CellId>` indexed `(z·H + y)·W + x`, with index/coordinate conversion. Read-only outside the crate |
+| `neighborhood` | Neighbour orders 1–4 (2D) and 1–5 (3D), per-axis `Boundaries`, and `Neighbors`: the bond list and the proposal map over one of two lookups (a precomputed table or linear offsets with a boundary shell), shared by `Arc` |
 | `hamiltonian` | `AdhesionMatrix` ((n + 1)², symmetry is validated) and the flat 16 × 16 `ContactTable` the hot loop reads without bounds checks; full H and the local ΔH |
 | `monte_carlo` | RNG helpers, the acceptance rule, a single attempt (`State::attempt`, and `attempt_with` over a `Coupling`) |
 | `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |

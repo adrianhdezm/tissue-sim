@@ -31,6 +31,12 @@
 //! Cell contacts for the neighbour-number statistics use axial pairs only (cells sharing an
 //! edge), so cells touching at a single corner are not neighbours.
 //!
+//! # 3D lattices
+//!
+//! On a 3D lattice the `boundary_*` columns are interface *areas* counted in lattice faces
+//! (face-adjacent site pairs, weight 1), an L1 measure that overestimates oblique
+//! interfaces; contacts and fragmentation use face adjacency (6-connectivity).
+//!
 //! # Required vs optional observables
 //!
 //! Fields documented as *extension* (neighbour-number statistics and fragmented cells) are
@@ -40,7 +46,7 @@ use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 
 use crate::cell::{CellId, CellType, CellTypes};
-use crate::lattice::Lattice;
+use crate::lattice::Geometry;
 use crate::neighborhood::BoundaryCondition;
 use crate::simulation::Simulation;
 
@@ -158,7 +164,8 @@ impl Measurements {
         let lattice = sim.lattice();
         let cells = sim.cells();
         let energy = sim.energy();
-        let boundary = sim.config().boundary_condition;
+        let geometry = sim.config().geometry();
+        let (axial_half, diagonal_half, axial_weight, diagonal_weight) = estimator(lattice.dim());
         let types = sim.types();
         let n = types.len();
 
@@ -201,18 +208,18 @@ impl Measurements {
             counts[ta.min(tb)][ta.max(tb)] += 1;
             Some((ia, ib))
         };
-        for_each_pair(lattice, boundary, &AXIAL_HALF, |a, b| {
+        for_each_pair(&geometry, axial_half, |a, b| {
             if let Some((ia, ib)) = tally(a, b, &mut axial) {
                 contacts[ia.index()].push(ib.get());
                 contacts[ib.index()].push(ia.get());
             }
         });
-        for_each_pair(lattice, boundary, &DIAGONAL_HALF, |a, b| {
+        for_each_pair(&geometry, diagonal_half, |a, b| {
             tally(a, b, &mut diagonal);
         });
         let length = |a: CellType, b: CellType| {
             let (i, j) = (a.index().min(b.index()), a.index().max(b.index()));
-            AXIAL_WEIGHT * axial[i][j] as f64 + DIAGONAL_WEIGHT * diagonal[i][j] as f64
+            axial_weight * axial[i][j] as f64 + diagonal_weight * diagonal[i][j] as f64
         };
         let categories = boundary_categories(&types);
         let boundaries: Vec<f64> = categories.iter().map(|&(a, b)| length(a, b)).collect();
@@ -447,37 +454,71 @@ pub const AXIAL_WEIGHT: f64 = std::f64::consts::PI / 8.0;
 /// Weight of a diagonally adjacent pair in the boundary-length estimator (π/(8√2)).
 pub const DIAGONAL_WEIGHT: f64 = std::f64::consts::PI / 8.0 * std::f64::consts::FRAC_1_SQRT_2;
 
-/// Half of the axial offsets: visiting each site with these covers every pair once.
-const AXIAL_HALF: [(i64, i64); 2] = [(1, 0), (0, 1)];
+/// Half of the axial offsets `(dx, dy, dz)`: visiting each site with these covers every
+/// pair once.
+const AXIAL_HALF: [(i64, i64, i64); 2] = [(1, 0, 0), (0, 1, 0)];
 /// Half of the diagonal offsets.
-const DIAGONAL_HALF: [(i64, i64); 2] = [(1, 1), (1, -1)];
+const DIAGONAL_HALF: [(i64, i64, i64); 2] = [(1, 1, 0), (1, -1, 0)];
+/// Half of the face offsets of a 3D lattice.
+const FACE_HALF_3D: [(i64, i64, i64); 3] = [(1, 0, 0), (0, 1, 0), (0, 0, 1)];
 
-/// Calls `f(a, b)` once for every unordered pair `{s, s + d}` with `d` in `offsets`.
+/// Pairs of the boundary estimator: axial and diagonal halves and their weights. In 3D,
+/// face pairs with weight 1 (the interface area in face units; see the module
+/// documentation).
+#[allow(clippy::type_complexity)]
+fn estimator(
+    dim: u32,
+) -> (
+    &'static [(i64, i64, i64)],
+    &'static [(i64, i64, i64)],
+    f64,
+    f64,
+) {
+    if dim == 3 {
+        (&FACE_HALF_3D, &[], 1.0, 0.0)
+    } else {
+        (&AXIAL_HALF, &DIAGONAL_HALF, AXIAL_WEIGHT, DIAGONAL_WEIGHT)
+    }
+}
+
+/// Calls `f(a, b)` once for every unordered pair `{s, s + d}` with `d` in `offsets`,
+/// sites visited in index order.
 fn for_each_pair(
-    lattice: &Lattice,
-    boundary: BoundaryCondition,
-    offsets: &[(i64, i64)],
+    geometry: &Geometry,
+    offsets: &[(i64, i64, i64)],
     mut f: impl FnMut(usize, usize),
 ) {
-    let (w, h) = (lattice.width() as i64, lattice.height() as i64);
-    let periodic = boundary == BoundaryCondition::Periodic;
-    for y in 0..h {
-        for x in 0..w {
-            for &(dx, dy) in offsets {
-                let (mut nx, mut ny) = (x + dx, y + dy);
-                if periodic {
-                    nx = nx.rem_euclid(w);
-                    ny = ny.rem_euclid(h);
-                } else if !(0..w).contains(&nx) || !(0..h).contains(&ny) {
-                    continue;
+    let [w, h, d] = geometry.dims().map(|v| v as i64);
+    let wrap = |v: i64, n: i64, axis: usize| -> Option<i64> {
+        if (0..n).contains(&v) {
+            Some(v)
+        } else if geometry.boundaries.axis(axis) == BoundaryCondition::Periodic {
+            Some(v.rem_euclid(n))
+        } else {
+            None
+        }
+    };
+    for z in 0..d {
+        for y in 0..h {
+            for x in 0..w {
+                for &(dx, dy, dz) in offsets {
+                    let (Some(nx), Some(ny), Some(nz)) =
+                        (wrap(x + dx, w, 0), wrap(y + dy, h, 1), wrap(z + dz, d, 2))
+                    else {
+                        continue;
+                    };
+                    f(
+                        ((z * h + y) * w + x) as usize,
+                        ((nz * h + ny) * w + nx) as usize,
+                    );
                 }
-                f((y * w + x) as usize, (ny * w + nx) as usize);
             }
         }
     }
 }
 
-/// Number of cells split into more than one 4-connected component (union–find).
+/// Number of cells split into more than one face-connected component (4-connected in
+/// 2D, 6-connected in 3D; union–find).
 fn fragmented_cells(sim: &Simulation) -> u32 {
     let lattice = sim.lattice();
     let n = lattice.len();
@@ -489,19 +530,15 @@ fn fragmented_cells(sim: &Simulation) -> u32 {
         }
         x
     }
-    for_each_pair(
-        lattice,
-        sim.config().boundary_condition,
-        &AXIAL_HALF,
-        |a, b| {
-            if lattice.get(a) == lattice.get(b) {
-                let (ra, rb) = (find(&mut parent, a as u32), find(&mut parent, b as u32));
-                if ra != rb {
-                    parent[ra.max(rb) as usize] = ra.min(rb);
-                }
+    let faces = estimator(lattice.dim()).0;
+    for_each_pair(&sim.config().geometry(), faces, |a, b| {
+        if lattice.get(a) == lattice.get(b) {
+            let (ra, rb) = (find(&mut parent, a as u32), find(&mut parent, b as u32));
+            if ra != rb {
+                parent[ra.max(rb) as usize] = ra.min(rb);
             }
-        },
-    );
+        }
+    });
     let mut components = vec![0u32; sim.cells().len()];
     for s in 0..n {
         if find(&mut parent, s as u32) == s as u32 {

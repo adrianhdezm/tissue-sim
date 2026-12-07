@@ -13,7 +13,7 @@
 
 use crate::cell::{CellId, Cells};
 use crate::lattice::Lattice;
-use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
+use crate::neighborhood::{MAX_NEIGHBORS, NO_NEIGHBOR, Neighbors};
 
 /// A per-cell quantity maintained incrementally.
 pub(crate) trait CellWatcher {
@@ -23,7 +23,7 @@ pub(crate) trait CellWatcher {
     /// A new, empty cell was appended to the cell list.
     fn on_add_cell(&mut self);
     /// Recomputes the state from the lattice.
-    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &NeighborTable);
+    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors);
 }
 
 /// Surface of every cell: the number of bonds (site pairs of the bond neighbourhood)
@@ -62,11 +62,12 @@ impl SurfaceTracker {
     }
 
     /// Recomputed surfaces, indexed by cell id.
-    pub fn recount(lattice: &Lattice, cells: &Cells, neighbors: &NeighborTable) -> Vec<u32> {
+    pub fn recount(lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) -> Vec<u32> {
         let sites = lattice.sites();
         let mut surface = vec![0u32; cells.len()];
+        let mut buf = [0; MAX_NEIGHBORS];
         for (s, &id) in sites.iter().enumerate() {
-            for &n in neighbors.of(s) {
+            for &n in neighbors.of(s, &mut buf) {
                 if n != NO_NEIGHBOR && sites[n as usize] != id {
                     surface[id.index()] += 1;
                 }
@@ -90,7 +91,7 @@ impl CellWatcher for SurfaceTracker {
         self.surface.push(0);
     }
 
-    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &NeighborTable) {
+    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
         self.surface = Self::recount(lattice, cells, neighbors);
     }
 }
@@ -111,7 +112,7 @@ impl Trackers {
     }
 
     /// Recomputes every watcher (used whenever a state is built or verified).
-    pub fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &NeighborTable) {
+    pub fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
         if let Some(t) = &mut self.surface {
             t.rebuild(lattice, cells, neighbors);
         }
@@ -122,7 +123,7 @@ impl Trackers {
         &self,
         lattice: &Lattice,
         cells: &Cells,
-        neighbors: &NeighborTable,
+        neighbors: &Neighbors,
     ) -> Result<(), String> {
         let mut fresh = self.clone();
         fresh.rebuild(lattice, cells, neighbors);
@@ -147,7 +148,7 @@ impl CellWatcher for Trackers {
         }
     }
 
-    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &NeighborTable) {
+    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
         Trackers::rebuild(self, lattice, cells, neighbors);
     }
 }
