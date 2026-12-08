@@ -1,0 +1,96 @@
+# TissueSim project
+#
+# Variant of cickovski-2005-limb-3d.yaml WITHOUT the apical zone (the paper's Fig. 7
+# comparison): reaction-diffusion and condensation run up to the domain tip. Everything
+# else is identical.
+#
+# 3D avian limb growth and skeletal patterning, after the verification simulation of
+# CompuCell3D: T. M. Cickovski et al., "A framework for three-dimensional simulation of
+# morphogenesis", IEEE/ACM TCBB 2(4), 273–288 (2005), Sec. 6 and Figs. 6–10.
+#
+# Provenance of every value:  [P] published   [C] chosen here   [2004] taken from the
+# 2D CompuCell model this one extends (projects/izaguirre-2004).
+# The paper gives the mechanisms but almost no numbers; see
+# docs/case-studies/cickovski-2005/ for what it gives, what it does not, and the results.
+version: 1
+name: cickovski-2005-limb-3d-no-apical-zone
+description: >-
+  A limb bud grows along z from a block of non-condensing mesenchyme. The domain grows
+  by a few rows whenever the cells crowd its tip, and an apical zone of fixed length
+  below the tip keeps cells from condensing. Behind it an activator pre-pattern forms;
+  cells on its peaks condense, secrete fibronectin and move up its gradient, and they
+  turn back when the activator falls.
+reference: T. M. Cickovski et al., IEEE/ACM TCBB 2, 273 (2005)
+simulation:
+  width: 71                        # [P] the 71 x 36 x 211 field of the Sec. 5.3 benchmark
+  height: 36                       # [P] (Sec. 6 does not give the limb's lattice)
+  depth: 211                       # [P] proximo-distal axis along z, as in the paper
+  boundary_condition: non_periodic # [C] the limb walls
+  neighbor_order: 2                # [C] 18 bonds per site
+  proposal_neighbor_order: 1       # [C] copies from the 6 face neighbours
+  seed: 1
+  cell_types: [non_condensing, condensing]   # [P] NonCondensing and Condensing (Fig. 8)
+  temperature: 4.0                 # [C] 2004: 7; lowered with J (x 3/5) so that J/T stays close to 2004
+  lambda_area: 2.0                 # [C] volume constraint
+  target_cell_area: 120            # [P] "a target volume of 120 pixels"
+  adhesion_matrix:                 # rows/columns: medium, non_condensing, condensing
+    - [0.0, 3.0, 3.0]              # [C] J(medium, cell) = 5 x 3/5: a cohesive tissue that fills the domain
+    - [3.0, 4.2, 4.2]              # [2004] J(non-condensing, any cell) = 7, x 3/5 [C]: 18 bonds per site instead of 8
+    - [3.0, 4.2, 0.3]              # [2004] J(condensing, condensing) = 0.5, x 3/5 [C]; [P] condensing cells are more adhesive
+  attempts_per_site_per_mcs: 1     # [P] one flip attempt per site per step (Sec. 5.3: 539,316 per step)
+  initialization:
+    cell_count: 1491               # [C] fills the initial block at 120 sites per cell
+    dark_fraction: 1.0             # [P] all cells start non-condensing (the first type)
+    equilibration_mcs: 10          # [C]
+    size_jitter: 0.25
+    region: { x: 0, y: 0, z: 0, width: 71, height: 36, depth: 70 }   # [P] cells fill the first third of the grid (Fig. 6a)
+  morphogenesis:
+    proximal_side: front           # [P] growth towards +z
+    domain:
+      initial_length: 70           # [P] a third of the grid (Fig. 6a)
+      growth_per_mcs: 0.0          # [P] growth only when the tip is crowded (Fig. 9)
+      density_trigger:
+        threshold: 0.6             # [C] the paper's "threshold (percentage)"
+        window: 10                 # [C] its "range box"
+        growth: 5                  # [C] its "n rows"
+        pause_mcs: 20              # [C] its "delay": no mitosis after a growth step
+    gradients:
+      - name: fgf                  # [P] eq. 10: 1 at the tip, F_t at the apical zone's proximal edge, 0.1 proximally
+        origin: tip
+        points: [[0, 1.0], [20, 0.5], [211, 0.1]]   # [C] F_t = 0.5 at 20 sites below the tip: the apical zone
+    reaction_diffusion:            # [C] Schnakenberg as in 2004, standing in for the paper's eq. 1
+      grid_scale: 3                # [C] RD grid 24 x 12 x 71
+      dx: 0.0423                   # [C] the limb width is 1, as in 2004
+      dt: 3.0e-5                   # [C] dt*d/dx^2 = 0.12 (3D limit 1/6)
+      steps_per_mcs: 133           # [C] RD time per MCS 4e-3 (2004: 2e-3)
+      a: 0.017                     # [2004]
+      b: 1.015                     # [2004]
+      diffusion_activator: 1.0     # [2004]
+      diffusion_inhibitor: 7.1     # [2004]
+      gamma:                       # [2004] 80 / 200 / 800 over the proximal / middle / distal third
+        - [0, 80.0]
+        - [70, 200.0]
+        - [140, 800.0]
+      initial_noise: 0.05          # [C]
+      active_zone: { length: 15, apical_length: 0 }   # no apical zone: RD and condensation reach the tip
+    sam:                           # fibronectin
+      secretion: { condensing: 0.005 }   # [2004] rate; [P] secreted where TGF-beta is above threshold, i.e. by condensing cells
+    haptotaxis: { condensing: 25.0 }     # [2004] mu = 25; [P] only condensing cells (Sec. 6)
+    growth:
+      doubling_mcs: { non_condensing: 1000.0 }   # [C] the domain reaches the lattice end at about 3,000 MCS
+      division: random_plane       # [P] "random ... in our applications of the model we use the former"
+    type_transitions:              # [P] the cell-type map of Fig. 8, both ways
+      - from: non_condensing
+        to: condensing
+        when:
+          - { field: activator, above: 1.27 }   # [2004] threshold
+      - from: condensing
+        to: non_condensing
+        when:
+          - { field: activator, below: 1.27 }
+protocol:
+  simulation_mcs: 4250             # [P] the paper's run
+  annealing_mcs: 0                 # [C] raw states, as the paper shows
+  snapshot_mcs: [0, 2250, 3250, 4250]   # [P] the times of Fig. 10a
+  samples_per_decade: 0
+  sample_interval_mcs: 250

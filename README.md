@@ -150,6 +150,7 @@ The examples in [`projects/`](projects):
 | [`graner-glazier-1992.yaml`](projects/graner-glazier-1992.yaml) | 300², 1024 | 10 000 MCS | The published parameters; every value is marked as published or chosen |
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
+| [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
 
 ## Web application
 
@@ -303,6 +304,20 @@ analysis shows that the published parameters do not select it, and the article's
 differentiation threshold (0.75) lies below the steady state, so the case study uses
 1.27. Both points are documented rather than tuned away.
 
+## Case study: Cickovski et al. (2005)
+
+[`projects/cickovski-2005/`](projects/cickovski-2005/) holds the 3D avian limb of the
+CompuCell3D paper on the 71 × 36 × 211 lattice of its benchmark, a 2D counterpart, and
+variants of both without the apical zone. The paper gives the mechanisms but few
+numbers; the [case study](docs/case-studies/cickovski-2005/) lists what it gives, what
+was chosen, and one inconsistency (its cell count does not fit its lattice). It tests
+the paper's Fig. 7 claim with a measured connectivity observable. In 3D the
+non-condensing zone stays connected with or without the apical zone (3 seeds each), as
+the paper says. In 2D without the apical zone the condensations split the growing tip
+(14 of 50 late samples over 5 seeds, against none with it); the zone as a whole stays
+connected. The 4,250 MCS 3D run takes 216 s on one core; the paper reports 7 h on 2005
+hardware.
+
 ## Known limitations
 
 * At most 15 cell types plus medium.
@@ -343,6 +358,7 @@ reaction–diffusion fields are available through the morphogenesis block.
 * [Case study: Glazier & Graner (1993)](docs/case-studies/glazier-graner-1993/)
 * [CompuCell (Izaguirre et al. 2004) and TissueSim](docs/compucell-comparison.md)
 * [Case study: Izaguirre et al. (2004)](docs/case-studies/izaguirre-2004/)
+* [Case study: Cickovski et al. (2005), the 3D limb](docs/case-studies/cickovski-2005/)
 
 ## License
 

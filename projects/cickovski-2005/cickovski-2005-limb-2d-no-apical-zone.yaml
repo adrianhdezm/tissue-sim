@@ -1,0 +1,83 @@
+# TissueSim project
+#
+# Variant of cickovski-2005-limb-2d.yaml WITHOUT the apical zone (the paper's Fig. 7
+# comparison): reaction-diffusion and condensation run up to the domain tip. Everything
+# else is identical.
+#
+# The 2D counterpart of cickovski-2005-limb-3d.yaml: the same model on the x–z mid-plane
+# of that lattice, for the paper's comparison of 2D and 3D limbs (Cickovski et al. 2005,
+# Sec. 6 and Fig. 7). Values as in the 3D project unless noted; [2D] marks the changes a
+# 2D lattice needs. See docs/case-studies/cickovski-2005/.
+version: 1
+name: cickovski-2005-limb-2d-no-apical-zone
+description: >-
+  The 3D limb model on a 2D section: growth when the tip is crowded, an apical zone
+  without condensation, an activator pre-pattern and the two-way cell-type map.
+reference: T. M. Cickovski et al., IEEE/ACM TCBB 2, 273 (2005)
+simulation:
+  width: 71                        # the 3D lattice's width
+  height: 211                      # its proximo-distal length
+  boundary_condition: non_periodic
+  neighborhood: moore              # [2D] 8 bonds, the 2004 model's
+  seed: 1
+  cell_types: [non_condensing, condensing]
+  temperature: 7.0                 # [2D] the 2004 value for these J
+  lambda_area: 2.0
+  target_cell_area: 30             # [2D] the mid-section of a 120-site cell (radius 3.06)
+  adhesion_matrix:                 # [2D] the 3D values before their 3/5 scaling
+    - [0.0, 5.0, 5.0]
+    - [5.0, 7.0, 7.0]
+    - [5.0, 7.0, 0.5]
+  attempts_per_site_per_mcs: 1
+  initialization:
+    cell_count: 166                # fills the initial band at 30 sites per cell
+    dark_fraction: 1.0
+    equilibration_mcs: 10
+    size_jitter: 0.25
+    region: { x: 0, y: 141, width: 71, height: 70 }   # the first third, at the bottom
+  morphogenesis:
+    proximal_side: bottom          # [2D] growth upwards
+    domain:
+      initial_length: 70
+      growth_per_mcs: 0.0
+      density_trigger: { threshold: 0.6, window: 10, growth: 5, pause_mcs: 20 }
+    gradients:
+      - name: fgf
+        origin: tip
+        points: [[0, 1.0], [20, 0.5], [211, 0.1]]
+    reaction_diffusion:
+      grid_scale: 3                # RD grid 24 x 71
+      dx: 0.0423
+      dt: 3.0e-5                   # dt*d/dx^2 = 0.12 (2D limit 1/4)
+      steps_per_mcs: 133
+      a: 0.017
+      b: 1.015
+      diffusion_activator: 1.0
+      diffusion_inhibitor: 7.1
+      gamma:
+        - [0, 80.0]
+        - [70, 200.0]
+        - [140, 800.0]
+      initial_noise: 0.05
+      active_zone: { length: 15, apical_length: 0 }   # no apical zone: RD and condensation reach the tip
+    sam:
+      secretion: { condensing: 0.005 }
+    haptotaxis: { condensing: 25.0 }
+    growth:
+      doubling_mcs: { non_condensing: 1000.0 }
+      division: random_plane
+    type_transitions:
+      - from: non_condensing
+        to: condensing
+        when:
+          - { field: activator, above: 1.27 }
+      - from: condensing
+        to: non_condensing
+        when:
+          - { field: activator, below: 1.27 }
+protocol:
+  simulation_mcs: 4250
+  annealing_mcs: 0
+  snapshot_mcs: [0, 2250, 3250, 4250]
+  samples_per_decade: 0
+  sample_interval_mcs: 250

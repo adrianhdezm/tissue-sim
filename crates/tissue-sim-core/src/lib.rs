@@ -66,7 +66,7 @@ pub use morphogenesis::{
 pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use simulation::Simulation;
-pub use snapshot::SimulationSnapshot;
+pub use snapshot::{SimulationSnapshot, TypeComponents};
 pub use type_map::TypeMap;
 
 /// Crate version, recorded in every export.

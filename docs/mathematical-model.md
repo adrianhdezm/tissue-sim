@@ -436,6 +436,9 @@ The morphogenesis block (§9) runs on 3D lattices **[E]**:
   gives the mechanism but not the box or the numbers **[A]**. It adds to
   `growth_per_mcs`, which may be 0. It works in 2D as well.
 
+The projects in `projects/cickovski-2005/` use all of these; the
+[case study](case-studies/cickovski-2005/) lists which of their values the paper gives.
+
 ### 12.5 Measurements and names
 
 * `boundary_*` columns are interface areas and `aggregate_perimeter` the aggregate's

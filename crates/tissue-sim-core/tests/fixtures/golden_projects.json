@@ -2,6 +2,46 @@
   "cases": [
     {
       "expected": {
+        "accepted_after_run": 7799,
+        "hash_after_init": "d5b7c762a17212d0",
+        "hash_after_run": "f2d9dc16bdc81f2c",
+        "measurements": "96f76c837995a9c7"
+      },
+      "project": "projects/cickovski-2005/cickovski-2005-limb-2d-no-apical-zone.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 7799,
+        "hash_after_init": "d5b7c762a17212d0",
+        "hash_after_run": "bc65e15058097b83",
+        "measurements": "ddfada1e6ca4f39f"
+      },
+      "project": "projects/cickovski-2005/cickovski-2005-limb-2d.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 91106,
+        "hash_after_init": "b48f487da3dd275c",
+        "hash_after_run": "cd7df9712ad69a83",
+        "measurements": "5a88e855b2452cfa"
+      },
+      "project": "projects/cickovski-2005/cickovski-2005-limb-3d-no-apical-zone.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
+        "accepted_after_run": 91106,
+        "hash_after_init": "b48f487da3dd275c",
+        "hash_after_run": "660140bb177aae65",
+        "measurements": "23ade36aa2e546b9"
+      },
+      "project": "projects/cickovski-2005/cickovski-2005-limb-3d.yaml",
+      "run_mcs": 20
+    },
+    {
+      "expected": {
         "accepted_after_run": 1517107,
         "hash_after_init": "26ed18f72d84bfc4",
         "hash_after_run": "8da4b5de50272d8d",

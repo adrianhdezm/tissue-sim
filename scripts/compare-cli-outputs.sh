@@ -9,7 +9,8 @@
 # Build the baseline from the commit to compare against, e.g.
 #   git worktree add /tmp/base main && (cd /tmp/base && cargo build --release -p tissue-sim-cli)
 # and run this script from the repository root. MCS (default 40) shortens each run; the
-# full initial condition is always built.
+# full initial condition is always built. A project the baseline cannot run (it uses
+# newer features) is reported as new; one the candidate cannot run fails the comparison.
 set -euo pipefail
 
 base=${1:?baseline binary}
@@ -35,11 +36,15 @@ sys.exit(1 if bad else 0)' "$1" "$2"
 status=0
 for project in projects/*.yaml projects/*/*.yaml; do
   name=$(basename "$project" .yaml)
-  for which in base cand; do
-    bin=$base; [ "$which" = cand ] && bin=$cand
-    "$bin" run "$project" --mcs "$mcs" --snapshots "0,$mcs" --output "$out/$which/$name" --quiet --force &
-  done
-  wait
+  "$base" run "$project" --mcs "$mcs" --snapshots "0,$mcs" --output "$out/base/$name" --quiet --force 2>/dev/null &
+  base_pid=$!
+  "$cand" run "$project" --mcs "$mcs" --snapshots "0,$mcs" --output "$out/cand/$name" --quiet --force &
+  cand_pid=$!
+  base_ok=0; wait $base_pid || base_ok=$?
+  cand_ok=0; wait $cand_pid || cand_ok=$?
+  if [ $cand_ok != 0 ]; then echo "FAILS    $project (candidate)"; status=1; continue; fi
+  # A project that uses features the baseline lacks is new: nothing to compare.
+  if [ $base_ok != 0 ]; then echo "new      $project (the baseline cannot run it)"; continue; fi
   diffs=0
   while IFS= read -r file; do
     rel=${file#"$out/base/$name/"}

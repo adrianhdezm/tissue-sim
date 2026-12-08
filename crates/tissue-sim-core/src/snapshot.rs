@@ -41,6 +41,39 @@ pub struct SimulationSnapshot {
     pub type_names: Vec<String>,
 }
 
+/// Face-connected components of the sites of some cell types
+/// ([`SimulationSnapshot::type_components`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TypeComponents {
+    /// Sites of those types.
+    pub sites: usize,
+    /// Component sizes in sites, largest first.
+    pub sizes: Vec<usize>,
+}
+
+impl TypeComponents {
+    /// Number of components.
+    pub fn count(&self) -> usize {
+        self.sizes.len()
+    }
+
+    /// Components of at least `fraction` of the sites (ignores stray cells and specks).
+    pub fn count_at_least(&self, fraction: f64) -> usize {
+        self.sizes
+            .iter()
+            .filter(|&&n| n as f64 >= fraction * self.sites as f64)
+            .count()
+    }
+
+    /// Fraction of the sites in the largest component (1 when connected, 0 when empty).
+    pub fn largest_fraction(&self) -> f64 {
+        match self.sizes.first() {
+            Some(&n) => n as f64 / self.sites as f64,
+            None => 0.0,
+        }
+    }
+}
+
 impl SimulationSnapshot {
     pub(crate) fn capture(sim: &Simulation) -> Self {
         let mut lattice = vec![0u32; sim.lattice().len()];
@@ -173,6 +206,68 @@ impl SimulationSnapshot {
         }
     }
 
+    /// Connectivity of the region of sites whose type code is in `types` (code 0 is the
+    /// medium): its sites grouped into face-connected components (4 neighbours in 2D, 6 in
+    /// 3D; the lattice edges do not wrap). Used for the claim of Cickovski et al. (2005,
+    /// Fig. 7) that the non-condensing zone of a 2D limb splits apart while a 3D one stays
+    /// connected.
+    pub fn type_components(&self, types: &[u8]) -> TypeComponents {
+        let (w, h, d) = (
+            self.width as usize,
+            self.height as usize,
+            self.depth.max(1) as usize,
+        );
+        let inside: Vec<bool> = (0..self.lattice.len())
+            .map(|s| types.contains(&self.type_at(s)))
+            .collect();
+        let mut seen = vec![false; inside.len()];
+        let mut sizes = Vec::new();
+        let mut stack = Vec::new();
+        for start in 0..inside.len() {
+            if !inside[start] || seen[start] {
+                continue;
+            }
+            seen[start] = true;
+            stack.push(start);
+            let mut size = 0usize;
+            while let Some(s) = stack.pop() {
+                size += 1;
+                let (x, y, z) = (s % w, (s / w) % h, s / (w * h));
+                let mut neighbours = [usize::MAX; 6];
+                if x > 0 {
+                    neighbours[0] = s - 1;
+                }
+                if x + 1 < w {
+                    neighbours[1] = s + 1;
+                }
+                if y > 0 {
+                    neighbours[2] = s - w;
+                }
+                if y + 1 < h {
+                    neighbours[3] = s + w;
+                }
+                if z > 0 {
+                    neighbours[4] = s - w * h;
+                }
+                if z + 1 < d {
+                    neighbours[5] = s + w * h;
+                }
+                for n in neighbours {
+                    if n != usize::MAX && inside[n] && !seen[n] {
+                        seen[n] = true;
+                        stack.push(n);
+                    }
+                }
+            }
+            sizes.push(size);
+        }
+        sizes.sort_unstable_by(|a, b| b.cmp(a));
+        TypeComponents {
+            sites: sizes.iter().sum(),
+            sizes,
+        }
+    }
+
     /// Type code of the cell at row-major site `index`.
     pub fn type_at(&self, index: usize) -> u8 {
         self.cell_types[self.lattice[index] as usize]
@@ -192,6 +287,55 @@ fn is_one(v: &u32) -> bool {
 mod tests {
     use crate::config::SimulationConfig;
     use crate::simulation::Simulation;
+
+    fn grid(
+        width: u32,
+        height: u32,
+        depth: u32,
+        lattice: Vec<u32>,
+        cell_types: Vec<u8>,
+    ) -> super::SimulationSnapshot {
+        super::SimulationSnapshot {
+            version: String::new(),
+            width,
+            height,
+            depth,
+            seed: 0,
+            mcs: 0.0,
+            attempts: 0,
+            annealing_mcs: 0,
+            lattice,
+            cell_types,
+            type_names: crate::cell::default_type_names(),
+        }
+    }
+
+    #[test]
+    fn type_components_use_face_connectivity_without_wrapping() {
+        // 4 x 3 lattice: cell 1 (type 1) has two separate sites in the left column, cell 3
+        // (type 1) is a bar of four on the right, cell 2 (type 2) is one site between.
+        let snapshot = grid(
+            4,
+            3,
+            1,
+            vec![1, 0, 3, 3, 0, 2, 0, 3, 1, 0, 0, 3],
+            vec![0, 1, 2, 1],
+        );
+        let c = snapshot.type_components(&[1]);
+        assert_eq!(c.sizes, [4, 1, 1]);
+        assert_eq!((c.sites, c.count(), c.count_at_least(0.2)), (6, 3, 1));
+        assert!((c.largest_fraction() - 4.0 / 6.0).abs() < 1e-12);
+        // Cell 2 touches the others only diagonally, which does not connect.
+        assert_eq!(snapshot.type_components(&[1, 2]).sizes, [4, 1, 1, 1]);
+        // The medium counts when asked for: (2, 1), (2, 2) and (1, 2) join; (1, 0) and
+        // (0, 1) stay alone.
+        assert_eq!(snapshot.type_components(&[0]).sizes, [3, 1, 1]);
+        // In 3D, layers connect through faces; the edges do not wrap.
+        let stacked = grid(1, 1, 3, vec![1, 0, 1], vec![0, 1]);
+        assert_eq!(stacked.type_components(&[1]).sizes, [1, 1]);
+        let joined = grid(1, 1, 3, vec![1, 1, 0], vec![0, 1]);
+        assert_eq!(joined.type_components(&[1]).sizes, [2]);
+    }
 
     #[test]
     fn snapshot_roundtrips_through_json() {

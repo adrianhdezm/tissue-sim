@@ -1,7 +1,7 @@
 # Plan: 3D lattices and CompuCell3D-style extension points
 
-Status: **in progress**. Phases 0–6 are implemented; each phase's status line says what
-was done and what moved.
+Status: **done**. Phases 0–7 are implemented; each phase's status line says what was
+done and what moved.
 
 Reference: T. M. Cickovski et al., *A Framework for Three-Dimensional Simulation of
 Morphogenesis*, IEEE/ACM TCBB **2**, 273 (2005), the CompuCell3D paper. It is the
@@ -466,6 +466,17 @@ slices), and it draws cubes, not a marching-cubes surface.*
 * Playwright: a small 3D project loads, runs, scrubs, exports.
 
 ### Phase 7: Case study, Cickovski et al. (2005) in 3D (M)
+
+*Status: done. Four projects in `projects/cickovski-2005/` (3D and 2D, each with and
+without the apical zone), every value tagged published, chosen or from 2004.
+`SimulationSnapshot::type_components` (face-connected components of a set of types,
+no wrapping) measures the connectivity; `examples/cickovski_2005.rs` prints it over
+time. Result: in 3D the zone stays connected with or without the apical zone (3 seeds
+each); in 2D without it the condensations split the growing tip (14 of 50 late samples,
+5 seeds; none with it), but the zone as a whole stays connected, so the 2D half of the
+claim reproduces only in this weaker form. The 3D run takes 216 s against the paper's
+25,273 s. The four projects are in the golden project digests, and the WebAssembly test
+loads them. [Case study](../case-studies/cickovski-2005/).*
 
 * `projects/cickovski-2005/`: the limb of paper §6. §6 does not give the lattice size;
   start from the 71 × 36 × 211 lattice of the paper's §5.3 benchmark. The project has:
