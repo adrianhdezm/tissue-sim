@@ -497,6 +497,13 @@ What differs from the phases above:
   study's runner writes one every 1000 MCS and resumes from it automatically.
 * **Thresholds after an MCS.** Growth and transitions take `after_mcs` (CompuCell3D's
   `mcs > 100`) instead of a `from_mcs` in the cell-type map.
+* **Stage B variants.** Two more stage B runs live in the case study's `variants/`:
+  Code S1 exactly as written (no activation in 30 days) and a sensitivity run with
+  the contact limits of neovascular growth scaled by 1.85 [C], after the vessel walls
+  were measured to compact from 47 to 87 shared faces in the first day. The case study
+  reports both.
+* **Runs.** Stage A for 30 days with seeds 1–3 and 75 days with seed 1; stage B for 75
+  days; the scaled variant for 40 and 30 days, where its network fills the lattice.
 * **Not done:**
   - the web-sized 100³ crop and the apoptosis demo;
   - a view of the new fields and observables in the web app. The web app runs projects
