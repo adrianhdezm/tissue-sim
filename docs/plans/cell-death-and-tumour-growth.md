@@ -236,10 +236,15 @@ chemotaxis to C, and never grow: they behave "exactly like vascular cells" [P].
 * **Links** (`Plasticity`): ΔH = λ·((l + Δl − l_t)² − (l − l_t)²) per link of the
   source and target cells, from centres of mass after the copy, and 0 for a link
   with l ≥ l_max. The paper: links connect vascular cells and are lost when
-  l > l_max [P]; daughter neovascular cells have none [P]. Here: links form at t = 0
-  between face neighbours of the listed types and break for good beyond l_max [C].
-  (The 3.6.2 tracker rebuilds links from current contacts on every copy, a later
-  change.)
+  l > l_max [P]; daughter neovascular cells have none [P]. The tracker
+  (`PlasticityTracker`, the same in 3.6.2 and 4.10) forms the links at the first copy
+  between face neighbours of the listed types and, each time a cell loses a site,
+  clears its links and rebuilds them from the linked cells it touches then, each of
+  which adds a link back. First built here as links formed at t = 0 that break for good
+  beyond l_max [C]; a run of Code S1's XML in CompuCell3D 4.10 showed that the
+  relinking shrinks the endothelial cells and packs the walls tighter, so the projects
+  use `links.update: compucell3d`, which follows the tracker (see the case study's
+  `compucell3d-check/`).
 * **Surface** (`SurfaceTracker`): first-order (face) neighbours by default.
 * **Mitosis** (`MitosisPlugin`): not a plane. A breadth-first search from the site
   whose copy reached the doubling volume takes half the volume. Here: division at
