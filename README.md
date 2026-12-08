@@ -337,7 +337,7 @@ hardware.
 
 These are possible future extensions:
 
-* cell death
+* cell death (planned: [cell death, diffusing fields and the Shirinifard et al. 2009 tumour](docs/plans/cell-death-and-tumour-growth.md))
 * motility and chemotaxis to a diffusing field
 * perimeter and connectivity constraints
 * polarity
