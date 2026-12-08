@@ -387,3 +387,219 @@ impl FieldConfig {
         Ok(())
     }
 }
+
+/// Behaviour read from the diffusing fields, once per MCS: growth, type changes and
+/// division (the steppable and mitosis plugin of Shirinifard et al., Code S1).
+///
+/// A cell reads a field at the site nearest its centre of mass (the centre rounded per
+/// axis, CompuCell3D's `int(round(xCM/volume))`), unwrapped across periodic edges. Within
+/// an MCS, after the fields: growth (by the type the cell has at the start of the step),
+/// type changes (first matching rule), apoptosis, death, then division.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CellBehaviourConfig {
+    /// Growth of the target volume and surface with a field.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub growth: Vec<GrowthRule>,
+    /// Type changes on a field threshold; a cell takes the first matching rule.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<FieldTransition>,
+    /// Division at a volume.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub division: Vec<DivisionRule>,
+    /// How a dividing cell is cut. The default, a breadth-first search through the cell
+    /// from a random boundary site, is the closest match to CompuCell3D's `Mitosis`
+    /// (a breadth-first search from the site whose copy crossed the volume).
+    pub division_method: crate::morphogenesis::Division,
+}
+
+/// Growth of the cells of `types`, per MCS, with the value c of `field` at the centre of
+/// mass: the target volume grows by `volume_rate · c/(k + c)` and the target surface by
+/// `surface_rate · c/(k + c)` (Michaelis–Menten; eqs. 4–5 of Shirinifard et al.).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GrowthRule {
+    /// The growing types.
+    pub types: Vec<String>,
+    /// The field read.
+    pub field: String,
+    /// Largest target-volume growth per MCS (sites).
+    pub volume_rate: f64,
+    /// Largest target-surface growth per MCS (bonds).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub surface_rate: f64,
+    /// Half-saturation value of the field (> 0).
+    pub k: f64,
+    /// Growth only where c > `above`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub above: Option<f64>,
+    /// Growth only in MCS whose index, counted from 0 as in CompuCell3D, exceeds this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_mcs: Option<u64>,
+    /// Growth only while the cell's common surface with these types is below a limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact: Option<ContactLimit>,
+}
+
+/// A limit on the common surface of a cell with cells of the listed types, counted over
+/// face neighbours (CompuCell3D's `NeighborTracker` `commonSurfaceArea`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContactLimit {
+    /// The neighbour types that count.
+    pub with: Vec<String>,
+    /// The rule applies only while the common surface is below this.
+    pub below: f64,
+}
+
+/// A type change on the value c of `field` at the centre of mass: `c < below`, or
+/// `c > above`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FieldTransition {
+    /// The types that can change.
+    pub from: Vec<String>,
+    /// The new type. Targets are kept.
+    pub to: String,
+    /// The field read.
+    pub field: String,
+    /// The rule applies where c < `below`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<f64>,
+    /// The rule applies where c > `above`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub above: Option<f64>,
+    /// Only in MCS whose index, counted from 0, exceeds this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_mcs: Option<u64>,
+}
+
+/// Division of the cells of `types` whose volume exceeds `above_volume` (CompuCell3D's
+/// `cell.volume > doublingVolume`). The mother keeps its type, the daughter takes
+/// `daughter`; both restart from the base targets of their types (`target_cell_areas`
+/// and the surface `target`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DivisionRule {
+    /// The dividing types.
+    pub types: Vec<String>,
+    /// Volume (sites) above which a cell divides.
+    pub above_volume: u32,
+    /// Type of the daughter.
+    pub daughter: String,
+}
+
+impl CellBehaviourConfig {
+    pub(crate) fn validate(&self, sim: &crate::config::SimulationConfig) -> Result<()> {
+        let types = sim.types();
+        let field_known = |at: &str, name: &str| -> Result<()> {
+            if sim.fields.iter().any(|f| f.name == name) {
+                Ok(())
+            } else {
+                Err(SimulationError::invalid(
+                    at,
+                    format!("`{name}` is not one of the `fields`"),
+                ))
+            }
+        };
+        let cell_types = |at: &str, names: &[String], growing: bool| -> Result<()> {
+            if names.is_empty() {
+                return Err(SimulationError::invalid(at, "must list at least one type"));
+            }
+            for name in names {
+                if resolve(&types, at, name)? == 0 {
+                    return Err(SimulationError::invalid(at, "the medium has no behaviour"));
+                }
+                if growing && sim.is_dying(name) {
+                    return Err(SimulationError::invalid(
+                        at,
+                        format!("`{name}` is a dying type: it never grows, divides or changes"),
+                    ));
+                }
+            }
+            Ok(())
+        };
+        if sim.volume_constraint.is_none() {
+            return Err(SimulationError::invalid(
+                "cell_behaviour",
+                "needs volume_constraint: growth and division change target volumes",
+            ));
+        }
+        for (k, rule) in self.growth.iter().enumerate() {
+            let at = format!("cell_behaviour.growth[{k}]");
+            cell_types(&format!("{at}.types"), &rule.types, true)?;
+            field_known(&format!("{at}.field"), &rule.field)?;
+            for (name, v) in [
+                ("volume_rate", rule.volume_rate),
+                ("surface_rate", rule.surface_rate),
+            ] {
+                if !v.is_finite() {
+                    return Err(SimulationError::invalid(
+                        format!("{at}.{name}"),
+                        "must be finite",
+                    ));
+                }
+            }
+            if !(rule.k.is_finite() && rule.k > 0.0) {
+                return Err(SimulationError::invalid(format!("{at}.k"), "must be > 0"));
+            }
+            if rule.above.is_some_and(|v| !v.is_finite()) {
+                return Err(SimulationError::invalid(
+                    format!("{at}.above"),
+                    "must be finite",
+                ));
+            }
+            if let Some(contact) = &rule.contact {
+                for name in &contact.with {
+                    resolve(&types, &format!("{at}.contact.with"), name)?;
+                }
+                finite_non_negative(&format!("{at}.contact.below"), contact.below)?;
+            }
+        }
+        for (k, rule) in self.transitions.iter().enumerate() {
+            let at = format!("cell_behaviour.transitions[{k}]");
+            cell_types(&format!("{at}.from"), &rule.from, true)?;
+            if resolve(&types, &format!("{at}.to"), &rule.to)? == 0 {
+                return Err(SimulationError::invalid(
+                    format!("{at}.to"),
+                    "cannot be the medium",
+                ));
+            }
+            field_known(&format!("{at}.field"), &rule.field)?;
+            match (rule.below, rule.above) {
+                (Some(v), None) | (None, Some(v)) if v.is_finite() => {}
+                _ => {
+                    return Err(SimulationError::invalid(
+                        at,
+                        "needs exactly one finite threshold, `below` or `above`",
+                    ));
+                }
+            }
+        }
+        for (k, rule) in self.division.iter().enumerate() {
+            let at = format!("cell_behaviour.division[{k}]");
+            cell_types(&format!("{at}.types"), &rule.types, true)?;
+            if resolve(&types, &format!("{at}.daughter"), &rule.daughter)? == 0 {
+                return Err(SimulationError::invalid(
+                    format!("{at}.daughter"),
+                    "cannot be the medium",
+                ));
+            }
+            if rule.above_volume < 2 {
+                return Err(SimulationError::invalid(
+                    format!("{at}.above_volume"),
+                    "must be at least 2",
+                ));
+            }
+            for name in &rule.types {
+                if self.division[..k].iter().any(|r| r.types.contains(name)) {
+                    return Err(SimulationError::invalid(
+                        format!("{at}.types"),
+                        format!("`{name}` has two division rules"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}

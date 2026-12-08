@@ -569,3 +569,38 @@ explicit stability bound. It needs periodic axes and g dividing every dimension.
 
 Observables: `<field>_mean`, `_min`, `_max` over the lattice and `<field>_mean_medium`
 over the medium sites.
+
+## 15. Cell behaviour from the fields
+
+`cell_behaviour` reads the fields of §14 once per MCS, after they are solved. A cell
+reads a field at the site nearest its centre of mass: the centre, unwrapped across
+periodic edges, rounded half away from zero per axis (CompuCell3D's
+`int(round(xCM/volume))`). Centres are kept exactly, in integers, by a watcher that
+every accepted copy updates. MCS are counted from 0 here, as in CompuCell3D, so
+`after_mcs: 100` means "in MCS 101 and later".
+
+Cells are visited in id order. For each cell, with the type it has at the start of the
+step:
+
+1. **Growth** (`growth: [{types, field, volume_rate, surface_rate, k, above,
+   after_mcs, contact}]`): with c the field's value,
+
+     A_σ += volume_rate · c/(k + c),  S_σ += surface_rate · c/(k + c)
+
+   (eqs. 4–5 of Shirinifard et al. 2009), only where c > `above` if given, and only
+   while the cell's common surface with cells of the `contact.with` types, counted over
+   face bonds, is below `contact.below` (CompuCell3D's `commonSurfaceArea`).
+2. **Type change** (`transitions: [{from, to, field, below | above, after_mcs}]`): the
+   first rule whose `from` holds the cell's type and whose threshold holds changes its
+   type. Targets are kept. A change into a dying type counts as a death.
+
+Then apoptosis and death (§13), and last **division** (`division: [{types,
+above_volume, daughter}]`): every cell whose volume exceeds `above_volume` divides. The
+mother keeps its type; the daughter takes `daughter`; both restart from the base
+targets of their types (`target_cell_areas` and the surface `target`). The cut is
+`division_method`: by default a breadth-first search from a random boundary site
+(CompuCell3D's `Mitosis` searches breadth-first from the site whose copy crossed the
+volume), or a plane (`long_axis`, `random_plane`). CompuCell3D divides during the MCS,
+right after that copy; here every structural change happens between MCS.
+
+Observables: `transitions` and `divisions`.

@@ -40,7 +40,7 @@ use crate::reaction_diffusion::ReactionDiffusion;
 
 use steppables::{CellEditor, Condition, FieldRef, RandomTransition, Step, Steppable, Transition};
 use terms::{Constraint, EnergyTerm, Term};
-use watchers::{SurfaceTracker, Trackers};
+use watchers::{CentreTracker, SurfaceTracker, Trackers};
 
 /// State shared by the parts of a model: geometry, domain, fields and per-cell
 /// bookkeeping. Parts communicate only through it.
@@ -83,9 +83,23 @@ pub(crate) struct World {
     pub apoptoses: u64,
     /// Diffusing fields (empty without `fields`).
     pub fields: Vec<fields::Field>,
+    /// Type changes made by `cell_behaviour`.
+    pub transitions: u64,
+    /// Target surface per type, for the per-cell surface targets.
+    pub surface_base: [f64; CellType::MAX],
 }
 
 impl World {
+    /// Resets a cell's real targets to the base values of type `t`.
+    pub fn reset_targets_of(&mut self, id: CellId, t: CellType) {
+        if let Some(v) = self.volume_target.get_mut(id.index()) {
+            *v = self.target_areas[t.index()] as f64;
+        }
+        if let Some(v) = self.surface_target.get_mut(id.index()) {
+            *v = self.surface_base[t.index()];
+        }
+    }
+
     /// Value of gradient `g` at site `s`.
     #[inline]
     pub fn gradient_at(&self, g: usize, s: usize) -> f64 {
@@ -126,8 +140,6 @@ pub(crate) struct Model {
     steps: Vec<Step>,
     /// Temperature per type (`None`: the run's), when `temperature_by_type` is set.
     motility: Option<[Option<f64>; CellType::MAX]>,
-    /// Target surface per type, for the per-cell surface targets.
-    surface_base: [f64; CellType::MAX],
     /// Indices into the bond list of the surface's own neighbourhood (empty: all bonds).
     surface_select: Vec<u8>,
 }
@@ -166,6 +178,8 @@ impl Model {
             deaths: 0,
             apoptoses: 0,
             fields: Vec::new(),
+            transitions: 0,
+            surface_base: [0.0; CellType::MAX],
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -317,7 +331,55 @@ impl Model {
                 .collect();
             steps.insert(0, Step::Fields);
         }
+        world.surface_base = surface_base;
         let ty = |name: &str| types.id(name).expect("validated type");
+        let mask = |names: &[String]| {
+            let mut m = [false; CellType::MAX];
+            for name in names {
+                m[crate::biology::type_index(&types, name).expect("validated type")] = true;
+            }
+            m
+        };
+        let field = |name: &str| {
+            sim.fields
+                .iter()
+                .position(|f| f.name == name)
+                .expect("validated field")
+        };
+        if let Some(b) = &sim.cell_behaviour
+            && (!b.growth.is_empty() || !b.transitions.is_empty())
+        {
+            steps.push(Step::Behaviour(Box::new(steppables::Behaviour {
+                growth: b
+                    .growth
+                    .iter()
+                    .map(|g| steppables::Growth {
+                        types: mask(&g.types),
+                        field: field(&g.field),
+                        volume_rate: g.volume_rate,
+                        surface_rate: g.surface_rate,
+                        k: g.k,
+                        above: g.above,
+                        after_mcs: g.after_mcs,
+                        contact: g.contact.as_ref().map(|c| (mask(&c.with), c.below)),
+                    })
+                    .collect(),
+                transitions: b
+                    .transitions
+                    .iter()
+                    .map(|r| steppables::FieldRule {
+                        from: mask(&r.from),
+                        to: ty(&r.to),
+                        field: field(&r.field),
+                        above: r.above.is_some(),
+                        threshold: r.above.or(r.below).expect("validated threshold"),
+                        after_mcs: r.after_mcs,
+                        kills: sim.is_dying(&r.to),
+                    })
+                    .collect(),
+                fields: sim.fields.len(),
+            })));
+        }
         if !sim.apoptosis.is_empty() {
             steps.push(Step::Apoptosis(
                 sim.apoptosis
@@ -339,6 +401,20 @@ impl Model {
                 dying: std::array::from_fn(|t| rules[t].is_some()),
             })));
         }
+        if let Some(b) = &sim.cell_behaviour
+            && !b.division.is_empty()
+        {
+            let mut rule = [None; CellType::MAX];
+            for r in &b.division {
+                for name in &r.types {
+                    rule[ty(name).index()] = Some((r.above_volume, ty(&r.daughter)));
+                }
+            }
+            steps.push(Step::Division(Box::new(steppables::Divide {
+                rule,
+                method: b.division_method,
+            })));
+        }
         let motility = (!sim.temperature_by_type.is_empty())
             .then(|| crate::biology::listed(&sim.temperature_by_type, &types));
         let mut model = Self {
@@ -348,7 +424,6 @@ impl Model {
             constraints,
             steps,
             motility,
-            surface_base,
             surface_select,
         };
         model.reset_targets(cells);
@@ -371,7 +446,7 @@ impl Model {
             w.surface_target = cells
                 .types()
                 .iter()
-                .map(|t| self.surface_base[t.index()])
+                .map(|t| w.surface_base[t.index()])
                 .collect();
         }
     }
@@ -398,6 +473,14 @@ impl Model {
         {
             trackers.surface = Some(SurfaceTracker::selecting(self.surface_select.clone()));
         }
+        if self.steps.iter().any(|s| matches!(s, Step::Behaviour(_))) {
+            let l = &state.lattice;
+            let b = self.world.boundary;
+            trackers.centre = Some(CentreTracker::new(
+                [l.width(), l.height(), l.depth()],
+                [0, 1, 2].map(|a| b.axis(a) == crate::neighborhood::BoundaryCondition::Periodic),
+            ));
+        }
         trackers.rebuild(&state.lattice, &state.cells, &state.neighbors);
         trackers
     }
@@ -420,6 +503,9 @@ impl Model {
     /// One step: the counter, then every steppable in order.
     pub fn step(&mut self, state: &mut State, rng: &mut SimRng) {
         self.world.steps += 1;
+        if let Some(centre) = &mut state.trackers.centre {
+            centre.recentre();
+        }
         let mut editor = CellEditor::new(state);
         for step in &self.steps {
             step.step(&mut self.world, &mut editor, rng);
@@ -583,6 +669,14 @@ impl Model {
         m.push("deaths", w.deaths as f64);
         m.push("apoptoses", w.apoptoses as f64);
         m.push("disappeared", disappeared as f64);
+        if self
+            .steps
+            .iter()
+            .any(|s| matches!(s, Step::Behaviour(_) | Step::Division(_)))
+        {
+            m.push("transitions", w.transitions as f64);
+            m.push("divisions", w.divisions as f64);
+        }
         for f in &w.fields {
             let (mut sum, mut min, mut max) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
             let (mut medium_sum, mut medium_n) = (0.0, 0u64);

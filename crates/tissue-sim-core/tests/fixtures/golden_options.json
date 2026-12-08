@@ -976,6 +976,137 @@
         },
         "width": 60
       }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1463,
+        "hash_after_init": "688ff76356519671",
+        "hash_after_run": "fcf70830a53f549c",
+        "measurements": "5fc8a02560537d7b"
+      },
+      "name": "biology-behaviour",
+      "run_mcs": 12,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            8.0,
+            13.0
+          ],
+          [
+            8.0,
+            6.0,
+            25.0
+          ],
+          [
+            13.0,
+            25.0,
+            3.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 2,
+        "boundary_condition": "periodic",
+        "cell_behaviour": {
+          "division": [
+            {
+              "above_volume": 21,
+              "daughter": "dark",
+              "types": [
+                "dark"
+              ]
+            }
+          ],
+          "growth": [
+            {
+              "after_mcs": 2,
+              "contact": {
+                "below": 60.0,
+                "with": [
+                  "dark"
+                ]
+              },
+              "field": "oxygen",
+              "k": 2.0,
+              "surface_rate": 2.0,
+              "types": [
+                "dark"
+              ],
+              "volume_rate": 1.5
+            }
+          ],
+          "transitions": [
+            {
+              "after_mcs": 4,
+              "below": 1.0,
+              "field": "oxygen",
+              "from": [
+                "dark"
+              ],
+              "to": "light"
+            }
+          ]
+        },
+        "depth": 24,
+        "fields": [
+          {
+            "diffusion": 6.0,
+            "fixed": {
+              "light": 9.0
+            },
+            "name": "oxygen",
+            "solver": {
+              "kernel": {
+                "coarse_grain": 2,
+                "order": 5
+              }
+            },
+            "uptake": {
+              "dark": {
+                "max": 2.0,
+                "relative": 0.9
+              },
+              "medium": {
+                "max": 0.3,
+                "relative": 0.5
+              }
+            }
+          }
+        ],
+        "height": 24,
+        "initialization": {
+          "cell_count": 20,
+          "dark_fraction": 0.6,
+          "equilibration_mcs": 3
+        },
+        "lambda_area": 1.0,
+        "neighbor_order": 3,
+        "proposal_neighbor_order": 2,
+        "seed": 20261210,
+        "surface_constraint": {
+          "lambda": 0.5,
+          "neighbor_order": 1,
+          "target": {
+            "dark": 60.0,
+            "light": 80.0
+          }
+        },
+        "target_cell_area": 27,
+        "target_cell_areas": {
+          "dark": 27,
+          "light": 40
+        },
+        "temperature": 12.0,
+        "temperature_by_type": {
+          "light": 0.0
+        },
+        "volume_constraint": {
+          "lambda": {
+            "dark": 3.0,
+            "light": 4.0
+          }
+        },
+        "width": 24
+      }
     }
   ]
 }

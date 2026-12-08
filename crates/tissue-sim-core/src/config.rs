@@ -9,7 +9,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::biology::{
-    ApoptosisRule, DeathRule, FieldConfig, VolumeConstraintConfig, finite_non_negative, resolve,
+    ApoptosisRule, CellBehaviourConfig, DeathRule, FieldConfig, VolumeConstraintConfig,
+    finite_non_negative, resolve,
 };
 use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
@@ -131,6 +132,10 @@ pub struct SimulationConfig {
     /// Diffusing fields (oxygen, growth factors), solved once per MCS in list order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FieldConfig>,
+    /// Growth, type changes and division read from the fields (see
+    /// [`CellBehaviourConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell_behaviour: Option<CellBehaviourConfig>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -346,6 +351,7 @@ impl Default for SimulationConfig {
             death: TypeMap::new(),
             apoptosis: Vec::new(),
             fields: Vec::new(),
+            cell_behaviour: None,
         }
     }
 }
@@ -660,6 +666,7 @@ impl SimulationConfig {
             || !self.death.is_empty()
             || !self.apoptosis.is_empty()
             || !self.fields.is_empty()
+            || self.cell_behaviour.is_some()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.
@@ -677,7 +684,7 @@ impl SimulationConfig {
             return Err(SimulationError::invalid(
                 "morphogenesis",
                 "cannot be combined with temperature_by_type, volume_constraint, death, \
-                 apoptosis or fields",
+                 apoptosis, fields or cell_behaviour",
             ));
         }
         self.temperature_by_type
@@ -694,6 +701,9 @@ impl SimulationConfig {
         if let Some(v) = &self.volume_constraint {
             v.lambda
                 .validate("volume_constraint.lambda", true, &types)?;
+        }
+        if let Some(behaviour) = &self.cell_behaviour {
+            behaviour.validate(self)?;
         }
         self.death.check_names("death", &types)?;
         for (name, rule) in self.death.entries() {

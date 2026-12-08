@@ -315,3 +315,380 @@ fn the_occupancy_bitmap_changes_no_trajectory() {
         fast.verify_invariants().unwrap();
     }
 }
+
+// ------------------------------------------------------------------ cell behaviour
+
+use crate::biology::{
+    CellBehaviourConfig, ContactLimit, DivisionRule, FieldConfig, FieldSolverConfig,
+    FieldTransition, GrowthRule,
+};
+
+/// A uniform field `oxygen` held at `c` everywhere, a volume constraint and the given
+/// behaviour.
+fn behaving(
+    mut config: SimulationConfig,
+    c: f64,
+    behaviour: CellBehaviourConfig,
+) -> SimulationConfig {
+    config.volume_constraint = Some(VolumeConstraintConfig {
+        lambda: per_type(2.0, 2.0),
+    });
+    config.fields = vec![FieldConfig {
+        name: "oxygen".into(),
+        solver: FieldSolverConfig::Explicit { steps_per_mcs: 1 },
+        diffusion: 0.1,
+        fixed: TypeValues::from_pairs([("medium", c), ("dark", c), ("light", c)]),
+        ..Default::default()
+    }];
+    config.cell_behaviour = Some(behaviour);
+    config
+}
+
+fn growth(types: &[&str], volume_rate: f64, k: f64) -> GrowthRule {
+    GrowthRule {
+        types: types.iter().map(|t| t.to_string()).collect(),
+        field: "oxygen".into(),
+        volume_rate,
+        surface_rate: 0.0,
+        k,
+        ..Default::default()
+    }
+}
+
+fn of_type(sim: &Simulation, t: usize) -> Vec<CellId> {
+    sim.cells()
+        .ids()
+        .filter(|&id| sim.cells().area(id) > 0 && sim.cells().cell_type(id).index() == t)
+        .collect()
+}
+
+/// Centre of every cell by brute force: positions unwrapped around the cell's first site
+/// by the minimum image, averaged, and wrapped into the lattice.
+fn brute_centres(sim: &Simulation) -> Vec<Option<[f64; 3]>> {
+    let l = sim.lattice();
+    let dims = [l.width(), l.height(), l.depth()].map(|v| v as i64);
+    let mut first: Vec<Option<[i64; 3]>> = vec![None; sim.cells().len()];
+    let mut sum = vec![[0i64; 3]; sim.cells().len()];
+    let mut n = vec![0i64; sim.cells().len()];
+    for (s, id) in l.sites().iter().enumerate() {
+        if id.is_medium() {
+            continue;
+        }
+        let (x, y, z) = l.coords3(s);
+        let p = [x, y, z].map(|v| v as i64);
+        let r = *first[id.index()].get_or_insert(p);
+        for a in 0..3 {
+            let mut d = p[a] - r[a];
+            if 2 * d > dims[a] {
+                d -= dims[a];
+            } else if 2 * d <= -dims[a] {
+                d += dims[a];
+            }
+            sum[id.index()][a] += r[a] + d;
+        }
+        n[id.index()] += 1;
+    }
+    (0..sim.cells().len())
+        .map(|i| {
+            (n[i] > 0).then(|| {
+                std::array::from_fn(|a| (sum[i][a] as f64 / n[i] as f64).rem_euclid(dims[a] as f64))
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_centre_tracker_matches_a_recount_across_periodic_edges() {
+    let rule = CellBehaviourConfig {
+        growth: vec![growth(&["dark"], 0.5, 1.0)],
+        ..Default::default()
+    };
+    for mut config in [small_config(701), small_config_3d(702, 3)] {
+        config.temperature = 40.0;
+        let mut sim = Simulation::new(behaving(config, 1.0, rule.clone())).unwrap();
+        // A cell across the corner of the periodic lattice.
+        let l = sim.lattice().clone();
+        let (w, h) = (l.width() as usize, l.height() as usize);
+        let one = CellId::new(1);
+        for s in 0..l.len() {
+            if l.get(s) == one {
+                sim.state_mut().apply_copy_tracked(s, CellId::MEDIUM);
+            }
+        }
+        for (x, y) in [
+            (w - 2, h - 2),
+            (w - 1, h - 2),
+            (0, h - 1),
+            (1, 0),
+            (w - 1, 0),
+            (0, 0),
+        ] {
+            sim.state_mut().apply_copy_tracked(y * w + x, one);
+        }
+        for round in 0..6 {
+            let centre = sim.state.trackers.centre.as_ref().unwrap();
+            for (i, expected) in brute_centres(&sim).into_iter().enumerate() {
+                let got = centre.centre(CellId::new(i as u32));
+                match (got, expected) {
+                    (Some(g), Some(e)) if i > 0 => {
+                        for a in 0..3 {
+                            let d = (g[a] - e[a]).abs();
+                            let n = [w as f64, h as f64, l.depth() as f64][a];
+                            assert!(d < 1e-9 || (d - n).abs() < 1e-9, "cell {i}: {g:?} {e:?}");
+                        }
+                    }
+                    (None, None) => {}
+                    (g, e) if i > 0 => panic!("cell {i}: {g:?} vs {e:?}"),
+                    _ => {}
+                }
+            }
+            sim.verify_invariants().unwrap();
+            sim.run(1 + round);
+        }
+    }
+}
+
+#[test]
+fn growth_follows_the_saturating_law() {
+    let mcs = 10u64;
+    for (c, k) in [(10.0, 10.0), (1e6, 10.0), (2.0, 6.0)] {
+        let mut rule = growth(&["dark", "light"], 0.04, k);
+        rule.surface_rate = 0.0;
+        rule.after_mcs = Some(3);
+        let behaviour = CellBehaviourConfig {
+            growth: vec![rule],
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(behaving(small_config(711), c, behaviour)).unwrap();
+        let start = sim.model.as_ref().unwrap().world().volume_target.clone();
+        sim.run(mcs);
+        let end = &sim.model.as_ref().unwrap().world().volume_target;
+        // MCS are counted from 0: the rule acts in MCS 4..=9 (0-based), 6 of the 10.
+        let expected = 6.0 * 0.04 * c / (k + c);
+        for id in of_type(&sim, 1).into_iter().chain(of_type(&sim, 2)) {
+            let grown = end[id.index()] - start[id.index()];
+            assert!((grown - expected).abs() < 1e-12, "{grown} vs {expected}");
+        }
+        if c == k {
+            assert!(
+                (expected - 3.0 * 0.04).abs() < 1e-12,
+                "half the maximum rate"
+            );
+        }
+    }
+}
+
+#[test]
+fn growth_honours_its_threshold_and_contact_limit() {
+    let base = |above: Option<f64>, contact: Option<ContactLimit>| {
+        let mut rule = growth(&["dark"], 1.0, 1.0);
+        rule.above = above;
+        rule.contact = contact;
+        let behaviour = CellBehaviourConfig {
+            growth: vec![rule],
+            ..Default::default()
+        };
+        let mut sim = Simulation::new(behaving(small_config(712), 2.0, behaviour)).unwrap();
+        let start = sim.model.as_ref().unwrap().world().volume_target.clone();
+        sim.run(1);
+        let end = sim.model.as_ref().unwrap().world().volume_target.clone();
+        of_type(&sim, 1)
+            .into_iter()
+            .filter(|id| end[id.index()] > start[id.index()])
+            .count()
+    };
+    let all = base(None, None);
+    assert!(all > 0);
+    assert_eq!(base(Some(1.0), None), all, "c = 2 is above 1");
+    assert_eq!(base(Some(2.0), None), 0, "c = 2 is not above 2");
+    let limit = |below| ContactLimit {
+        with: vec!["dark".into(), "light".into()],
+        below,
+    };
+    assert_eq!(base(None, Some(limit(1e9))), all);
+    assert_eq!(base(None, Some(limit(0.0))), 0);
+    let some = base(None, Some(limit(8.0)));
+    assert!(some < all, "only cells with little contact grow");
+}
+
+#[test]
+fn transitions_take_the_first_matching_rule_and_keep_targets() {
+    let rule = |from: &str, to: &str, below: Option<f64>, above: Option<f64>| FieldTransition {
+        from: vec![from.into()],
+        to: to.into(),
+        field: "oxygen".into(),
+        below,
+        above,
+        after_mcs: Some(2),
+    };
+    let behaviour = CellBehaviourConfig {
+        transitions: vec![
+            rule("dark", "light", None, Some(100.0)),
+            rule("dark", "light", Some(5.0), None),
+            rule("light", "dark", Some(5.0), None),
+        ],
+        ..Default::default()
+    };
+    let mut sim = Simulation::new(behaving(small_config(721), 3.0, behaviour)).unwrap();
+    let dark = of_type(&sim, 1);
+    let light = of_type(&sim, 2);
+    let targets = sim.model.as_ref().unwrap().world().volume_target.clone();
+    sim.run(3);
+    assert_eq!(of_type(&sim, 1), dark, "not before MCS 3 (0-based)");
+    sim.run(1);
+    // Each cell changes once per MCS, by its type at the start of the step.
+    assert_eq!(of_type(&sim, 1), light);
+    assert_eq!(of_type(&sim, 2), dark);
+    let m = sim.biology().unwrap();
+    assert_eq!(
+        m.get("transitions"),
+        Some((dark.len() + light.len()) as f64)
+    );
+    assert_eq!(m.get("deaths"), Some(0.0));
+    let now = &sim.model.as_ref().unwrap().world().volume_target;
+    assert_eq!(*now, targets, "targets are kept");
+}
+
+#[test]
+fn a_transition_into_a_dying_type_is_a_death() {
+    let behaviour = CellBehaviourConfig {
+        transitions: vec![FieldTransition {
+            from: vec!["light".into()],
+            to: "dark".into(),
+            field: "oxygen".into(),
+            below: Some(1.0),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut config = behaving(small_config(722), 0.5, behaviour);
+    config.death = TypeMap::from_pairs([(
+        "dark",
+        DeathRule {
+            shrink_per_mcs: 1.0,
+            floor: None,
+        },
+    )]);
+    let mut sim = Simulation::new(config).unwrap();
+    let light = of_type(&sim, 2).len();
+    let start = sim.model.as_ref().unwrap().world().volume_target.clone();
+    sim.run(1);
+    let m = sim.biology().unwrap();
+    assert_eq!(m.get("deaths"), Some(light as f64));
+    assert_eq!(of_type(&sim, 2).len(), 0);
+    // Death acts in the same MCS as the change.
+    let now = &sim.model.as_ref().unwrap().world().volume_target;
+    for id in sim.cells().ids().skip(1) {
+        assert_eq!(now[id.index()], start[id.index()] - 1.0);
+    }
+}
+
+#[test]
+fn division_splits_cells_above_the_volume_and_resets_targets() {
+    use crate::morphogenesis::Division;
+    for (k, method) in [Division::BreadthFirst, Division::RandomPlane]
+        .into_iter()
+        .enumerate()
+    {
+        for config in [
+            small_config(731 + k as u64),
+            small_config_3d(733 + k as u64, 3),
+        ] {
+            let threshold = config.target_cell_area / 2;
+            let behaviour = CellBehaviourConfig {
+                division: vec![DivisionRule {
+                    types: vec!["dark".into()],
+                    above_volume: threshold,
+                    daughter: "light".into(),
+                }],
+                division_method: method,
+                ..Default::default()
+            };
+            let mut config = behaving(config, 1.0, behaviour);
+            config.volume_constraint = Some(VolumeConstraintConfig {
+                lambda: per_type(2.0, 3.0),
+            });
+            config.target_cell_areas = TypeMap::from_pairs([("dark", 30), ("light", 20)]);
+            let mut sim = Simulation::new(config).unwrap();
+            let n = sim.cells().len();
+            let dark = of_type(&sim, 1);
+            sim.run(1);
+            sim.verify_invariants().unwrap();
+            let world = sim.model.as_ref().unwrap().world();
+            let children = sim.cells().len() - n;
+            assert!(children > 0);
+            assert_eq!(
+                sim.biology().unwrap().get("divisions"),
+                Some(children as f64)
+            );
+            for i in n..sim.cells().len() {
+                let child = CellId::new(i as u32);
+                assert_eq!(
+                    sim.cells().cell_type(child).index(),
+                    2,
+                    "the daughter's type"
+                );
+                assert_eq!(world.volume_target[i], 20.0);
+                assert!(sim.cells().area(child) > 0);
+            }
+            for id in dark {
+                assert_eq!(
+                    sim.cells().cell_type(id).index(),
+                    1,
+                    "the mother keeps hers"
+                );
+                assert!(world.volume_target[id.index()] == 30.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn behaviour_validation_and_yaml() {
+    let ok = CellBehaviourConfig {
+        growth: vec![growth(&["dark"], 0.04, 10.0)],
+        transitions: vec![FieldTransition {
+            from: vec!["dark".into()],
+            to: "light".into(),
+            field: "oxygen".into(),
+            below: Some(5.0),
+            after_mcs: Some(100),
+            ..Default::default()
+        }],
+        division: vec![DivisionRule {
+            types: vec!["dark".into(), "light".into()],
+            above_volume: 54,
+            daughter: "dark".into(),
+        }],
+        ..Default::default()
+    };
+    let config = behaving(small_config(1), 1.0, ok.clone());
+    config.validate().unwrap();
+    let text = serde_yaml_ng::to_string(&config).unwrap();
+    let back: SimulationConfig = serde_yaml_ng::from_str(&text).unwrap();
+    assert_eq!(back, config);
+    let bad = |edit: &dyn Fn(&mut CellBehaviourConfig)| {
+        let mut b = ok.clone();
+        edit(&mut b);
+        behaving(small_config(1), 1.0, b).validate().is_err()
+    };
+    assert!(bad(&|b| b.growth[0].field = "glucose".into()));
+    assert!(bad(&|b| b.growth[0].k = 0.0));
+    assert!(bad(&|b| b.growth[0].types = vec!["medium".into()]));
+    assert!(
+        bad(&|b| b.transitions[0].above = Some(1.0)),
+        "two thresholds"
+    );
+    assert!(bad(&|b| b.transitions[0].below = None), "no threshold");
+    assert!(bad(&|b| b.division[0].above_volume = 1));
+    assert!(
+        bad(&|b| b.division.push(b.division[0].clone())),
+        "two rules"
+    );
+    let mut dying_growth = behaving(small_config(1), 1.0, ok.clone());
+    dying_growth.death = TypeMap::from_pairs([("dark", DeathRule::default())]);
+    assert!(dying_growth.validate().is_err(), "a dying type never grows");
+    let mut no_volume = behaving(small_config(1), 1.0, ok);
+    no_volume.volume_constraint = None;
+    assert!(no_volume.validate().is_err());
+}

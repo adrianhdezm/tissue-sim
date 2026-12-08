@@ -102,6 +102,22 @@ simulation:
       decay: 0.065                 # [R]
       no_decay_in: [active_neovascular, vascular, inactive_neovascular]   # [R]
       secretion: { active_neovascular: 1.0, vascular: 1.0, inactive_neovascular: 1.0 }   # [R]
+  cell_behaviour:                  # [R] VolumeParamSteppable(sim, 1, 1, 5, 1) and MitosisPyPlugin
+    growth:
+      - types: [normal, hypoxic]   # [R] targetVolume += 0.04·c/(10+c), targetSurface += 0.12·c/(10+c)
+        field: oxygen
+        volume_rate: 0.04
+        surface_rate: 0.12
+        k: 10.0
+        after_mcs: 100             # [R] mcs > 100
+    transitions:                   # [R] nutrientThresh 5, necroticThresh 1 (mmHg)
+      - { from: [normal, hypoxic], to: necrotic, field: oxygen, below: 1.0, after_mcs: 100 }
+      - { from: [normal], to: hypoxic, field: oxygen, below: 5.0, after_mcs: 100 }
+      - { from: [hypoxic], to: normal, field: oxygen, above: 5.0 }
+    division:                      # [R] doublingVolumeDict {1: 54, 2: 54, 4: 80, 6: 80}
+      - { types: [normal, hypoxic], above_volume: 54, daughter: normal }
+      - { types: [inactive_neovascular, active_neovascular], above_volume: 80, daughter: active_neovascular }
+    division_method: breadth_first # [S] MitosisPlugin: breadth-first search
 protocol:
   simulation_mcs: 30000            # [P] 30 days
   annealing_mcs: 0                 # [C] measure the raw state

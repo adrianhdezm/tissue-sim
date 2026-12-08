@@ -209,8 +209,13 @@ impl State {
         if !self.trackers.is_empty() {
             let old = self.lattice.get(site);
             let mut buf = [0; MAX_NEIGHBORS];
-            self.trackers
-                .on_copy(&self.lattice, self.neighbors.of(site, &mut buf), old, new);
+            self.trackers.on_copy(
+                &self.lattice,
+                site,
+                self.neighbors.of(site, &mut buf),
+                old,
+                new,
+            );
         }
         self.apply_copy(site, new);
     }
@@ -388,7 +393,8 @@ impl State {
         };
         if accept(delta, temperature, rng) {
             if C::ACTIVE && !self.trackers.is_empty() {
-                self.trackers.on_copy(&self.lattice, around, old, new);
+                self.trackers
+                    .on_copy(&self.lattice, target, around, old, new);
             }
             self.apply_copy(target, new);
             AttemptOutcome::Accepted

@@ -49,7 +49,8 @@ pub mod type_map;
 pub mod vtk;
 
 pub use biology::{
-    ApoptosisRule, BiologyMeasurements, DeathRule, FieldConfig, FieldSolverConfig, UptakeConfig,
+    ApoptosisRule, BiologyMeasurements, CellBehaviourConfig, ContactLimit, DeathRule, DivisionRule,
+    FieldConfig, FieldSolverConfig, FieldTransition, GrowthRule, UptakeConfig,
     VolumeConstraintConfig,
 };
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
