@@ -180,6 +180,14 @@ into actions.
   or grayscale, and a boundary overlay. Projects with a morphogenesis block can also be
   coloured by the activator or SAM field. The side panel shows progress, live statistics
   (with a state digest) and the boundary fractions.
+* **3D projects** (`depth` > 1, up to 128³ sites in the browser). The tissue view shows
+  three linked orthogonal slices: the xy slice large, with the xz and yz slices beside
+  it, each placed with a slider. Switches hide cell types in every view, and colouring
+  by a field works per slice. *3D* swaps the slices for a WebGL2 view of the cell
+  surfaces, with outlines between cells (drag to turn, wheel to zoom). The xy slice is
+  the one recorded for replay and video. The project form has depth, the boundary
+  along z and the bond and proposal neighbour orders. Declared cell types appear by
+  name in the legend.
 * **Charts view.** Cell sorting, energy, edge boundaries, mean area and acceptance rate
   over time. For a project with the same model as a published case study (seed aside),
   the case-study curves are drawn underneath and a tile counts the samples identical
@@ -298,8 +306,9 @@ differentiation threshold (0.75) lies below the steady state, so the case study 
 ## Known limitations
 
 * At most 15 cell types plus medium.
-* The web app runs 2D projects only (3D comes in a later version); a PIF initial
-  condition is read by the CLI only.
+* The web app runs 3D lattices of at most 128³ sites, records only the xy slice on
+  screen for replay and video, and its 3D view shows the live state, not the replay.
+  A PIF initial condition is read by the CLI only.
 * The morphogenesis fields are not stored in the web app's replay recording; a replay
   shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the
@@ -318,7 +327,6 @@ These are possible future extensions:
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
-* 3D output formats and a 3D view in the web app
 * side-by-side comparison of runs
 
 Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and

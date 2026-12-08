@@ -57,3 +57,11 @@ describe('rasterize', () => {
     for (const mode of ['type', 'cell', 'grayscale'] as const) expect(legend(mode)).toHaveLength(3);
   });
 });
+
+describe('hidden cell types', () => {
+  it('draws hidden types as the medium, without outlines', () => {
+    const image = rasterize(frame, 'grayscale', true, 2, new Set([1]));
+    const shown = rasterize({ ...frame, lattice: new Uint32Array([0, 0, 2, 0, 0, 0]), cellTypes: new Uint8Array([0, 1, 2, 1]) }, 'grayscale', true, 2);
+    expect(Array.from(image.data)).toEqual(Array.from(shown.data));
+  });
+});

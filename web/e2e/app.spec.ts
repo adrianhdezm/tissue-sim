@@ -337,3 +337,75 @@ test('morphogenesis projects show their fields; plain projects do not offer them
   await expect.poll(distinctColours).toBeGreaterThan(typeColours + 20);
   await expect(page.locator('#color-sam')).toBeVisible();
 });
+
+test('a 3D project runs with slices, a type filter, a 3D view, replay and export', async ({ page }) => {
+  await openApp(page);
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.locator('#field-name').fill('cube');
+  await fill(page, 'lattice', { width: '24', height: '20', depth: '16' });
+  await fill(page, 'cells', { cells: '27', equilibration: '5', seed: '3' });
+  // 27 cells of 40 sites: a centred cube of side 10, clear of the first layers.
+  await fill(page, 'physics', { 'target-area': '40' });
+  await fill(page, 'protocol', { duration: '40' });
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#project-name')).toHaveText('cube');
+  await waitStatus(page, 'Ready', 0);
+
+  // Three linked slices; the xy slice starts in the middle layer.
+  await expect(page.locator('#slice-xz')).toBeVisible();
+  await expect(page.locator('#slice-yz')).toBeVisible();
+  await expect(page.getByText('xy · z = 8')).toBeVisible();
+  const painted = (id: string) =>
+    page.locator(id).evaluate((canvas: HTMLCanvasElement) => {
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+      let cells = 0;
+      // Pixels of the lattice (opaque) that are not the medium.
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && (data[i] !== 24 || data[i + 1] !== 24 || data[i + 2] !== 27)) cells++;
+      return cells;
+    });
+  await expect.poll(() => painted('#lattice')).toBeGreaterThan(100);
+  await expect.poll(() => painted('#slice-xz')).toBeGreaterThan(100);
+
+  await setStep(page, 10);
+  await page.locator('#btn-step').click();
+  await waitStatus(page, 'Paused', 10);
+
+  // Moving the xy slice to an empty layer leaves only the medium.
+  await page.locator('#slice-z').fill('0');
+  await expect(page.getByText('xy · z = 0')).toBeVisible();
+  await expect.poll(() => painted('#lattice')).toBe(0);
+  await page.locator('#slice-z').fill('8');
+  await expect.poll(() => painted('#lattice')).toBeGreaterThan(100);
+
+  // Hiding both types empties every view.
+  await page.getByRole('switch', { name: 'Dark' }).click();
+  await page.getByRole('switch', { name: 'Light' }).click();
+  await expect.poll(() => painted('#slice-yz')).toBe(0);
+  await page.getByRole('switch', { name: 'Dark' }).click();
+
+  // The 3D view draws the faces of the visible (dark) cells.
+  await page.locator('#view-volume').click();
+  await expect(page.locator('#volume')).toBeVisible();
+  await expect.poll(async () => Number(await page.locator('#volume').getAttribute('data-faces'))).toBeGreaterThan(50);
+  await page.locator('#view-slices').click();
+  await page.getByRole('switch', { name: 'Light' }).click();
+
+  // Replay and export work on the recorded xy slices.
+  await page.locator('#btn-stop').click();
+  await waitStatus(page, 'Stopped', 10);
+  const thumb = page.getByRole('slider', { name: 'Time' });
+  await thumb.focus();
+  await page.keyboard.press('Home');
+  await expect(page.locator('#replay-badge')).toHaveText('Replay · t = 0 MCS');
+  const [zip] = await Promise.all([page.waitForEvent('download'), projectMenu(page, /All results/, 'Export')]);
+  const text = (await downloadBytes(zip)).toString('latin1');
+  expect(text).toContain('cube-seed3/final_state.png');
+  expect(text).toContain('"depth":16');
+
+  // Lattices above the browser limit are refused before they reach the engine.
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.locator('#field-name').fill('huge');
+  await fill(page, 'lattice', { width: '200', height: '200', depth: '60' });
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#error-depth')).toHaveText(/128³/);
+});

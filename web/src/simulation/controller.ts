@@ -11,7 +11,9 @@ import type {
   RecordPayload,
   RunSettings,
   SimulationStatus,
+  SlicePosition,
   SnapshotPayload,
+  VolumePayload,
   WorkerCommand,
   WorkerResponse,
 } from './protocol';
@@ -38,7 +40,7 @@ export interface ControllerEvents {
 
 type Handlers = { [K in keyof ControllerEvents]: ControllerEvents[K][] };
 
-type Reply = SnapshotPayload | ExportPayload | Project | string;
+type Reply = SnapshotPayload | ExportPayload | VolumePayload | Project | string;
 
 export function createWorker(): WorkerLike {
   return new Worker(new URL('./simulation.worker.ts', import.meta.url), {
@@ -113,6 +115,16 @@ export class SimulationController {
 
   requestSnapshot(annealed: boolean): Promise<SnapshotPayload> {
     return this.request({ type: 'REQUEST_SNAPSHOT', requestId: this.nextRequestId++, annealed }) as Promise<SnapshotPayload>;
+  }
+
+  /** 3D: moves the slices that frames carry. */
+  setSlice(position: SlicePosition): void {
+    this.send({ type: 'SET_SLICE', position });
+  }
+
+  /** 3D: the whole lattice, for the 3D view. */
+  requestVolume(): Promise<VolumePayload> {
+    return this.request({ type: 'REQUEST_VOLUME', requestId: this.nextRequestId++ }) as Promise<VolumePayload>;
   }
 
   exportData(): Promise<ExportPayload> {
@@ -199,6 +211,7 @@ export class SimulationController {
         this.emit('completed', message.mcs);
         break;
       case 'SNAPSHOT':
+      case 'VOLUME':
       case 'EXPORT': {
         const { type: _type, ...payload } = message;
         this.settle(message.requestId, payload);

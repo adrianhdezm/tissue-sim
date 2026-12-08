@@ -305,6 +305,12 @@ impl Simulation {
         self.model.as_ref()?.field(name)
     }
 
+    /// A field sampled at the given sites, in order (`None` if it does not exist); with
+    /// [`Lattice::slice_indices`] this samples one slice of a 3D lattice.
+    pub fn field_at(&self, name: &str, sites: &[usize]) -> Option<Vec<f64>> {
+        self.model.as_ref()?.field_at(name, sites.iter().copied())
+    }
+
     /// Current length of the morphogenesis domain (`None` without the extension).
     pub fn domain_length(&self) -> Option<f64> {
         self.model.as_ref()?.domain_length()

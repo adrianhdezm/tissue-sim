@@ -336,6 +336,11 @@ impl Model {
 
     /// A field sampled at every lattice site (row-major), or `None` if absent.
     pub fn field(&self, name: &str) -> Option<Vec<f64>> {
+        self.field_at(name, 0..self.world.distal.len())
+    }
+
+    /// A field sampled at the given sites, in order.
+    pub fn field_at(&self, name: &str, sites: impl Iterator<Item = usize>) -> Option<Vec<f64>> {
         let w = &self.world;
         match name {
             "activator" | "inhibitor" => {
@@ -345,16 +350,12 @@ impl Model {
                 } else {
                     rd.inhibitor()
                 };
-                Some(
-                    (0..w.distal.len())
-                        .map(|s| w.sample(rd, values, s))
-                        .collect(),
-                )
+                Some(sites.map(|s| w.sample(rd, values, s)).collect())
             }
-            "sam" if !w.sam.is_empty() => Some(w.sam.clone()),
+            "sam" if !w.sam.is_empty() => Some(sites.map(|s| w.sam[s]).collect()),
             name => {
                 let g = w.gradients.iter().position(|g| g.name == name)?;
-                Some((0..w.distal.len()).map(|s| w.gradient_at(g, s)).collect())
+                Some(sites.map(|s| w.gradient_at(g, s)).collect())
             }
         }
     }

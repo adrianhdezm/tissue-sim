@@ -4,7 +4,7 @@
  * the simulation itself live outside it.
  */
 
-import type { Measurements, Project, RunSettings, SimulationStatus } from '../simulation/protocol';
+import type { Measurements, Project, RunSettings, SimulationStatus, SlicePosition } from '../simulation/protocol';
 import type { ColorMode } from '../visualization/palette';
 import type { Library, StoredProject } from './library';
 
@@ -59,6 +59,24 @@ export interface ViewSlice {
   axis: TimeAxis;
 }
 
+/** How a 3D lattice is shown: three orthogonal slices, or the 3D view of the cells. */
+export type VolumeView = 'slices' | 'volume';
+
+/** Shape of the open run's lattice, and what of a 3D lattice is on screen. */
+export interface LatticeSlice {
+  width: number;
+  height: number;
+  /** 1 for a 2D lattice. */
+  depth: number;
+  /** Cell type names; code `k` (k ≥ 1) is the `k`-th name. */
+  typeNames: string[];
+  /** 3D: the slices shown (z: xy, y: xz, x: yz). */
+  slice: SlicePosition;
+  view: VolumeView;
+  /** Type codes drawn as medium (3D views only). */
+  hiddenTypes: number[];
+}
+
 /** Playback settings: they never change results. */
 export interface PlaybackSlice extends RunSettings {
   stepMcs: number;
@@ -95,6 +113,7 @@ export interface AppState {
   replay: ReplaySlice;
   dialog: DialogSlice;
   notice: NoticeSlice;
+  lattice: LatticeSlice;
 }
 
 export type Action =
@@ -122,7 +141,11 @@ export type Action =
   | { type: 'dialog/open'; dialog: Exclude<DialogSlice, { kind: 'none' }> }
   | { type: 'dialog/close' }
   | { type: 'notice/error'; message: string | null }
-  | { type: 'notice/video'; progress: number | null };
+  | { type: 'notice/video'; progress: number | null }
+  | { type: 'lattice/ready'; width: number; height: number; depth: number; typeNames: string[] }
+  | { type: 'lattice/slice'; slice: SlicePosition }
+  | { type: 'lattice/view'; view: VolumeView }
+  | { type: 'lattice/hiddenTypes'; hiddenTypes: number[] };
 
 export const EMPTY_LIVE: LiveSlice = {
   energy: null,
@@ -148,6 +171,16 @@ const EMPTY_RUN: RunSlice = {
 
 const LIVE_REPLAY: ReplaySlice = { index: null, mcs: null, playing: false };
 
+export const EMPTY_LATTICE: LatticeSlice = {
+  width: 0,
+  height: 0,
+  depth: 1,
+  typeNames: ['dark', 'light'],
+  slice: { x: 0, y: 0, z: 0 },
+  view: 'slices',
+  hiddenTypes: [],
+};
+
 export function initialState(library: Library): AppState {
   return {
     engine: { phase: 'loading', version: '', defaultProject: null, examples: [] },
@@ -160,6 +193,7 @@ export function initialState(library: Library): AppState {
     replay: LIVE_REPLAY,
     dialog: { kind: 'none' },
     notice: { error: null, videoProgress: null },
+    lattice: EMPTY_LATTICE,
   };
 }
 
@@ -214,6 +248,8 @@ export function reducer(state: AppState, action: Action): AppState {
         live: EMPTY_LIVE,
         measurements: { samples: [], annealed: state.playback.annealedStatistics },
         replay: LIVE_REPLAY,
+        // The view choices of a 3D lattice carry over to the next run.
+        lattice: { ...EMPTY_LATTICE, view: state.lattice.view },
       };
     case 'run/status': {
       const replay = state.replay.index !== null && !canReplay(action.status) ? LIVE_REPLAY : state.replay;
@@ -262,6 +298,20 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, notice: { ...state.notice, error: action.message } };
     case 'notice/video':
       return { ...state, notice: { ...state.notice, videoProgress: action.progress } };
+    case 'lattice/ready': {
+      const { width, height, depth, typeNames } = action;
+      const l = state.lattice;
+      // The same shape again (a run's first frame, then its READY) keeps the slices.
+      if (l.width === width && l.height === height && l.depth === depth) return { ...state, lattice: { ...l, typeNames } };
+      const slice = { x: Math.floor(width / 2), y: Math.floor(height / 2), z: Math.floor(depth / 2) };
+      return { ...state, lattice: { ...l, width, height, depth, typeNames, slice, hiddenTypes: [] } };
+    }
+    case 'lattice/slice':
+      return { ...state, lattice: { ...state.lattice, slice: action.slice } };
+    case 'lattice/view':
+      return { ...state, lattice: { ...state.lattice, view: action.view } };
+    case 'lattice/hiddenTypes':
+      return { ...state, lattice: { ...state.lattice, hiddenTypes: action.hiddenTypes } };
   }
 }
 

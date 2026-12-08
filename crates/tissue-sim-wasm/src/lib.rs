@@ -15,6 +15,26 @@ use wasm_bindgen::prelude::*;
 /// Largest integer a JavaScript number represents exactly.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
+/// Largest 3D lattice the browser runs: 128³ sites (8 MiB of ids, a few times that in
+/// neighbour data and copies). Larger ones run with the command-line tool. 2D lattices
+/// keep their own limits (the configuration's).
+pub const MAX_SITES_WEB: u64 = 128 * 128 * 128;
+
+/// Refuses 3D lattices above [`MAX_SITES_WEB`].
+fn check_browser_size(config: &SimulationConfig) -> Result<(), JsError> {
+    let sites = config.width as u64 * config.height as u64 * config.depth.max(1) as u64;
+    if config.depth > 1 && sites > MAX_SITES_WEB {
+        return Err(JsError::new(&format!(
+            "simulation: a {} × {} × {} lattice has {sites} sites, more than the browser's \
+             limit of 128³ = {MAX_SITES_WEB}; run it with the command-line tool",
+            config.width,
+            config.height,
+            config.depth.max(1)
+        )));
+    }
+    Ok(())
+}
+
 #[wasm_bindgen(start)]
 fn start() {
     console_error_panic_hook::set_once();
@@ -44,6 +64,7 @@ fn parse_config(json: &str) -> Result<SimulationConfig, JsError> {
         serde_json::from_str(json).map_err(|e| js_error(SimulationError::Parse(e.to_string())))?;
     config.normalize();
     config.validate().map_err(js_error)?;
+    check_browser_size(&config)?;
     Ok(config)
 }
 
@@ -75,7 +96,14 @@ pub fn project_to_yaml(json: &str) -> Result<String, JsError> {
 /// Validates a project (JSON). Throws with a descriptive message.
 #[wasm_bindgen(js_name = validateProject)]
 pub fn validate_project(json: &str) -> Result<(), JsError> {
-    Project::from_json(json).map_err(js_error)?;
+    let project = Project::from_json(json).map_err(js_error)?;
+    check_browser_size(&project.simulation)?;
+    if project.simulation.initialization.pif.is_some() {
+        return Err(JsError::new(
+            "initialization.pif: the browser cannot read PIF files; run this project with \
+             the command-line tool",
+        ));
+    }
     Ok(())
 }
 
@@ -202,6 +230,32 @@ impl TissueSimulation {
         out
     }
 
+    /// Cell ids of the slice perpendicular to `axis` (0 = x, 1 = y, 2 = z) at index `at`
+    /// (clamped), as a new `Uint32Array`. Rows run along the remaining axes: (y, x) for
+    /// z, i.e. width × height; (z, x) for y, width × depth; (z, y) for x, height × depth.
+    #[wasm_bindgen(js_name = getSlice)]
+    pub fn get_slice(&self, axis: u32, at: u32) -> Uint32Array {
+        let lattice = self.current().lattice();
+        let sites = lattice.sites();
+        let ids: Vec<u32> = lattice
+            .slice_indices(axis as usize, at)
+            .into_iter()
+            .map(|s| sites[s].get())
+            .collect();
+        Uint32Array::from(ids.as_slice())
+    }
+
+    /// A field sampled on the slice of [`get_slice`](Self::get_slice), as a new
+    /// `Float32Array`, or `undefined` if the project has no such field.
+    #[wasm_bindgen(js_name = getFieldSlice)]
+    pub fn get_field_slice(&self, name: &str, axis: u32, at: u32) -> Option<js_sys::Float32Array> {
+        let sim = self.current();
+        let sites = sim.lattice().slice_indices(axis as usize, at);
+        let values = sim.field_at(name, &sites)?;
+        let narrow: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+        Some(js_sys::Float32Array::from(narrow.as_slice()))
+    }
+
     /// Names of the biological cell types; type code `k` (k ≥ 1) is the `k`-th name.
     #[wasm_bindgen(js_name = typeNames)]
     pub fn type_names(&self) -> Vec<String> {
@@ -287,6 +341,11 @@ impl TissueSimulation {
     /// Lattice height.
     pub fn height(&self) -> u32 {
         self.current().lattice().height()
+    }
+
+    /// Lattice depth (1 in 2D).
+    pub fn depth(&self) -> u32 {
+        self.current().lattice().depth()
     }
 
     /// Monte Carlo time (MCS) since the start of sorting.

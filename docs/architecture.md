@@ -212,12 +212,13 @@ ui/controls.ts    ── PLAY/PAUSE/STEP/STOP ──►       └─ WASM Tissue
 ui/parameters.ts  ── UPDATE_PARAMETERS ──►
                   ── PARSE_PROJECT/SERIALIZE_PROJECT ──►  (YAML via WASM)
                   ── SET_RECORD_INTERVAL, REQUEST_SNAPSHOT, EXPORT_DATA ──►
+                  ── SET_SLICE, REQUEST_VOLUME (3D) ──►
                   ◄── ENGINE_READY{default project, examples}
                   ◄── READY / STATUS / PROGRESS / PROJECT / PROJECT_YAML
 renderer.ts       ◄── FRAME (transferred lattice)  ── FRAME_ACK ──►
 replay/recording  ◄── RECORD (lattice at whole MCS)
 plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
-                  ◄── COMPLETED / SNAPSHOT / EXPORT / ERROR
+                  ◄── COMPLETED / SNAPSHOT / EXPORT / VOLUME / ERROR
 ```
 
 | Module | Responsibility |
@@ -231,6 +232,8 @@ plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
 | `replay/recording.ts` | The in-memory recording of whole-MCS lattices |
 | `replay/video.ts` | WebM encoding with `MediaRecorder` |
 | `data/zip.ts` | A minimal store-only ZIP writer for *Export results* |
+| `visualization/renderer.ts` | Canvas rendering of a 2D frame or slice: colour modes, outlines, hidden types, zoom and pan |
+| `visualization/volume.ts` | The WebGL2 3D view: one instanced quad per exposed face, outlined along cell borders |
 
 * **Run lifecycle.** Start initialises and plays. Pause and Continue hold and resume
   the run. Stop ends it: the state stays visible and can be replayed or exported, and
@@ -256,6 +259,14 @@ plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
   of the chosen frame rate. The output is VP9 or VP8 WebM, whichever the browser
   supports. Every recorded state becomes exactly one video frame. Encoding runs in real
   time, so 300 frames at 30 fps take 10 s, and a progress bar shows how far it has got.
+* **3D lattices.** A FRAME of a 3D run carries the xy slice at the chosen z as its
+  `lattice` (and fields), so the renderer, the recording and the video treat it like a
+  2D frame. Its `volume` member adds the xz and yz slices (with their fields) and the
+  slice positions. `SET_SLICE` moves the slices and sends a frame at once. The whole
+  lattice crosses only on `REQUEST_VOLUME`, which the 3D view sends at most every
+  400 ms while it is open. Snapshots of a 3D run hold every layer plus `depth`; their
+  PNG is the xy slice on screen. The engine and the project form refuse 3D lattices
+  above 128³ sites; 2D limits are unchanged.
 * **Projects.** The example projects in `projects/*.yaml` are bundled at build time
   (`import.meta.glob`) and parsed by the engine. Open, Save and drag-and-drop go through
   `parseProject` and `projectToYaml`, so the browser and the CLI accept exactly the same

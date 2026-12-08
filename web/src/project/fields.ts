@@ -7,7 +7,33 @@
  * Physics validation is authoritative in Rust; this module only checks field syntax/ranges.
  */
 
-import type { Project } from '../simulation/protocol';
+import type { BoundaryCondition, Project, SimulationConfig } from '../simulation/protocol';
+
+/** Largest 3D lattice the browser runs (the engine refuses larger ones too). */
+export const MAX_SITES_WEB = 128 ** 3;
+
+/** Boundary conditions of a configuration along (x and y, z). */
+function boundaries(sim: SimulationConfig): { xy: BoundaryCondition; z: BoundaryCondition } {
+  const bc = sim.boundary_condition;
+  return typeof bc === 'string' ? { xy: bc, z: bc } : { xy: bc.x, z: bc.z };
+}
+
+/**
+ * Stores boundary conditions as the engine writes them: one value when every axis
+ * agrees, else a map. A 2D lattice has no z axis, so its z follows x and y.
+ */
+function setBoundaries(sim: SimulationConfig, xy: BoundaryCondition, z: BoundaryCondition): void {
+  const zz = (sim.depth ?? 1) > 1 ? z : xy;
+  sim.boundary_condition = zz === xy ? xy : { x: xy, y: xy, z: zz };
+}
+
+const ORDER_OPTIONS = [
+  { value: '1', label: '1st (4 in 2D, 6 in 3D)' },
+  { value: '2', label: '2nd (8 in 2D, 18 in 3D)' },
+  { value: '3', label: '3rd (12 in 2D, 26 in 3D)' },
+  { value: '4', label: '4th (20 in 2D, 32 in 3D)' },
+  { value: '5', label: '5th (3D only, 56)' },
+];
 
 export type Value = number | string | number[];
 export type Scope = 'meta' | 'model';
@@ -92,11 +118,29 @@ export const FIELDS: readonly FieldSpec[] = [
     get: (p) => p.simulation.height, set: (p, v) => { p.simulation.height = v as number; },
   },
   {
+    id: 'depth', label: 'Depth', group: 'lattice', kind: 'int', scope: 'model', unit: 'sites',
+    min: 1, max: 2048, step: 1, help: 'Layers: 1 is a 2D lattice, more makes it 3D (at most 128³ sites in the browser).',
+    get: (p) => p.simulation.depth ?? 1,
+    set: (p, v) => {
+      const { xy, z } = boundaries(p.simulation);
+      if (v === 1) delete p.simulation.depth;
+      else p.simulation.depth = v as number;
+      setBoundaries(p.simulation, xy, z);
+    },
+  },
+  {
     id: 'boundary', label: 'Boundary', group: 'lattice', kind: 'select', scope: 'model',
     options: [{ value: 'periodic', label: 'Periodic' }, { value: 'non_periodic', label: 'Non-periodic' }],
-    help: 'Edge treatment of the lattice.',
-    get: (p) => p.simulation.boundary_condition,
-    set: (p, v) => { p.simulation.boundary_condition = v as 'periodic' | 'non_periodic'; },
+    help: 'Edge treatment of the lattice (along x and y in 3D).',
+    get: (p) => boundaries(p.simulation).xy,
+    set: (p, v) => { setBoundaries(p.simulation, v as BoundaryCondition, boundaries(p.simulation).z); },
+  },
+  {
+    id: 'boundary-z', label: 'Boundary along z', group: 'lattice', kind: 'select', scope: 'model',
+    options: [{ value: 'periodic', label: 'Periodic' }, { value: 'non_periodic', label: 'Non-periodic' }],
+    help: 'Edge treatment between the first and last layer (3D only).',
+    get: (p) => boundaries(p.simulation).z,
+    set: (p, v) => { setBoundaries(p.simulation, boundaries(p.simulation).xy, v as BoundaryCondition); },
   },
   {
     id: 'neighborhood', label: 'Neighbourhood', group: 'lattice', kind: 'select', scope: 'model',
@@ -104,6 +148,26 @@ export const FIELDS: readonly FieldSpec[] = [
     help: 'Neighbours used for bonds and copy proposals.',
     get: (p) => p.simulation.neighborhood,
     set: (p, v) => { p.simulation.neighborhood = v as 'moore' | 'von_neumann'; },
+  },
+  {
+    id: 'neighbor-order', label: 'Bond neighbour order', group: 'lattice', kind: 'select', scope: 'model',
+    options: [{ value: 'auto', label: 'From the neighbourhood' }, ...ORDER_OPTIONS],
+    help: 'Overrides the neighbourhood; higher orders make surfaces more isotropic.',
+    get: (p) => String(p.simulation.neighbor_order ?? 'auto'),
+    set: (p, v) => {
+      if (v === 'auto') delete p.simulation.neighbor_order;
+      else p.simulation.neighbor_order = Number(v);
+    },
+  },
+  {
+    id: 'proposal-order', label: 'Proposal neighbour order', group: 'lattice', kind: 'select', scope: 'model',
+    options: [{ value: 'auto', label: 'Same as the bonds' }, ...ORDER_OPTIONS],
+    help: 'Neighbours a copy may come from (at most the bond order).',
+    get: (p) => String(p.simulation.proposal_neighbor_order ?? 'auto'),
+    set: (p, v) => {
+      if (v === 'auto') delete p.simulation.proposal_neighbor_order;
+      else p.simulation.proposal_neighbor_order = Number(v);
+    },
   },
   {
     id: 'cells', label: 'Number of cells', group: 'cells', kind: 'int', scope: 'model',
@@ -255,6 +319,11 @@ export function applyTexts(
     const result = parseField(spec, raw);
     if (result.ok) spec.set(project, result.value);
     else errors[spec.id] = result.error;
+  }
+  const { width, height, depth = 1 } = project.simulation;
+  const sites = width * height * depth;
+  if (!errors.depth && depth > 1 && sites > MAX_SITES_WEB) {
+    errors.depth = `${width} × ${height} × ${depth} = ${sites.toLocaleString('en-US')} sites; the browser runs at most 128³ = ${MAX_SITES_WEB.toLocaleString('en-US')} (use the command-line tool).`;
   }
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, project };
 }

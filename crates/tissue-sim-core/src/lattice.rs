@@ -129,6 +129,36 @@ impl Lattice {
         ((r % w) as u32, (r / w) as u32, z as u32)
     }
 
+    /// Site indices of the slice perpendicular to `axis` (0 = x, 1 = y, 2 = z) at `at`
+    /// (clamped to the lattice), in the row order of [`SimulationSnapshot::slice`]: rows
+    /// (y, x) for z, (z, x) for y and (z, y) for x.
+    ///
+    /// [`SimulationSnapshot::slice`]: crate::snapshot::SimulationSnapshot::slice
+    pub fn slice_indices(&self, axis: usize, at: u32) -> Vec<usize> {
+        let (w, h, d) = (self.width, self.height, self.depth);
+        match axis {
+            2 => {
+                let z = at.min(d - 1) as usize;
+                let plane = w as usize * h as usize;
+                (z * plane..(z + 1) * plane).collect()
+            }
+            1 => {
+                let y = at.min(h - 1);
+                (0..d)
+                    .flat_map(|z| (0..w).map(move |x| (z, x)))
+                    .map(|(z, x)| self.index3(x, y, z))
+                    .collect()
+            }
+            _ => {
+                let x = at.min(w - 1);
+                (0..d)
+                    .flat_map(|z| (0..h).map(move |y| (z, y)))
+                    .map(|(z, y)| self.index3(x, y, z))
+                    .collect()
+            }
+        }
+    }
+
     /// Number of columns.
     #[inline]
     pub fn width(&self) -> u32 {
@@ -195,6 +225,28 @@ impl Lattice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slice_indices_follow_the_snapshot_row_order() {
+        let lattice = Lattice::new3(4, 3, 2);
+        let coords = |axis, at| -> Vec<(u32, u32, u32)> {
+            lattice
+                .slice_indices(axis, at)
+                .into_iter()
+                .map(|s| lattice.coords3(s))
+                .collect()
+        };
+        assert_eq!(coords(2, 1)[..2], [(0, 0, 1), (1, 0, 1)]);
+        assert_eq!(coords(2, 1).len(), 12);
+        assert_eq!(
+            coords(1, 2)[..5],
+            [(0, 2, 0), (1, 2, 0), (2, 2, 0), (3, 2, 0), (0, 2, 1)]
+        );
+        assert_eq!(
+            coords(0, 9)[..4],
+            [(3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 0, 1)]
+        );
+    }
 
     #[test]
     fn index_and_coords_roundtrip() {

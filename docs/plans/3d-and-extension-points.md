@@ -1,6 +1,6 @@
 # Plan: 3D lattices and CompuCell3D-style extension points
 
-Status: **in progress**. Phases 0–5 are implemented; each phase's status line says what
+Status: **in progress**. Phases 0–6 are implemented; each phase's status line says what
 was done and what moved.
 
 Reference: T. M. Cickovski et al., *A Framework for Three-Dimensional Simulation of
@@ -438,6 +438,19 @@ the field PNGs).*
   and the neighbour-lookup strategy.
 
 ### Phase 6: Web app for 3D (L)
+
+*Status: done. Frames of a 3D run carry the xy slice as their lattice plus the xz and yz
+slices (`SET_SLICE` moves them, clamped); `REQUEST_VOLUME` sends the whole lattice.
+Recording, replay, video and PNG work on the xy slice. The tissue view shows the three
+slices with sliders, a per-type visibility filter and field colouring per slice, and a
+raw-WebGL2 3D view (about 300 lines: one instanced quad per exposed face, outlined along
+cell borders, orbit and zoom). The project form has depth, the boundary along z and both
+neighbour orders; the engine (`validateProject`, the constructor) and the form refuse 3D
+lattices above 128³ sites, while 2D limits stay as they were (a 2048² lattice is still
+accepted). The legend names declared cell types. Playwright runs a 24 × 20 × 16 project
+through slices, the filter, the 3D view, replay and the zip export; every 2D browser test
+passes unchanged. Not done: the 3D view shows the live state only (the recording holds
+slices), and it draws cubes, not a marching-cubes surface.*
 
 * Worker protocol: per-slice frames with UI-chosen slice positions, and volume transfer
   on request (§3.6). 2D frames unchanged.
