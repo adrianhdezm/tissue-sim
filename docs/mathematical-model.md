@@ -479,3 +479,53 @@ The projects in `projects/cickovski-2005/` use all of these; the
    surface is below its roughening transition and keeps lattice facets, while at
    J_cm = 1.5 thermal roughness keeps the measured area high. Only the J_cm = 3 aggregate
    ends near a ball (0.995 at 200 MCS).
+
+## 13. Per-type physics and cell death
+
+These blocks follow the CompuCell3D plugins used by Shirinifard et al. (2009); the
+CompuCell3D semantics are those of the source, listed in
+[`plans/cell-death-and-tumour-growth.md`](plans/cell-death-and-tumour-growth.md) §2.7.
+They cannot be combined with `morphogenesis`.
+
+### 13.1 Volume constraint with a λ per type
+
+`volume_constraint: { lambda: {τ: λ_τ} }` replaces the core area term with
+
+  H_volume = Σ_{σ ≠ medium} λ(τ_σ) (a_σ − A_σ)²,
+
+where A_σ is a **real** target per cell. It starts at the cell's integer target area
+(`target_cell_areas`) and then changes with death (§13.3) and growth. The core λ_area
+then acts as 0, and the breakdown reports this term as `area`.
+
+### 13.2 Surface constraint with a λ per type and its own neighbourhood
+
+`surface_constraint.lambda_by_type` gives λ_s per type (unlisted types use `lambda`), and
+`surface_constraint.neighbor_order` counts the surface over a lower neighbour order than
+the bonds of the Hamiltonian (CompuCell3D counts it over the 6 face neighbours, order 1).
+With either, each cell has a real target surface that starts at its type's `target`.
+
+### 13.3 Temperature per type
+
+`temperature_by_type: {τ: T_τ}` (CompuCell3D's `CellMotility`). A copy between two cells
+uses min(T_τ, T_τ′); a copy between a cell and the medium uses the cell's T_τ. Unlisted
+types use `temperature`. At a run temperature of 0 (the annealing of measured copies),
+every copy uses T = 0.
+
+### 13.4 Death
+
+`death: {τ: {shrink_per_mcs: k, floor: f}}` declares dying types. Every MCS, the target
+volume of each live cell of a dying type falls by k, down to `floor` if given. Without
+a floor (CompuCell3D's behaviour) the target keeps falling below zero, so the pressure
+on the cell keeps growing until the dynamics take its last site. The cell has then
+disappeared: its id never returns, and `disappeared` counts it. No site is ever
+rewritten outside a Metropolis copy. A dying type is terminal: no rule may change it.
+
+`apoptosis: [{from, to, probability}]`: every MCS, each live cell of type `from` (in id
+order) draws one uniform number per row and turns into `to` below the probability.
+`deaths` counts the cells that turned into a dying type this way or through the
+cell-type map.
+
+Order within an MCS (after the copy attempts): apoptosis, then death.
+
+Observables (`Simulation::biology`, one CSV column each): `mcs`, `cells_<type>` and
+`volume_<type>` (live cells and their sites), `deaths`, `apoptoses`, `disappeared`.

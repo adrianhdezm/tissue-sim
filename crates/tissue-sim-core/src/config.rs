@@ -8,6 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::biology::{
+    ApoptosisRule, DeathRule, VolumeConstraintConfig, finite_non_negative, resolve,
+};
 use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
@@ -109,6 +112,22 @@ pub struct SimulationConfig {
     /// Cickovski et al. 2005, eq. 7). `None` (the default): no surface term.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_constraint: Option<SurfaceConstraintConfig>,
+    /// Temperature per cell type (CompuCell3D's `CellMotility`); unlisted types use
+    /// `temperature`. A copy between two cells uses the smaller of their values, a copy
+    /// between a cell and the medium the cell's. Not used at T = 0 (annealing).
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub temperature_by_type: TypeValues,
+    /// Volume constraint with a λ per type and a real target per cell; replaces the core
+    /// area term (see [`VolumeConstraintConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_constraint: Option<VolumeConstraintConfig>,
+    /// Dying types: their cells lose target volume every MCS until they disappear, and
+    /// never grow, divide or change type again. Needs `volume_constraint`.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub death: TypeMap<DeathRule>,
+    /// Random death (or any random type change), per cell per MCS.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apoptosis: Vec<ApoptosisRule>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -121,6 +140,22 @@ pub struct SurfaceConstraintConfig {
     pub lambda: f64,
     /// Target surface S per cell type (bonds, ≥ 0).
     pub target: TypeValues,
+    /// λ_s per cell type, in place of `lambda` (unlisted types use `lambda`). With this,
+    /// `neighbor_order` or `cell_behaviour`, each cell has its own real target, which
+    /// starts at its type's value.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub lambda_by_type: TypeValues,
+    /// Neighbour order of the surface (CompuCell3D's `SurfaceTracker` uses 1, the face
+    /// neighbours); `None`: the bond order of the Hamiltonian.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neighbor_order: Option<u32>,
+}
+
+impl SurfaceConstraintConfig {
+    /// Whether the surface needs per-cell targets or its own neighbourhood.
+    pub(crate) fn is_flexible(&self) -> bool {
+        !self.lambda_by_type.is_empty() || self.neighbor_order.is_some()
+    }
 }
 
 /// A rectangle of lattice sites (row 0 is the top), or a box in 3D.
@@ -303,6 +338,10 @@ impl Default for SimulationConfig {
             initialization: InitializationConfig::default(),
             morphogenesis: None,
             surface_constraint: None,
+            temperature_by_type: TypeValues::new(),
+            volume_constraint: None,
+            death: TypeMap::new(),
+            apoptosis: Vec::new(),
         }
     }
 }
@@ -430,6 +469,9 @@ impl SimulationConfig {
         }
         if let Some(s) = &mut self.surface_constraint {
             s.target.normalize(&types);
+        }
+        if let Some(v) = &mut self.volume_constraint {
+            v.lambda.normalize(&types);
         }
         if !self.initialization.type_fractions.is_empty() {
             self.initialization.type_fractions.normalize(&types);
@@ -589,8 +631,93 @@ impl SimulationConfig {
             surface
                 .target
                 .validate("surface_constraint.target", true, &self.types())?;
+            surface.lambda_by_type.validate(
+                "surface_constraint.lambda_by_type",
+                true,
+                &self.types(),
+            )?;
+            if let Some(order) = surface.neighbor_order
+                && !(1..=self.bond_order()).contains(&order)
+            {
+                return Err(SimulationError::invalid(
+                    "surface_constraint.neighbor_order",
+                    format!("must lie in [1, {}] (the bond order)", self.bond_order()),
+                ));
+            }
+        }
+        self.validate_biology()
+    }
+
+    /// Whether a biology block (other than morphogenesis and the surface constraint) is
+    /// present.
+    pub(crate) fn has_biology(&self) -> bool {
+        !self.temperature_by_type.is_empty()
+            || self.volume_constraint.is_some()
+            || !self.death.is_empty()
+            || !self.apoptosis.is_empty()
+    }
+
+    /// The core area term's λ: 0 when the volume constraint replaces it.
+    pub(crate) fn core_lambda_area(&self) -> f64 {
+        if self.volume_constraint.is_some() {
+            0.0
+        } else {
+            self.lambda_area
+        }
+    }
+
+    fn validate_biology(&self) -> Result<()> {
+        let types = self.types();
+        if self.has_biology() && self.morphogenesis.is_some() {
+            return Err(SimulationError::invalid(
+                "morphogenesis",
+                "cannot be combined with temperature_by_type, volume_constraint, death or \
+                 apoptosis",
+            ));
+        }
+        self.temperature_by_type
+            .validate("temperature_by_type", true, &types)?;
+        if let Some(v) = &self.volume_constraint {
+            v.lambda
+                .validate("volume_constraint.lambda", true, &types)?;
+        }
+        self.death.check_names("death", &types)?;
+        for (name, rule) in self.death.entries() {
+            rule.validate(&format!("death.{name}"))?;
+        }
+        if !self.death.is_empty() && self.volume_constraint.is_none() {
+            return Err(SimulationError::invalid(
+                "death",
+                "needs volume_constraint: dying cells lose target volume",
+            ));
+        }
+        for (k, rule) in self.apoptosis.iter().enumerate() {
+            let field = format!("apoptosis[{k}]");
+            for name in [&rule.from, &rule.to] {
+                if resolve(&types, &field, name)? == 0 {
+                    return Err(SimulationError::invalid(field, "the medium cannot die"));
+                }
+            }
+            if self.is_dying(&rule.from) {
+                return Err(SimulationError::invalid(
+                    format!("{field}.from"),
+                    "a dying type never changes type",
+                ));
+            }
+            finite_non_negative(&format!("{field}.probability"), rule.probability)?;
+            if rule.probability > 1.0 {
+                return Err(SimulationError::invalid(
+                    format!("{field}.probability"),
+                    "must lie in [0, 1]",
+                ));
+            }
         }
         Ok(())
+    }
+
+    /// Whether `name` is a dying type.
+    pub(crate) fn is_dying(&self, name: &str) -> bool {
+        self.death.entries().iter().any(|(n, _)| n == name)
     }
 
     fn validate_types(&self) -> Result<()> {

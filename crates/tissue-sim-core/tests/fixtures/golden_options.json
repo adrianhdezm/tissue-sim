@@ -804,6 +804,84 @@
         "temperature": 30.0,
         "width": 16
       }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 49350,
+        "hash_after_init": "396a8da233b45fab",
+        "hash_after_run": "d09e9dbb8c73a525",
+        "measurements": "ebf6f20de3eb3da5"
+      },
+      "name": "biology-death",
+      "run_mcs": 20,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "apoptosis": [
+          {
+            "from": "light",
+            "probability": 0.01,
+            "to": "dark"
+          }
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "death": {
+          "dark": {
+            "shrink_per_mcs": 1.5
+          }
+        },
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 20261208,
+        "surface_constraint": {
+          "lambda": 0.3,
+          "lambda_by_type": {
+            "dark": 0.0
+          },
+          "neighbor_order": 1,
+          "target": {
+            "dark": 24.0,
+            "light": 28.0
+          }
+        },
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "temperature_by_type": {
+          "dark": 6.0,
+          "light": 14.0
+        },
+        "volume_constraint": {
+          "lambda": {
+            "dark": 2.0,
+            "light": 1.5
+          }
+        },
+        "width": 60
+      }
     }
   ]
 }

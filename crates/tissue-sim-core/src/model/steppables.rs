@@ -11,7 +11,7 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::cell::{CellId, CellType, Cells};
 use crate::lattice::Lattice;
-use crate::monte_carlo::{SimRng, State, uniform_below};
+use crate::monte_carlo::{SimRng, State, uniform_below, uniform_unit};
 use crate::morphogenesis::{Division, DomainConfig};
 use crate::neighborhood::{Boundaries, BoundaryCondition};
 
@@ -96,6 +96,32 @@ pub(crate) enum Step {
         /// How a dividing cell is cut.
         division: Division,
     },
+    /// Random type changes: each live cell of a row's `from` type, in id order, draws
+    /// one uniform per row and changes type below its probability.
+    Apoptosis(Vec<RandomTransition>),
+    /// Cells of a dying type lose target volume every MCS.
+    Death(Box<Death>),
+}
+
+/// Cells of a dying type lose `shrink` of target volume per MCS, down to `floor`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Death {
+    /// Target volume lost per MCS, by type (only dying types are used).
+    pub shrink: [f64; CellType::MAX],
+    /// Lowest target, by type (`None`: no floor).
+    pub floor: [Option<f64>; CellType::MAX],
+    /// Whether a type is dying.
+    pub dying: [bool; CellType::MAX],
+}
+
+/// One row of `apoptosis`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RandomTransition {
+    pub from: CellType,
+    pub to: CellType,
+    pub probability: f64,
+    /// Whether `to` is a dying type (counted as a death).
+    pub kills: bool,
 }
 
 impl Steppable for Step {
@@ -151,6 +177,42 @@ impl Steppable for Step {
                 target_density,
                 division,
             } => grow_and_divide(doubling, *target_density, *division, world, editor, rng),
+            Step::Apoptosis(rows) => {
+                for id in (1..editor.cells().len() as u32).map(CellId::new) {
+                    for row in rows {
+                        let cells = editor.cells();
+                        if cells.area(id) == 0 || cells.cell_type(id) != row.from {
+                            continue;
+                        }
+                        if uniform_unit(rng) < row.probability {
+                            editor.set_type(id, row.to);
+                            world.apoptoses += 1;
+                            if row.kills {
+                                world.deaths += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            Step::Death(death) => {
+                let Death {
+                    shrink,
+                    floor,
+                    dying,
+                } = &**death;
+                let cells = editor.cells();
+                for id in cells.ids() {
+                    let t = cells.cell_type(id).index();
+                    if !dying[t] || cells.area(id) == 0 {
+                        continue;
+                    }
+                    let target = &mut world.volume_target[id.index()];
+                    *target -= shrink[t];
+                    if let Some(f) = floor[t] {
+                        *target = target.max(f);
+                    }
+                }
+            }
         }
     }
 }

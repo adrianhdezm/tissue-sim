@@ -11,6 +11,8 @@
 //! * can rebuild its state from scratch (`rebuild`), which the invariant check compares
 //!   with the incremental state.
 
+use std::sync::Arc;
+
 use crate::cell::{CellId, Cells};
 use crate::lattice::Lattice;
 use crate::neighborhood::{MAX_NEIGHBORS, NO_NEIGHBOR, Neighbors};
@@ -26,12 +28,15 @@ pub(crate) trait CellWatcher {
     fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors);
 }
 
-/// Surface of every cell: the number of bonds (site pairs of the bond neighbourhood)
-/// joining one of its sites to a site of another cell. Index 0 (the medium) is tracked as
-/// well, so the bookkeeping has no special case; no energy term uses it.
+/// Surface of every cell: the number of bonds (site pairs of the bond neighbourhood, or
+/// of a lower order selected from it) joining one of its sites to a site of another cell.
+/// Index 0 (the medium) is tracked as well, so the bookkeeping has no special case; no
+/// energy term uses it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SurfaceTracker {
     surface: Vec<u32>,
+    /// Indices into the bond list of the neighbours that count (empty: all of them).
+    select: Arc<[u8]>,
 }
 
 impl SurfaceTracker {
@@ -41,20 +46,43 @@ impl SurfaceTracker {
         self.surface[id.index()]
     }
 
+    /// A tracker that counts only the bond neighbours at `select` (empty: all).
+    pub fn selecting(select: Vec<u8>) -> Self {
+        Self {
+            surface: Vec::new(),
+            select: select.into(),
+        }
+    }
+
     /// Changes `(Δs_old, Δs_new)` of copying `new` into a site (currently `old`) whose bond
     /// neighbours are `around`.
     #[inline]
-    pub fn deltas(lattice: &Lattice, around: &[u32], old: CellId, new: CellId) -> (i64, i64) {
+    pub fn deltas(
+        &self,
+        lattice: &Lattice,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) -> (i64, i64) {
         let sites = lattice.sites();
         let (mut valid, mut same_old, mut same_new) = (0i64, 0i64, 0i64);
-        for &n in around {
+        let mut count = |n: u32| {
             if n == NO_NEIGHBOR {
-                continue;
+                return;
             }
             valid += 1;
             let id = sites[n as usize];
             same_old += (id == old) as i64;
             same_new += (id == new) as i64;
+        };
+        if self.select.is_empty() {
+            for &n in around {
+                count(n);
+            }
+        } else {
+            for &k in self.select.iter() {
+                count(around[k as usize]);
+            }
         }
         // Old loses the bonds to every other cell and gains those to its own sites; new
         // the reverse. Bonds between the site and third cells keep counting for them.
@@ -62,15 +90,21 @@ impl SurfaceTracker {
     }
 
     /// Recomputed surfaces, indexed by cell id.
-    pub fn recount(lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) -> Vec<u32> {
+    pub fn recount(&self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) -> Vec<u32> {
         let sites = lattice.sites();
         let mut surface = vec![0u32; cells.len()];
         let mut buf = [0; MAX_NEIGHBORS];
         for (s, &id) in sites.iter().enumerate() {
-            for &n in neighbors.of(s, &mut buf) {
+            let around = neighbors.of(s, &mut buf);
+            let mut count = |n: u32| {
                 if n != NO_NEIGHBOR && sites[n as usize] != id {
                     surface[id.index()] += 1;
                 }
+            };
+            if self.select.is_empty() {
+                around.iter().for_each(|&n| count(n));
+            } else {
+                self.select.iter().for_each(|&k| count(around[k as usize]));
             }
         }
         surface
@@ -80,7 +114,7 @@ impl SurfaceTracker {
 impl CellWatcher for SurfaceTracker {
     #[inline]
     fn on_copy(&mut self, lattice: &Lattice, around: &[u32], old: CellId, new: CellId) {
-        let (d_old, d_new) = Self::deltas(lattice, around, old, new);
+        let (d_old, d_new) = self.deltas(lattice, around, old, new);
         let s_old = &mut self.surface[old.index()];
         *s_old = (*s_old as i64 + d_old) as u32;
         let s_new = &mut self.surface[new.index()];
@@ -92,7 +126,7 @@ impl CellWatcher for SurfaceTracker {
     }
 
     fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
-        self.surface = Self::recount(lattice, cells, neighbors);
+        self.surface = self.recount(lattice, cells, neighbors);
     }
 }
 

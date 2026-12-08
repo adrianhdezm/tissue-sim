@@ -119,7 +119,7 @@ impl Parameters {
     pub fn from_config(config: &crate::config::SimulationConfig) -> Self {
         Self {
             temperature: config.temperature,
-            lambda_area: config.lambda_area,
+            lambda_area: config.core_lambda_area(),
             contact: config.adhesion_matrix.table(),
             medium_nucleation_probability: config.medium_nucleation_probability,
         }
@@ -293,8 +293,9 @@ impl State {
         let around = lookup.around(target, buf);
         let nucleate = params.medium_nucleation_probability > 0.0
             && uniform_unit(rng) < params.medium_nucleation_probability;
-        let new = if nucleate {
-            CellId::MEDIUM
+        // A nucleated medium spin has no source site: the target stands in for it.
+        let (new, source) = if nucleate {
+            (CellId::MEDIUM, target)
         } else {
             let direction = uniform_below(rng, proposals) as usize;
             let source = if MAPPED {
@@ -305,7 +306,7 @@ impl State {
             if source == NO_NEIGHBOR {
                 return AttemptOutcome::NoNeighbor;
             }
-            self.lattice.get(source as usize)
+            (self.lattice.get(source as usize), source as usize)
         };
         let old = self.lattice.get(target);
         if old == new {
@@ -322,10 +323,13 @@ impl State {
             old,
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new);
-        if C::ACTIVE {
-            delta += coupling.delta(self, target, around, old, new);
-        }
-        if accept(delta, params.temperature, rng) {
+        let temperature = if C::ACTIVE {
+            delta += coupling.delta(self, target, source, around, old, new);
+            coupling.temperature(self, old, new, params.temperature)
+        } else {
+            params.temperature
+        };
+        if accept(delta, temperature, rng) {
             if C::ACTIVE && !self.trackers.is_empty() {
                 self.trackers.on_copy(&self.lattice, around, old, new);
             }
@@ -345,9 +349,21 @@ pub(crate) trait Coupling {
     const ACTIVE: bool;
     /// Whether a copy into `site` is allowed.
     fn allows(&self, site: usize) -> bool;
-    /// Energy change, beyond the core Hamiltonian, of copying `new` into `site`
-    /// (currently `old`); `around` are the bond neighbours of `site`.
-    fn delta(&self, state: &State, site: usize, around: &[u32], old: CellId, new: CellId) -> f64;
+    /// Energy change, beyond the core Hamiltonian, of copying `new` from `source` into
+    /// `site` (currently `old`); `around` are the bond neighbours of `site`. `source` is
+    /// `site` itself when the medium spin is nucleated.
+    fn delta(
+        &self,
+        state: &State,
+        site: usize,
+        source: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) -> f64;
+    /// Temperature of a copy of `new` into a site of `old`; `base` is the run's
+    /// temperature.
+    fn temperature(&self, state: &State, old: CellId, new: CellId, base: f64) -> f64;
 }
 
 /// No coupling: the plain Cellular Potts dynamics.
@@ -361,8 +377,12 @@ impl Coupling for Uncoupled {
         true
     }
     #[inline(always)]
-    fn delta(&self, _: &State, _: usize, _: &[u32], _: CellId, _: CellId) -> f64 {
+    fn delta(&self, _: &State, _: usize, _: usize, _: &[u32], _: CellId, _: CellId) -> f64 {
         0.0
+    }
+    #[inline(always)]
+    fn temperature(&self, _: &State, _: CellId, _: CellId, base: f64) -> f64 {
+        base
     }
 }
 

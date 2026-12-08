@@ -37,7 +37,7 @@ use crate::morphogenesis::{
 use crate::neighborhood::Boundaries;
 use crate::reaction_diffusion::ReactionDiffusion;
 
-use steppables::{CellEditor, Condition, FieldRef, Step, Steppable, Transition};
+use steppables::{CellEditor, Condition, FieldRef, RandomTransition, Step, Steppable, Transition};
 use terms::{Constraint, EnergyTerm, Term};
 use watchers::{SurfaceTracker, Trackers};
 
@@ -72,6 +72,14 @@ pub(crate) struct World {
     pub differentiations: u64,
     /// Prescribed fields (empty without `gradients`).
     pub gradients: Vec<GradientConfig>,
+    /// Target volume of each cell, by id (empty without `volume_constraint`).
+    pub volume_target: Vec<f64>,
+    /// Target surface of each cell, by id (empty unless the surface has per-cell targets).
+    pub surface_target: Vec<f64>,
+    /// Cells that turned into a dying type.
+    pub deaths: u64,
+    /// Type changes made by `apoptosis`.
+    pub apoptoses: u64,
 }
 
 impl World {
@@ -113,12 +121,18 @@ pub(crate) struct Model {
     terms: Vec<Term>,
     constraints: Vec<Constraint>,
     steps: Vec<Step>,
+    /// Temperature per type (`None`: the run's), when `temperature_by_type` is set.
+    motility: Option<[Option<f64>; CellType::MAX]>,
+    /// Target surface per type, for the per-cell surface targets.
+    surface_base: [f64; CellType::MAX],
+    /// Indices into the bond list of the surface's own neighbourhood (empty: all bonds).
+    surface_select: Vec<u8>,
 }
 
 impl Model {
     /// The model of a configuration, or `None` if it enables no extension.
     pub fn new(sim: &SimulationConfig, cells: &Cells) -> Option<Self> {
-        if sim.morphogenesis.is_none() && sim.surface_constraint.is_none() {
+        if sim.morphogenesis.is_none() && sim.surface_constraint.is_none() && !sim.has_biology() {
             return None;
         }
         let morph = sim.morphogenesis.clone();
@@ -144,6 +158,10 @@ impl Model {
             divisions: 0,
             differentiations: 0,
             gradients: Vec::new(),
+            volume_target: Vec::new(),
+            surface_target: Vec::new(),
+            deaths: 0,
+            apoptoses: 0,
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -257,33 +275,125 @@ impl Model {
                 });
             }
         }
+        let mut surface_base = [0.0; CellType::MAX];
+        let mut surface_select = Vec::new();
         if let Some(surface) = &sim.surface_constraint {
-            terms.push(Term::Surface {
-                lambda: surface.lambda,
-                target: surface.target.by_type(&types),
+            if surface.is_flexible() {
+                surface_base = surface.target.by_type(&types);
+                let by_type = crate::biology::listed(&surface.lambda_by_type, &types);
+                let lambda = std::array::from_fn(|t| by_type[t].unwrap_or(surface.lambda));
+                if let Some(order) = surface.neighbor_order
+                    && order != sim.bond_order()
+                {
+                    let dim = sim.geometry().dim();
+                    let bonds = crate::neighborhood::offsets(dim, sim.bond_order());
+                    surface_select = crate::neighborhood::offsets(dim, order)
+                        .iter()
+                        .map(|o| bonds.iter().position(|b| b == o).expect("subset") as u8)
+                        .collect();
+                }
+                terms.push(Term::SurfaceFlex { lambda });
+            } else {
+                terms.push(Term::Surface {
+                    lambda: surface.lambda,
+                    target: surface.target.by_type(&types),
+                });
+            }
+        }
+        if let Some(volume) = &sim.volume_constraint {
+            terms.push(Term::Volume {
+                lambda: volume.lambda.by_type(&types),
             });
         }
-        Some(Self {
+        let ty = |name: &str| types.id(name).expect("validated type");
+        if !sim.apoptosis.is_empty() {
+            steps.push(Step::Apoptosis(
+                sim.apoptosis
+                    .iter()
+                    .map(|r| RandomTransition {
+                        from: ty(&r.from),
+                        to: ty(&r.to),
+                        probability: r.probability,
+                        kills: sim.is_dying(&r.to),
+                    })
+                    .collect(),
+            ));
+        }
+        if !sim.death.is_empty() {
+            let rules = crate::biology::listed(&sim.death, &types);
+            steps.push(Step::Death(Box::new(steppables::Death {
+                shrink: std::array::from_fn(|t| rules[t].map_or(0.0, |r| r.shrink_per_mcs)),
+                floor: std::array::from_fn(|t| rules[t].and_then(|r| r.floor)),
+                dying: std::array::from_fn(|t| rules[t].is_some()),
+            })));
+        }
+        let motility = (!sim.temperature_by_type.is_empty())
+            .then(|| crate::biology::listed(&sim.temperature_by_type, &types));
+        let mut model = Self {
             morphogenesis: morph,
             world,
             terms,
             constraints,
             steps,
-        })
+            motility,
+            surface_base,
+            surface_select,
+        };
+        model.reset_targets(cells);
+        Some(model)
+    }
+
+    /// Sets every cell's real targets from its type (and its integer target area).
+    fn reset_targets(&mut self, cells: &Cells) {
+        let w = &mut self.world;
+        if self.terms.iter().any(|t| matches!(t, Term::Volume { .. })) {
+            w.volume_target = (0..cells.len() as u32)
+                .map(|i| cells.target_area(CellId::new(i)) as f64)
+                .collect();
+        }
+        if self
+            .terms
+            .iter()
+            .any(|t| matches!(t, Term::SurfaceFlex { .. }))
+        {
+            w.surface_target = cells
+                .types()
+                .iter()
+                .map(|t| self.surface_base[t.index()])
+                .collect();
+        }
+    }
+
+    /// The shared state, for tests.
+    #[cfg(test)]
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The shared state, for tests that set it directly.
+    #[cfg(test)]
+    pub fn world_mut(&mut self) -> &mut World {
+        &mut self.world
     }
 
     /// The watchers the parts need, built from the current state.
     pub fn trackers(&self, state: &State) -> Trackers {
         let mut trackers = Trackers::default();
-        if self.terms.iter().any(|t| matches!(t, Term::Surface { .. })) {
-            trackers.surface = Some(SurfaceTracker::default());
+        if self
+            .terms
+            .iter()
+            .any(|t| matches!(t, Term::Surface { .. } | Term::SurfaceFlex { .. }))
+        {
+            trackers.surface = Some(SurfaceTracker::selecting(self.surface_select.clone()));
         }
         trackers.rebuild(&state.lattice, &state.cells, &state.neighbors);
         trackers
     }
 
-    /// Called at t = 0: perturbs the reaction–diffusion steady state.
-    pub fn begin(&mut self, rng: &mut SimRng) {
+    /// Called at t = 0, once cell types and target areas are final: sets the per-cell
+    /// targets and perturbs the reaction–diffusion steady state.
+    pub fn begin(&mut self, cells: &Cells, rng: &mut SimRng) {
+        self.reset_targets(cells);
         if let Some(rd) = &mut self.world.rd {
             rd.perturb(rng);
         }
@@ -414,11 +524,61 @@ impl Model {
         })
     }
 
+    /// Observables of the biology blocks (`None` without them).
+    pub fn biology_measurements(
+        &self,
+        state: &State,
+        types: &crate::cell::CellTypes,
+        has_biology: bool,
+    ) -> Option<crate::biology::BiologyMeasurements> {
+        if !has_biology {
+            return None;
+        }
+        let w = &self.world;
+        let cells = &state.cells;
+        let mut m = crate::biology::BiologyMeasurements::default();
+        m.push("mcs", w.steps as f64);
+        let mut count = [0u64; CellType::MAX];
+        let mut volume = [0u64; CellType::MAX];
+        let mut disappeared = 0u64;
+        for id in cells.ids() {
+            let a = cells.area(id);
+            if a == 0 {
+                disappeared += 1;
+                continue;
+            }
+            let t = cells.cell_type(id).index();
+            count[t] += 1;
+            volume[t] += a as u64;
+        }
+        for t in types.biological() {
+            m.push(format!("cells_{}", types.name(t)), count[t.index()] as f64);
+        }
+        for t in types.biological() {
+            m.push(
+                format!("volume_{}", types.name(t)),
+                volume[t.index()] as f64,
+            );
+        }
+        m.push("deaths", w.deaths as f64);
+        m.push("apoptoses", w.apoptoses as f64);
+        m.push("disappeared", disappeared as f64);
+        Some(m)
+    }
+
     /// Checks the model's invariants.
     pub fn verify(&self, lattice: &Lattice, cells: &Cells) -> std::result::Result<(), String> {
         let w = &self.world;
         if w.growth.len() != cells.len() {
             return Err("growth bookkeeping out of step with the cell list".into());
+        }
+        for (name, targets) in [("volume", &w.volume_target), ("surface", &w.surface_target)] {
+            if !targets.is_empty() && targets.len() != cells.len() {
+                return Err(format!("{name} targets out of step with the cell list"));
+            }
+            if targets.iter().any(|x| !x.is_finite()) {
+                return Err(format!("non-finite {name} target"));
+            }
         }
         if self.constraints.contains(&Constraint::Domain)
             && let Some((s, _)) = lattice
@@ -435,14 +595,17 @@ impl Model {
         Ok(())
     }
 
-    /// Feeds every field and the domain into a state digest. Only morphogenesis has
-    /// state of its own; a model without it adds nothing, so its digest is the plain
-    /// one.
+    /// Feeds every field, the domain and the per-cell targets into a state digest. A
+    /// model with none of them (only a surface constraint) adds nothing, so its digest is
+    /// the plain one.
     pub fn hash_into(&self, write: &mut impl FnMut(&[u8])) {
+        let w = &self.world;
+        for x in w.volume_target.iter().chain(&w.surface_target) {
+            write(&x.to_le_bytes());
+        }
         if self.morphogenesis.is_none() {
             return;
         }
-        let w = &self.world;
         write(&w.domain_length.to_le_bytes());
         let triggered = self
             .morphogenesis
@@ -479,13 +642,39 @@ impl Coupling for ModelCoupling<'_> {
     }
 
     #[inline]
-    fn delta(&self, state: &State, site: usize, around: &[u32], old: CellId, new: CellId) -> f64 {
+    fn delta(
+        &self,
+        state: &State,
+        site: usize,
+        source: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) -> f64 {
         // −0.0 is the additive identity of IEEE arithmetic: with one term the sum is that
         // term's value, bit for bit.
         let mut sum = -0.0;
         for term in &self.model.terms {
-            sum += term.delta(&self.model.world, state, site, around, old, new);
+            sum += term.delta(&self.model.world, state, site, source, around, old, new);
         }
         sum
+    }
+
+    #[inline]
+    fn temperature(&self, state: &State, old: CellId, new: CellId, base: f64) -> f64 {
+        let Some(motility) = &self.model.motility else {
+            return base;
+        };
+        if base == 0.0 {
+            // Annealing: the T = 0 rule for every cell.
+            return 0.0;
+        }
+        let of = |id: CellId| motility[state.cells.cell_type(id).index()].unwrap_or(base);
+        match (old.is_medium(), new.is_medium()) {
+            (false, false) => of(old).min(of(new)),
+            (true, false) => of(new),
+            (false, true) => of(old),
+            (true, true) => base,
+        }
     }
 }

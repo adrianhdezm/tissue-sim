@@ -83,7 +83,9 @@ impl Simulation {
         if let Some(t) = init.equilibration_temperature {
             self.params.temperature = t;
         }
-        if let Some(l) = init.equilibration_lambda_area {
+        if let Some(l) = init.equilibration_lambda_area
+            && self.config.volume_constraint.is_none()
+        {
             self.params.lambda_area = l;
         }
         if let Some(m) = &init.equilibration_adhesion_matrix {
@@ -116,7 +118,7 @@ impl Simulation {
         self.attempts = 0;
         self.accepted = 0;
         if let Some(model) = &mut self.model {
-            model.begin(&mut self.rng);
+            model.begin(&self.state.cells, &mut self.rng);
             self.biology = true;
         }
     }
@@ -214,8 +216,8 @@ impl Simulation {
     /// Changes the area-constraint strength λ of the running simulation.
     pub fn set_lambda_area(&mut self, lambda: f64) -> Result<()> {
         validate_lambda(lambda)?;
-        self.params.lambda_area = lambda;
         self.config.lambda_area = lambda;
+        self.params.lambda_area = self.config.core_lambda_area();
         Ok(())
     }
 
@@ -264,6 +266,7 @@ impl Simulation {
                 match name {
                     "haptotaxis" => energy.haptotaxis = value,
                     "surface" => energy.surface = value,
+                    "area" => energy.area = value,
                     _ => unreachable!("every term has a breakdown field"),
                 }
             }
@@ -284,7 +287,10 @@ impl Simulation {
             Some(model) => {
                 let mut buf = [0; crate::neighborhood::MAX_NEIGHBORS];
                 let around = self.state.neighbors.of(site, &mut buf);
-                plain + model.coupling().delta(&self.state, site, around, old, new)
+                plain
+                    + model
+                        .coupling()
+                        .delta(&self.state, site, site, around, old, new)
             }
         }
     }
@@ -292,6 +298,16 @@ impl Simulation {
     /// Observables of the morphogenesis extension (`None` without it).
     pub fn morphogenesis(&self) -> Option<MorphogenesisMeasurements> {
         self.model.as_ref()?.measurements(&self.state)
+    }
+
+    /// Observables of the biology blocks (death, fields, behaviour, links; `None`
+    /// without them).
+    pub fn biology(&self) -> Option<crate::biology::BiologyMeasurements> {
+        self.model.as_ref()?.biology_measurements(
+            &self.state,
+            &self.config.types(),
+            self.config.has_biology(),
+        )
     }
 
     /// Names of the continuous fields of the morphogenesis extension (`activator`,
@@ -519,7 +535,7 @@ mod tests {
         c
     }
 
-    fn assert_local_matches_global(sim: &Simulation, site: usize, new: CellId) {
+    pub(crate) fn assert_local_matches_global(sim: &Simulation, site: usize, new: CellId) {
         let local = sim.delta_energy(site, new);
         let before = sim.energy().total();
         let mut copy = sim.clone();
@@ -628,6 +644,7 @@ mod tests {
                         config.surface_constraint = Some(SurfaceConstraintConfig {
                             lambda: 0.3,
                             target: TypeValues::from_pairs([("dark", 40.0), ("light", 55.0)]),
+                            ..Default::default()
                         });
                     }
                     config.validate().unwrap();
@@ -757,6 +774,7 @@ mod tests {
         let surface = || SurfaceConstraintConfig {
             lambda: 0.35,
             target: TypeValues::from_pairs([("dark", 21.5), ("light", 30.0)]),
+            ..Default::default()
         };
         let haptotaxis = || MorphogenesisConfig {
             sam: Some(SamConfig {
@@ -831,7 +849,7 @@ mod tests {
             let mut sim = Simulation::new(config).unwrap();
             sim.run(20);
             sim.verify_invariants().unwrap();
-            let s = crate::model::watchers::SurfaceTracker::recount(
+            let s = crate::model::watchers::SurfaceTracker::default().recount(
                 sim.lattice(),
                 sim.cells(),
                 &sim.state.neighbors,
@@ -842,6 +860,7 @@ mod tests {
         let constrained = run(Some(SurfaceConstraintConfig {
             lambda: 2.0,
             target: TypeValues::from_pairs([("dark", 10.0), ("light", 10.0)]),
+            ..Default::default()
         }));
         assert!(constrained < free, "{constrained} vs {free}");
     }
@@ -1009,3 +1028,7 @@ mod tests {
         sim.verify_invariants().unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "biology_tests.rs"]
+mod biology_tests;

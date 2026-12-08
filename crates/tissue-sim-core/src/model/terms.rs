@@ -24,18 +24,19 @@ use crate::cell::{CellId, CellType};
 use crate::monte_carlo::State;
 
 use super::World;
-use super::watchers::SurfaceTracker;
 
 /// One energy term: a local change for the Monte Carlo attempt and a full value for
 /// measurements and tests.
 pub(crate) trait EnergyTerm {
-    /// ΔH of copying `new` into `site` (currently `old`); `around` are the bond
-    /// neighbours of `site`.
+    /// ΔH of copying `new` from `source` into `site` (currently `old`); `around` are the
+    /// bond neighbours of `site`.
+    #[allow(clippy::too_many_arguments)]
     fn delta(
         &self,
         world: &World,
         state: &State,
         site: usize,
+        source: usize,
         around: &[u32],
         old: CellId,
         new: CellId,
@@ -61,6 +62,18 @@ pub(crate) enum Term {
         /// Target surface S per cell type.
         target: [f64; CellType::MAX],
     },
+    /// Volume constraint Σ_{σ ≠ medium} λ(τ)·(a(σ) − A(σ))², with a real target per cell
+    /// in [`World::volume_target`] (CompuCell3D's `VolumeLocalFlex`).
+    Volume {
+        /// λ per cell type.
+        lambda: [f64; CellType::MAX],
+    },
+    /// Surface constraint Σ_{σ ≠ medium} λ(τ)·(s(σ) − S(σ))², with a real target per cell
+    /// in [`World::surface_target`] (CompuCell3D's `SurfaceLocalFlex`).
+    SurfaceFlex {
+        /// λ_s per cell type.
+        lambda: [f64; CellType::MAX],
+    },
 }
 
 impl Term {
@@ -68,7 +81,8 @@ impl Term {
     pub fn name(&self) -> &'static str {
         match self {
             Term::Haptotaxis { .. } => "haptotaxis",
-            Term::Surface { .. } => "surface",
+            Term::Surface { .. } | Term::SurfaceFlex { .. } => "surface",
+            Term::Volume { .. } => "area",
         }
     }
 }
@@ -80,6 +94,7 @@ impl EnergyTerm for Term {
         world: &World,
         state: &State,
         site: usize,
+        _source: usize,
         around: &[u32],
         old: CellId,
         new: CellId,
@@ -92,7 +107,7 @@ impl EnergyTerm for Term {
             }
             Term::Surface { lambda, target } => {
                 let tracker = state.trackers.surface.as_ref().expect("surface watcher");
-                let (d_old, d_new) = SurfaceTracker::deltas(&state.lattice, around, old, new);
+                let (d_old, d_new) = tracker.deltas(&state.lattice, around, old, new);
                 let change = |id: CellId, d: i64| {
                     if id.is_medium() {
                         return 0.0;
@@ -102,6 +117,34 @@ impl EnergyTerm for Term {
                     after * after - s * s
                 };
                 lambda * (change(old, d_old) + change(new, d_new))
+            }
+            Term::Volume { lambda } => {
+                let cells = &state.cells;
+                let targets = &world.volume_target;
+                // λ((a ∓ 1 − A)² − (a − A)²) = λ(1 ∓ 2(a − A)).
+                let change = |id: CellId, sign: f64| {
+                    if id.is_medium() {
+                        return 0.0;
+                    }
+                    let d = cells.area(id) as f64 - targets[id.index()];
+                    lambda[cells.cell_type(id).index()] * (1.0 + sign * 2.0 * d)
+                };
+                change(old, -1.0) + change(new, 1.0)
+            }
+            Term::SurfaceFlex { lambda } => {
+                let cells = &state.cells;
+                let tracker = state.trackers.surface.as_ref().expect("surface watcher");
+                let (d_old, d_new) = tracker.deltas(&state.lattice, around, old, new);
+                let change = |id: CellId, d: i64| {
+                    if id.is_medium() || d == 0 {
+                        return 0.0;
+                    }
+                    let l = lambda[cells.cell_type(id).index()];
+                    let s = tracker.get(id) as f64 - world.surface_target[id.index()];
+                    let after = s + d as f64;
+                    l * (after * after - s * s)
+                };
+                change(old, d_old) + change(new, d_new)
             }
         }
     }
@@ -120,14 +163,32 @@ impl EnergyTerm for Term {
                 e
             }
             Term::Surface { lambda, target } => {
-                let surface =
-                    SurfaceTracker::recount(&state.lattice, &state.cells, &state.neighbors);
+                let tracker = state.trackers.surface.as_ref().expect("surface watcher");
+                let surface = tracker.recount(&state.lattice, &state.cells, &state.neighbors);
                 let mut e = 0.0;
                 for id in cells.ids() {
                     let d = surface[id.index()] as f64 - target[cells.cell_type(id).index()];
                     e += d * d;
                 }
                 lambda * e
+            }
+            Term::Volume { lambda } => {
+                let mut e = 0.0;
+                for id in cells.ids() {
+                    let d = cells.area(id) as f64 - world.volume_target[id.index()];
+                    e += lambda[cells.cell_type(id).index()] * d * d;
+                }
+                e
+            }
+            Term::SurfaceFlex { lambda } => {
+                let tracker = state.trackers.surface.as_ref().expect("surface watcher");
+                let surface = tracker.recount(&state.lattice, &state.cells, &state.neighbors);
+                let mut e = 0.0;
+                for id in cells.ids() {
+                    let d = surface[id.index()] as f64 - world.surface_target[id.index()];
+                    e += lambda[cells.cell_type(id).index()] * d * d;
+                }
+                e
             }
         }
     }
