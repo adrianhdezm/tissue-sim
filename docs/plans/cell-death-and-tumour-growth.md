@@ -1,36 +1,46 @@
 # Plan: cell death, diffusing fields and the Shirinifard et al. (2009) tumour
 
-Status: **proposed**. Nothing is implemented yet.
+Status: **proposed**. Nothing is implemented yet. The sources are in hand (§2).
 
 Reference: A. Shirinifard, J. S. Gens, B. L. Zaitlen, N. J. Popławski, M. Swat &
 J. A. Glazier, *3D multi-cell simulation of tumor growth and angiogenesis*, PLoS ONE
-**4**(10): e7190 (2009), built in CompuCell3D. Its model files are in the CompuCell3D
-model repository (CC3D 3.3.1).
+**4**(10): e7190 (2009), doi:10.1371/journal.pone.0007190. The paper's supplement
+**Code S1** holds the authors' CompuCell3D 3.3.1 model: the XML configuration, the
+Python steppables and plugins, and the initial 180³ configuration as a PIF file. Both
+the paper and the supplement are CC-BY.
 
-> **Source status.** The full text and the model files could not be fetched from this
-> environment (the journal and repository hosts are outside its network allowlist). The
-> facts below marked **[S]** were confirmed from search excerpts of the paper. Those
-> marked **[?]** are what the model is understood to contain but still have to be checked
-> against the full text. Phase 0 closes this gap before any parameter enters a project.
+Provenance tags used below:
+
+* **[P]**: stated in the paper;
+* **[R]**: read from Code S1;
+* **[C]**: chosen here;
+* **[?]**: to confirm in the CompuCell3D 3.3.1 source.
 
 ## 1. Goals and non-goals
 
 ### Goals
 
-1. **Cell death** as a model part: cells enter a dying state, shrink and disappear,
-   with no effect on projects that do not use it. This is the README roadmap item.
-2. **Diffusing fields with secretion and uptake by cells**, independent of the limb's
-   growing domain: oxygen supplied by vessels or the lattice edge, consumed by cells;
-   VEGF secreted by hypoxic cells. The 2004 Schnakenberg solver stays as it is.
-3. **Field-driven cell behaviour**: the cell-type map, growth and secretion read these
-   fields, so a cell can become hypoxic, then necrotic, from its own oxygen level.
-4. **A case study, in two stages:**
-   - **A. Avascular tumour**: a necrotic core forms where oxygen falls below the
-     necrosis threshold, and growth saturates at a diameter set by the oxygen
-     penetration length. The paper reports a maximum of about 200 µm **[S]**.
-   - **B. Vascular tumour with angiogenesis** (optional, after a review): VEGF-guided
-     neovessels, and the spherical → cylindrical → paddle-shaped growth phases with
-     accelerating growth **[S]**.
+1. **Cell death** as a model part. Cells enter a dying type, shrink through the
+   Hamiltonian and disappear; projects that do not use it are unaffected. This is the
+   README roadmap item.
+2. **Diffusing fields** with secretion, saturating uptake, fixed-value source cells and
+   decay. Two solvers: an explicit one for slow fields, and a kernel (Green's function)
+   one for fast fields such as oxygen. They are independent of the limb's growing
+   domain.
+3. **Field-driven cell behaviour.** The cell-type map, growth and division read the
+   fields at each cell's centre of mass, as CompuCell3D does.
+4. **The physics the model needs beyond that:**
+   - a temperature per cell type;
+   - elastic links between cells that can rupture;
+   - growth of a cell's target surface;
+   - division when the actual volume exceeds a threshold, along a fixed plane;
+   - contact-inhibited, saturated chemotaxis (stage B).
+5. **A case study on the authors' own geometry**, in two stages:
+   - **A. Without angiogenesis** (Figs. 1, 2A and 3 in red): exponential growth, a
+     plateau at about 200 µm, a necrotic core, then cylindrical growth along the
+     vessels.
+   - **B. With angiogenesis** (Figs. 2B, 3 in black, and 4): the linear-spherical,
+     linear-cylindrical and linear-sheet phases. B runs only after a review of A.
 
 ### Invariants that every phase must keep
 
@@ -39,308 +49,446 @@ The same contract as the 3D plan, checked with the tools it built:
 * **Existing trajectories stay bit-identical.** Every golden digest
   (`golden_options.json`, `golden_projects.json`) and both determinism fixtures stay
   unchanged. `scripts/compare-cli-outputs.sh` against a `main` build reports every
-  existing project as `same`, and new ones as `new`.
-* **Native and WebAssembly stay bit-identical.** New fields use plain `f64` arithmetic
-  (no fused operations, no transcendental functions; Michaelis–Menten is a division).
-  Each new option gets a golden case that the WASM test also checks.
-* **No random draws unless asked.** A part that draws random numbers (random apoptosis)
-  draws only when the project enables it, so the RNG stream of every other project is
-  untouched.
-* **The plain fast path stays fast**: quick-demo instruction count within 3% of `main`
-  (cachegrind), as in every phase of the 3D plan.
+  existing project as `same`.
+* **Native and WebAssembly stay bit-identical.** New arithmetic is plain `f64`. The one
+  transcendental function, the `exp` in the kernel solver's Gaussian weights, is
+  computed once at start-up by the same pure-Rust routine on both targets, never by
+  the platform libm. Each new option gets a golden case that the WASM test also checks.
+* **No random draws unless asked.** Random apoptosis draws only when enabled.
+* **The plain fast path stays fast**: quick-demo instruction count within 3% of `main`.
+  Per-type temperature, links and the centre-of-mass tracker live only on the extended
+  path.
 * **The project format stays at `version: 1`**: every new block is optional, omitted
   while unset, and strictly validated.
 
 ### Non-goals
 
-* Blood flow, vessel pressure, vessel collapse or remodelling: the paper's vessels are
-  cells that supply oxygen, and this plan keeps them so.
-* Drug delivery or therapy (later work on the same model does this).
-* An implicit or steady-state PDE solver. Explicit sub-stepping comes first; Phase 2
-  measures its cost and §7 keeps the alternative open.
-* Mechanics beyond the CPM Hamiltonian (no external forces or vertex models).
+* Blood flow, vessel pressure or collapse; the paper neglects them too (its
+  simplifications 5 and 8).
+* Drug delivery or therapy.
+* Parallel Monte Carlo.
+* Bug-for-bug emulation of CompuCell3D 3.3.1 where it is clearly unintended, e.g. a
+  centre of mass that is not unwrapped across periodic edges. Each such case is listed
+  and documented, not copied silently.
 
-## 2. The Shirinifard et al. model, as far as is known
+## 2. The model, from the paper and Code S1
 
-| Part | What the model has | Status |
+### 2.1 Lattice, time and units
+
+| Item | Value | Source |
 |---|---|---|
-| Cell types | Normal (proliferating) tumour, hypoxic tumour, necrotic tumour, vascular endothelial, neovascular endothelial; the medium stands for normal tissue and matrix | **[S]** types; **[?]** the exact list |
-| Oxygen | Supplied by vascular cells, consumed by tumour cells; higher consumption shortens the penetration length and gives smaller tumours | **[S]** |
-| Hypoxia | Normal → hypoxic when the oxygen partial pressure is below 5 mmHg; hypoxic → normal above 5 mmHg | **[S]** |
-| Necrosis | Normal or hypoxic → necrotic below 1 mmHg; necrotic cells shrink | **[S]** thresholds and "shrink"; **[?]** shrink rate |
-| VEGF-A | Two isoforms: a long-diffusing one secreted by hypoxic cells, and a short-diffusing one secreted by endothelial cells; activation concentration V₀ = 0.5 | **[S]** isoforms and V₀ (units unclear); **[?]** D, decay, secretion |
-| Chemotaxis | Contact-inhibited: endothelial and neovascular cells chemotax up the short-isoform gradient, only neovascular cells up the long-isoform gradient, and only at interfaces with non-endothelial neighbours | **[S]** |
-| Endothelial shape | Elongated cells (a length constraint) | **[?]** |
-| Growth | Tumour cells grow at a rate that depends on oxygen (Michaelis–Menten form) and divide at twice their target volume; neovascular cells proliferate above V₀ | **[?]** form and constants |
-| Results | Avascular tumours reach a maximum diameter of about 200 µm. Vascular tumours grow spherical, then cylindrical, then paddle-shaped, faster in the last phase | **[S]** |
-| Lattice, units, J, λ, T, run length | — | **[?]** all |
+| Lattice | 180 × 180 × 180, periodic on every axis | [P][R] |
+| Voxel | 125 µm³ (5 µm edge); the lattice is 0.9 mm on a side | [P] |
+| Time | 1000 MCS ≈ 24 h (1 MCS ≈ 86.4 s), from a cell speed of 0.1 voxel/MCS against the 0.35 µm/min measured for U-87 cells | [P] |
+| Run | 75 days = 75,000 MCS; the XML sets 100,000 steps | [P]; [R] |
+| Snapshots | Every 3 h (125 MCS) in the paper; every 100 MCS in the XML | [P]; [R] |
+| Copy neighbourhood | Order 3 (Potts `NeighborOrder`) | [R] |
+| Contact neighbourhood | Order 5 (Contact `NeighborOrder`) | [R] |
+| Run time | "75 days of growth of a tumor containing 10⁴ cells in 7 days on a single-core processor" | [P] |
+
+### 2.2 Cell types and energies
+
+Types, as in the XML: Medium (0), Normal (1), Hypoxic (2), Necrotic (3),
+ActiveNeovascular (4), Vascular (5), InactiveNeovascular (6) [R].
+
+Contact energies J [R]:
+
+| | Medium | Normal | Hypoxic | Necrotic | ActiveNeo | Vascular | InactiveNeo |
+|---|---|---|---|---|---|---|---|
+| Medium | 0 | 8 | 8 | 0 | 13 | 13 | 13 |
+| Normal | | 6 | 6 | 0 | 25 | 25 | 25 |
+| Hypoxic | | | 6 | 0 | 25 | 25 | 25 |
+| Necrotic | | | | 0 | 25 | 25 | 25 |
+| ActiveNeo | | | | | 3 | 5 | 3 |
+| Vascular | | | | | | 3 | 3 |
+| InactiveNeo | | | | | | | 3 |
+
+Constraints per cell, set at start-up and at division [R]:
+
+| Cells | Target volume, λ_V | Target surface, λ_S | Doubling volume |
+|---|---|---|---|
+| Normal, hypoxic | 33, 10 | 90, 2 | 54 |
+| Necrotic | shrinks (§2.4), 10 | —, **0** | — |
+| Endothelial (all three) | 60, 13 | 150, 3 | 80 (neovascular only) |
+
+Temperature: per type (`CellMotility`): 100 for the tumour types, **0** for the three
+endothelial types [R]. The Necrotic entry reads `` `100 ``, with a stray backtick
+[R]. How CompuCell3D 3.3.1 parsed it is [?]. The paper: "we use the amplitude of
+cytoskeletal fluctuations of the target or source cell" (the medium has none) [P];
+the exact rule is [?].
+
+### 2.3 Fields
+
+| Field | Paper | Solver | D (lattice units) | Decay | Sources and sinks |
+|---|---|---|---|---|---|
+| Oxygen P | pO₂ in mmHg, eqs. 13–14 | `KernelDiffusionSolver`, kernel 35, coarse-grain factor 3 [R] | 3440 [R] (10³ µm²/s [P]: 10³·86.4/25 = 3456) | none | Held at 90 in vascular and 50 in active neovascular cells [P][R]. Uptake min(0.99·P, max), with max 0.8 in the medium (host tissue), 24 in normal and hypoxic cells and 10⁻⁴ in necrotic cells [R]. The paper gives ε = 1 and a tumour max of 30× the tissue max [P]: 24/0.8 = 30 |
+| VEGF-A, long isoform (V, `VEGF2`) | eq. 4 | `KernelDiffusionSolver`, kernel 10, coarse-grain factor 3 [R] | 38 [R] (≈ 10 µm²/s [P]) | 0.01 per MCS [R] (paper: 0.65 h⁻¹ ≈ 0.016 per MCS) | Hypoxic cells secrete 1 per voxel per MCS [P][R] |
+| Chemoattractant, short (C, `VEGF1`) | eq. 9 | `FlexibleDiffusionSolverFE`, 1 extra step per MCS [R] | 0.14 [R] | 0.065, but not inside endothelial cells [R] | Endothelial cells secrete 1 per voxel per MCS [R] |
+
+### 2.4 Cell behaviour (steppable, every MCS)
+
+The steppable runs every MCS [R]. The fields are read at the voxel at each cell's
+centre of mass [P][R].
+
+* **Tumour growth** (normal and hypoxic cells, from MCS 100 on): the target volume
+  grows by 0.04·P/(10 + P) and the target surface by 0.12·P/(10 + P) per MCS [R].
+  This is eq. 2 with G_m = 0.04 and O₀ = 10 mmHg [P].
+* **Hypoxia and necrosis**, from MCS 100 on:
+  - normal → hypoxic if P < 5;
+  - normal or hypoxic → necrotic if P < 1;
+  - hypoxic → normal if P > 5 [P][R].
+  The "after MCS 100" delay is in the code only [R].
+* **Necrosis**: the target volume falls by 0.5 per MCS, without a floor, and λ_S = 0
+  [R] (eq. 3: "lose volume at a constant rate"; k_n is not given in the paper).
+  "We remove zero-volume cells" [P].
+* **Division**: a normal or hypoxic cell whose actual volume exceeds 54 divides
+  [R]. The paper says "along the x–y plane" [P]. Both daughters become **normal**,
+  with target volume 33, λ_V 10, target surface 90 and λ_S 2 [R]; the paper says they
+  get half the mother's target volume [P]. CompuCell3D divides inside the MCS, right
+  after the copy that crossed the threshold (a stepper) [R]. Here, division happens at
+  the end of the MCS, as for all structural changes. That difference is documented.
+* **Neovascular growth** (stage B), when V > 0.5 at the centre of mass:
+  - the target volume grows by 0.06·V/(0.5 + V) and the target surface by
+    0.15·V/(0.5 + V) per MCS;
+  - growth happens only if the cell's common surface with endothelial neighbours is
+    below 70 for inactive cells and 50 for active ones [R] (eq. 5 with n = 1, V₀ = 0.5
+    [P]);
+  - at volume 80 the cell divides, and both daughters become **active**, with target
+    volume 60 and target surface 150 [R].
+  In the code, an inactive cell becomes active only through division. The paper says
+  inactive cells "switch irreversibly" above V₀ [P]. This is a discrepancy to document.
+  Active neovascular neighbours do not count in the code's contact sum (only types
+  5, 6 and a non-existent type 7) [R].
+* **Elastic links** (`Plasticity`) between neighbouring vascular and inactive
+  neovascular cells: λ = 400, target length 3, links removed beyond length 20 [R]
+  (eq. "E_elastic = λ(l − l_t)²" [P]). Vessel rupture happens here: "rupturing them on
+  day 31" [P].
+* **Chemotaxis** (stage B, CompuCell3D's `merks` algorithm):
+  - to C: λ = 85 for active neovascular cells and 90 for vascular and inactive
+    neovascular cells, only into Medium, Normal or Hypoxic sites, which is the contact
+    inhibition [R];
+  - to V: λ = 750 with saturation coefficient 1, for **inactive and active**
+    neovascular cells [R]. Table 2 lists V chemotaxis for active cells only [P].
+
+### 2.5 Initial condition
+
+The PIF of Code S1 [R]:
+
+* **One normal tumour cell** of 26 voxels at x, y, z ∈ 84–88 (≈ 425 µm, the centre).
+* **1620 vascular cells** (58,944 voxels, mean 36 voxels): the pre-existing network,
+  with an average branch length of about 300 µm [P].
+* **54 inactive neovascular cells** (907 voxels) placed in the network.
+
+The paper's two runs are "otherwise identical simulations with and without
+angiogenesis" [P]. How angiogenesis was switched off is not stated. Stage A will
+relabel the inactive neovascular cells as vascular and drop both VEGF fields [C],
+unless a better reading emerges.
+
+### 2.6 Results to compare with [P]
+
+| Stage | Observable | Paper |
+|---|---|---|
+| A | Growth | Exponential for the first 10 days, then slow |
+| A | Hypoxia, necrosis | Hypoxic domains on day 8; necrosis 12 h later |
+| A | Size | Maximum diameter ≈ 200 µm from day 10 to day 25 (Fig. 1B) |
+| A | Normal cells | A layer of maximum thickness 75 µm near the vessels; none far from them |
+| A | Shape | Cylinder, diameter ≈ 200 µm and length ≈ 300 µm on day 30 (Fig. 1C) |
+| A | Vessels | Rupture on day 31 |
+| B | Size | Same as A until day 15; sphere of ≈ 300 µm by day 18 |
+| B | Neovascular cells | Cycle ≈ 4 days attached, 1–2 days as daughters; a connected network ≈ 12 days after activation |
+| B | Phases | Linear-spherical; slow growth from day 18 to 25; linear-cylindrical; linear-sheet from day 60 |
+| B | Shape | Cylinder of ≈ 300 µm × 800 µm on day 60 (Fig. 2B) |
+| A, B | Curves | Live tumour cells (Fig. 3A), normal (3B), hypoxic (3C) and neovascular (3D) cells against time |
 
 ## 3. What the engine has today, and what is missing
 
 | Needed | Today | Gap |
 |---|---|---|
-| Disappearing cells | A cell whose area reaches 0 has disappeared: its id never returns, and `disappeared_cells` counts it. The area term charges it λ·A² for a non-zero target | No way to *make* a cell die: the target area only grows |
-| Type changes from fields | `type_transitions` on `activator`, `inhibitor`, `sam` and prescribed `gradients`, using the mean over the cell | No diffusing field with uptake to read |
-| Fields | Schnakenberg on a coarse grid tied to the limb's distal axis and zones (`World::lateral`, `distal`), and SAM, which does not diffuse | No general diffusing field; `Model` exists only with `morphogenesis` or `surface_constraint` |
-| Growth | `growth.doubling_mcs` per type, at a constant rate | No dependence on a field |
-| Chemotaxis | Haptotaxis up SAM (ΔH = −μ·ΔSAM) | Not to an arbitrary field, no contact inhibition, no saturation |
-| Elongation | Long axis computed at division only (no watcher) | No length constraint; it needs incrementally kept second moments |
-| Initial geometry | Tiled aggregate in a box, or a PIF file (CLI only) | Vessels plus a tumour seed: PIF works in the CLI but not in the web app |
-| Measurements | Per-type counts, areas, contacts, `type_components` | No tumour volume, shape (principal axes), necrotic fraction, viable-rim thickness |
+| Dying cells | A cell at area 0 disappears for good; `disappeared_cells` counts it | No shrinking target; targets are integers and only grow |
+| 180³ PIF start, orders 3 and 5, periodic boundaries | All supported (3D plan, Phases 3–5) | — |
+| Per-type λ_V and λ_S | One λ_area; one surface λ with per-type targets | λ per type (necrotic λ_S = 0; endothelial 13 and 3) |
+| Target surface growth | Fixed per type | A per-cell accumulator, like `World::growth` for areas |
+| Surface definition | Bonds of the Hamiltonian's neighbourhood (order 5 here) | Surface from its own neighbour order (CompuCell3D's `SurfaceLocalFlex` default is [?]) |
+| Per-type temperature | One T | T(τ), with CompuCell3D's rule for which cell's T applies [?] |
+| Centre of mass | Computed at division only | An incremental tracker (also for links and field sampling), unwrapped across periodic edges |
+| Fields | Schnakenberg tied to the limb axis; SAM without diffusion | A general field with an explicit and a kernel solver, secretion, saturating uptake, fixed-value cells, per-type decay exceptions |
+| Cell-type map | Mean of the field over the cell | Sampling at the centre-of-mass voxel; a start delay (`from_mcs`) |
+| Growth | Constant rate per type, division at twice the target | Michaelis–Menten in a field; volume and surface rates; division at an actual volume along a fixed plane, with the daughters' type and targets reset |
+| Elastic links | — | Links between cell centres, λ(l − l_t)², rupture beyond l_max |
+| Chemotaxis | Haptotaxis up SAM | To any field; saturated; contact-inhibited ("into these types only") |
+| Contact-gated growth | — | Common surface with given types, computed per MCS |
+| Web app | 3D up to 128³ | 180³ is 5.8 M sites: CLI only (§8) |
 
 ## 4. Design
 
 ### 4.1 Cell death
 
-A dying cell is a cell whose type is a **dying type**. Death is entered through the
-existing cell-type map, so "necrotic below 1 mmHg" is a transition row like any other:
-
 ```yaml
-cell_types: [tumour, hypoxic, necrotic, vessel]
+cell_types: [normal, hypoxic, necrotic, vascular]
 death:
-  necrotic: { shrink_per_mcs: 2.0 }      # target area falls by 2 sites per MCS to 0
-  # or { remove: true }: target area 0 at once (CompuCell3D's usual idiom)
-apoptosis:                               # optional: random death, per cell per MCS
-  tumour: { probability: 1.0e-4, to: necrotic }
+  necrotic: { shrink_per_mcs: 0.5 }   # [R]; or { remove: true }: target 0 at once
+apoptosis:                            # optional random death, per cell per MCS
+  normal: { probability: 1.0e-4, to: necrotic }
 ```
 
-Semantics:
+* A **dying type** is terminal. Its cells never grow, divide or transition again. The
+  target volume falls by `shrink_per_mcs` every MCS. A per-cell `f64` accumulator, as
+  for growth, gives fractional rates.
+* The target can go **below zero**, as in CompuCell3D, so the pressure keeps rising
+  [R]. `floor: 0` stops it at zero instead. The default follows the code, and §7.1
+  asks for a decision.
+* The cell disappears when the dynamics take its last site. No site is ever rewritten
+  outside a Metropolis copy, so energy accounting stays exact.
+* **Order in the MCS**: the cell-type map, apoptosis, death, growth, division.
+  Documented in `model/mod.rs`.
+* **Measurements**, only when configured: `deaths`, `dying_cells`, and the existing
+  `disappeared_cells`.
 
-* **Terminal.** A dying cell never grows, never divides and is never matched by a
-  transition row again. Its target area falls by `shrink_per_mcs` each MCS (or to 0 at
-  once with `remove`). The ordinary Metropolis dynamics then hands its sites to its
-  neighbours, and it disappears when its area reaches 0, as disappearing cells do
-  today. No site is ever rewritten outside the Monte Carlo step, so energy bookkeeping
-  stays exact.
-* **Order in the MCS**: the cell-type map, then apoptosis, then death (shrinking), then
-  growth and division. The order is fixed and documented, as in
-  `model/mod.rs`.
-* **Random apoptosis** draws one uniform per eligible cell per MCS, in id order, only
-  when `apoptosis` is set.
-* **Measurements**, added only when death is configured (so no CSV of an existing
-  project gains a column): `deaths` (cells that entered a dying type), `dying_cells`,
-  and the existing `disappeared_cells`.
-* **Implementation**: a `Step::Death` steppable, a `Step::Apoptosis` steppable, and a
-  `dying` flag per type that `grow_and_divide` and the transition step check. `Model`
-  is created when `death` is present.
-
-### 4.2 Diffusing fields
-
-A new optional `simulation.fields` list, separate from `morphogenesis` (whose 2004
-solver, and so every existing digest, stays untouched):
+### 4.2 Fields
 
 ```yaml
 fields:
   - name: oxygen
-    diffusion: 1.0            # lattice units: sites² per MCS (see §4.5)
-    decay: 0.0                # per MCS
-    grid_scale: 1             # field sites per lattice site along each axis (1 = same grid)
-    steps_per_mcs: 20
-    initial: 1.0
-    boundary: { x: fixed, y: fixed, z: no_flux }   # fixed holds `boundary_value`
-    boundary_value: 1.0
-    sources: { vessel: 1.0 }  # sites of these types are held at this value (Dirichlet)
-    secretion: {}             # per site per MCS, by type
-    uptake:                   # by type: rate · c / (c + k); `k: 0` makes it linear
-      tumour:  { rate: 0.05, k: 0.1 }
-      hypoxic: { rate: 0.05, k: 0.1 }
+    solver: { kernel: { radius: 35, coarse_grain: 3 } }   # or `explicit: { steps_per_mcs: 1 }`
+    diffusion: 3440
+    decay: 0.0
+    fixed: { vascular: 90, active_neovascular: 50 }
+    uptake:                                    # min(relative · c, max) per voxel per MCS
+      medium:   { max: 0.8, relative: 0.99 }
+      normal:   { max: 24,  relative: 0.99 }
+      hypoxic:  { max: 24,  relative: 0.99 }
+      necrotic: { max: 1.0e-4, relative: 0.99 }
+  - name: vegf_short
+    solver: { explicit: { steps_per_mcs: 1 } }
+    diffusion: 0.14
+    decay: 0.065
+    no_decay_in: [vascular, inactive_neovascular, active_neovascular]
+    secretion: { vascular: 1, inactive_neovascular: 1, active_neovascular: 1 }
 ```
 
-* **Solver**: explicit Euler on a regular grid (5- or 7-point Laplacian), as the 2004
-  solver. The validator enforces `dt·D/dx² ≤ 1/(2·dim)` per sub-step. Uptake and
-  secretion use the cell type at each site (with `grid_scale > 1`, the mean over the
-  grid cell's sites). Uptake is capped so a field never goes negative.
-* **Reads**: the cell-type map gets `field: oxygen` conditions (mean over the cell, as
-  today). Growth gets a field factor (§4.3), and the CLI and web app colour by any
-  field, as they already do for the activator and SAM.
-* **Model plumbing**: `World` keeps the limb geometry only when `morphogenesis` is set.
-  `Model` is created when `fields`, `death` or `morphogenesis` is present, and the plain
-  path is unchanged.
+* **Explicit solver**: forward Euler, with a 7-point (3D) or 5-point (2D) Laplacian on
+  the lattice grid. The validator enforces the stability bound per sub-step.
+* **Kernel solver**: each MCS, the field on the coarse grid is convolved with the
+  diffusion Green's function for one MCS. The Gaussian has σ² = 2·D·Δt in lattice
+  units, truncated at `radius` and normalised. The Gaussian is separable, so this is
+  three 1D passes, periodic where the lattice is. That is about 3 × 60³ × 71
+  multiply–adds per MCS for oxygen. Uptake, secretion and fixed values are then
+  applied per voxel. CompuCell3D's exact truncation (sphere or cube, in fine or coarse
+  units) and the order of its operations are [?]. Phase 0 checks them, and the
+  validation tests use the analytic Green's function.
+* The weights are computed once, with a deterministic pure-Rust `exp` (§1 invariants).
+* Fields can be read by the cell-type map, growth and chemotaxis. The CLI writes them
+  as PNG slices and VTK; the web app colours by any field.
+* `World` keeps the limb geometry only with `morphogenesis`. `Model` is created when
+  `fields`, `death`, links or per-type parameters are present.
 
-### 4.3 Field-dependent growth
-
-`growth.doubling_mcs` stays, and a type may add a factor:
+### 4.3 Cell behaviour
 
 ```yaml
-growth:
-  doubling_mcs: { tumour: 400 }
-  limited_by: { tumour: { field: oxygen, k: 0.2 } }   # rate × c / (c + k)
+cell_behaviour:
+  sample: center_of_mass                 # or `mean` (today's rule for the limb)
+  growth:
+    normal:  { field: oxygen, volume_rate: 0.04, surface_rate: 0.12, k: 10, from_mcs: 100 }
+    hypoxic: { field: oxygen, volume_rate: 0.04, surface_rate: 0.12, k: 10, from_mcs: 100 }
+  division:
+    normal:  { at_volume: 54, plane: xy, daughters: { type: normal, volume: 33, surface: 90 } }
+    hypoxic: { at_volume: 54, plane: xy, daughters: { type: normal, volume: 33, surface: 90 } }
 ```
 
-With no `limited_by`, the rate is today's constant one, so the 2004 limb is unchanged.
-The domain-based `target_density` stays limb-only. Growth also needs to run without a
-`morphogenesis` block, so it moves to a top-level `growth` block. The old location
-stays accepted as an alias, and the two cannot be set together.
+* The **centre-of-mass tracker** is a `CellWatcher` that keeps Σx, Σy, Σz per cell,
+  unwrapped across periodic edges. Links (§4.4) and sampling share it. It runs only
+  when something needs it.
+* The **cell-type map** gains `from_mcs` and the sampling rule. Hypoxia and necrosis are
+  then three ordinary rows.
+* The **existing growth and division of the limb are untouched**. The new block is
+  separate, so the 2004 and 2005 digests cannot move.
+* **Per-type λ_V, λ_S, the surface neighbour order and T(τ)**:
+  `lambda_area_by_type`, `surface_constraint.lambda_by_type`,
+  `surface_constraint.neighbor_order` and `temperature_by_type`. These are extended-path
+  only: the plain attempt never reads them.
 
-### 4.4 Angiogenesis physics (stage B only)
+### 4.4 Elastic links
 
-* **Chemotaxis term** (CompuCell3D form): ΔH = −λ(τ)·(c(target) − c(source)) for the
-  copied cell, with an optional saturation `c / (1 + s·c)`. It supports **contact
-  inhibition**: the term applies only if the source cell has no neighbour of the listed
-  types at the target site. It is a new `Term` beside `Haptotaxis`, which becomes the
-  special case for the SAM field.
-* **Length constraint**: λ_L (ℓ − L_T)², where ℓ is computed from the cell's second
-  moments. That needs an `InertiaTracker` watcher that updates sums of x, y, z, x², …
-  per accepted copy. It is enabled only by the constraint, so other projects do not pay
-  for it.
-* **Initial objects**: `initialization.objects`, a list of boxes, cylinders and spheres,
-  each with a cell type, a cell size and a fill. Vessels and a tumour seed can then be
-  written in YAML and run in the web app, where PIF cannot be read.
+```yaml
+links:
+  types: [vascular, inactive_neovascular]   # linked at t = 0 when neighbours
+  lambda: 400
+  target_length: 3
+  max_length: 20                            # beyond it the link is removed (rupture)
+```
 
-### 4.5 Units
+* Links form at t = 0 between neighbouring cells of the listed types. CompuCell3D's
+  rule for which neighbours get links is [?].
+* ΔH of a copy adds λ(l′ − l_t)² − λ(l − l_t)² over the links of the source and target
+  cells, from their centres of mass after the copy.
+* Ruptures are checked once per MCS and counted (`ruptured_links`).
 
-Projects stay in lattice units (sites, MCS). Each case-study project states its
-conversion in comments: voxel edge (µm), MCS duration (s), and oxygen in mmHg mapped to
-field units. The case study also tabulates the conversion, as the Cickovski case study
-tabulates its provenance. A physical-units layer in the project format is out of scope.
+### 4.5 Chemotaxis (stage B)
+
+* ΔH = −λ(τ)·(f(c_target) − f(c_source)), with f(c) = c or c/(s·V₀ + c) when saturated
+  (eq. 6). It applies only when the copy goes into a site of one of the listed types
+  (`into: [medium, normal, hypoxic]`), which is the contact inhibition (eq. 7).
+* CompuCell3D's `merks` variant (which cell's λ, and when it applies) is [?].
+* It is a new `Term` next to `Haptotaxis`.
 
 ### 4.6 Measurements
 
-Added only when their parts are configured:
+Added only when configured:
 
-* **Tumour**: volume (sites of the listed types), cells per type, necrotic fraction.
-* **Shape**: the three principal radii of the tumour (from its second moments, as the
-  division axis already does). Their ratios distinguish the spherical, cylindrical and
-  paddle shapes of the paper by measurement, not by eye.
-* **Viable rim thickness**: mean distance from necrotic sites to the tumour surface. It
-  is compared with the oxygen penetration length √(D/k) in stage A.
+* cells per type (they exist), live tumour cells (normal + hypoxic, Fig. 3A), deaths,
+  ruptured links;
+* the tumour's volume and principal radii (spherical, cylindrical or sheet-like shape,
+  by measurement), and its maximum extent (the paper's "diameter");
+* the thickness of the normal-cell layer (the paper's 75 µm).
 
 ## 5. Phases
 
 Each phase ends with the full gate list of the 3D plan:
 
 * `cargo fmt`, clippy, and the workspace tests;
-* the golden digests, extended with the new options;
+* the golden digests, extended with new option cases;
 * `compare-cli-outputs.sh` (existing projects `same`);
-* WASM tests;
-* web typecheck, lint, vitest, build and Playwright, when the web app changes;
+* the WASM tests;
+* the web checks when the web app changes;
 * cachegrind on quick-demo.
 
-### Phase 0: Sources and parameter table (S)
+### Phase 0: Sources (S): mostly done
 
-* Get the full text and the CC3D model files. Either the user uploads the PDF (as for the
-  2005 paper) or the session's network allows the journal and repository hosts.
-* Fill §2 completely: lattice, voxel size, MCS duration, every J, λ and T, the field
-  constants, thresholds, growth law, shrink rate, run length and figure times. Tag each
-  value **[P]** published, **[R]** from the repository files, or **[C]** chosen here.
-* Record the paper's quantitative results to compare with: diameters, volume curves,
-  growth exponents, run time and hardware.
-* No code changes.
+* Done: the paper and Code S1 are read, and §2 is filled from them.
+* Remaining: the [?] items need the CompuCell3D 3.3.1 source:
+  - the `KernelDiffusionSolver` kernel and its order of operations;
+  - the `CellMotility` temperature rule;
+  - `Plasticity` link formation;
+  - the `SurfaceLocalFlex` neighbour order;
+  - the `MitosisSimplePlugin` plane;
+  - `merks` chemotaxis.
+  Reading it needs network access to its repository, or a copy.
+* Vendor Code S1 under `docs/case-studies/shirinifard-2009/source/` with attribution
+  (CC-BY). The PIF is 2 MB.
 
 ### Phase 1: Cell death (M)
 
-* `death` and `apoptosis` blocks, the dying flag, `Step::Death` and `Step::Apoptosis`,
-  and the measurements of §4.1.
+* `death`, `apoptosis`, the dying flag, the shrink accumulator, `floor`, and the
+  measurements.
+* Per-type λ_V and λ_S. Necrotic λ_S = 0 needs them, and they are small.
 * Tests:
-  - a shrinking cell disappears after ⌈A / shrink⌉ MCS (± thermal slack) and its id
-    never returns;
-  - `verify_invariants` holds through deaths, in 2D and 3D;
-  - with the surface constraint, the surface tracker reads 0 for a disappeared cell;
-  - a dying cell never divides, grows or transitions;
-  - apoptosis draws nothing when absent (the RNG stream is unchanged), and its rate
-    matches the probability over many cells;
-  - new golden option cases (shrink, remove, apoptosis), checked natively and in WASM.
-* Web: a dying type gets its own colour; the run panel shows `deaths`.
-* Docs: model §13 *Cell death*, README (option list, roadmap item done).
-* A small demo project: apoptosis in a sorted aggregate.
+  - shrink time and disappearance;
+  - ids are never reused;
+  - `verify_invariants` through deaths, in 2D and 3D;
+  - the surface tracker reads 0 for a disappeared cell;
+  - dying cells never divide, grow or transition;
+  - apoptosis draws nothing when absent, and matches its rate statistically;
+  - golden option cases, native and WASM.
+* Docs: model §13 *Cell death*. The README marks the roadmap item done.
+* A small web-sized demo: apoptosis in a sorted aggregate.
 
-### Phase 2: Diffusing fields with secretion and uptake (L)
+### Phase 2: Fields (L)
 
-* `simulation.fields`, the solver, `FieldRef::Field(i)` in the cell-type map, and field
-  output in the CLI (PNG, slices, VTK) and the web app (colour modes from
-  `field_names`).
-* `World` and `Model` decoupled from the limb geometry (§4.2).
-* Validation against analytic solutions:
-  - the steady state of a 1D slab with linear uptake, c(x) = c₀·cosh((L−x)/λ)/cosh(L/λ)
-    with λ = √(D/k);
-  - in 3D, a sphere of uptake;
-  - conservation with no decay or uptake;
-  - the stability bound rejected by the validator.
-* Measure the cost of sub-stepping on a 3D lattice of the case-study size. If it
-  dominates, put a steady-state relaxation solver to the §7 decision before Phase 4.
+* `fields` with both solvers, secretion, uptake, fixed-value types and `no_decay_in`.
+  Field output in the CLI and web app.
+* Validation:
+  - the kernel solver against the analytic Gaussian spreading of a point source, with
+    and without periodic images;
+  - the explicit solver against the same, and against the steady state of a slab with
+    linear uptake, c₀·cosh((L − x)/λ)/cosh(L/λ);
+  - mass conservation without uptake or decay;
+  - the stability bound;
+  - native and WASM identity on a field case.
+* Measure the cost on 180³. The estimate is tens of ms per MCS for oxygen.
 
-### Phase 3: Field-dependent growth and tumour measurements (M)
+### Phase 3: Cell behaviour from fields (L)
 
-* The top-level `growth` block with `limited_by` (§4.3), and the measurements of §4.6.
+* The centre-of-mass tracker, `cell_behaviour` (sampling, growth with volume and
+  surface rates, division at a volume with a plane and reset daughters), `from_mcs` in
+  the cell-type map, per-type temperature, the surface neighbour order, and the tumour
+  measurements.
 * Tests:
-  - growth with c ≫ k matches the constant rate;
-  - with c = k it is half;
-  - the 2004 limb digest is unchanged when its growth block moves to the alias.
-* Projects that only use the alias keep their bytes in `compare-cli-outputs.sh`.
+  - the tracker equals a recount, across periodic edges too;
+  - growth at c ≫ k is the maximum rate, and half of it at c = k;
+  - division happens at the volume, on the plane;
+  - with T(τ) = 0 a cell accepts no uphill copy;
+  - the generic ΔH-versus-full-H test for every new term.
 
-### Phase 4: Case study A, the avascular tumour (M)
+### Phase 4: Elastic links (M)
 
-* `projects/shirinifard-2009/`:
-  - an avascular tumour in 3D, with a 2D counterpart;
-  - a variant whose necrotic cells keep their volume (no `death`), to show what
-    shrinking changes;
-  - oxygen supplied from the lattice edge or a fixed vessel slab, as the paper's
-    avascular control has it (Phase 0 decides).
-* Observables over seeds 1–3: tumour volume against time, saturation, the necrotic
-  fraction, and the viable-rim thickness against √(D/k). The maximum diameter is
-  compared with the paper's ≈ 200 µm.
-* `docs/case-studies/shirinifard-2009/`: a provenance table, results, figures, runtime.
+* `links`, their ΔH, ruptures and measurements.
+* Tests:
+  - the generic ΔH test;
+  - a stretched pair relaxes to the target length;
+  - a link breaks beyond `max_length` and never re-forms.
+
+### Phase 5: Case study A, without angiogenesis (L)
+
+* `projects/shirinifard-2009/`: the 180³ model from Code S1 converted value by value,
+  every value tagged. The PIF is the start (CLI).
+* Runs of 30 days (30,000 MCS) for seeds 1–3, then one run of 75 days.
+* Observables: the curves of §2.6 for stage A (live, normal, hypoxic cells, diameter,
+  layer thickness), the day of hypoxia and necrosis onset, and the day of the first
+  rupture. They are compared with Figs. 1 and 3 (red) in a table, as in the
+  Cickovski case study.
+* A web-sized variant: a 100³ crop around the tumour.
+* `docs/case-studies/shirinifard-2009/`: provenance, discrepancies (§2), results and
+  runtime against the paper's 7 days.
 * **Review gate**: the user decides whether stage B goes ahead.
 
-### Phase 5: Angiogenesis physics (L)
+### Phase 6: Angiogenesis (L)
 
-* The chemotaxis term with contact inhibition, the `InertiaTracker` and length
-  constraint, and `initialization.objects` (§4.4).
-* Tests:
-  - the chemotaxis drift speed grows with λ;
-  - contact inhibition stops chemotaxis at endothelial–endothelial interfaces;
-  - an elongated cell's measured axis ratio approaches the target;
-  - the incremental second moments equal a recount;
-  - the length term passes the generic ΔH-versus-full-H test of the 3D plan.
-* Two VEGF fields, and neovascular proliferation above V₀ (a `limited_by` with a
-  threshold form).
+* Chemotaxis (§4.5); contact-gated neovascular growth; the two VEGF fields; inactive
+  cells that turn active through division, as in the code (the discrepancy with the
+  paper is documented).
+* Tests: chemotactic drift grows with λ; no chemotaxis into endothelial sites;
+  saturation bounds the drive.
 
-### Phase 6: Case study B, the vascular tumour (M–L)
+### Phase 7: Case study B, with angiogenesis (M–L)
 
-* Pre-existing vessels and a tumour seed via `initialization.objects`. The run length
-  and snapshot times are the paper's.
-* Observables: tumour volume against time, and the growth phase from the principal
-  radii (spherical, cylindrical, paddle), against the paper's description.
-* Runtime against the paper's, if it reports one.
-* The case-study write-up extended with stage B.
+* The full model, 75 days. Observables: the stage B rows of §2.6, with the phases
+  identified from the principal radii and the growth rate rather than by eye.
 
 ## 6. Order and dependencies
 
 ```
-Phase 0 ─► Phase 1 ─────────────┐
-      └──► Phase 2 ─► Phase 3 ──┴─► Phase 4 ─► [review] ─► Phase 5 ─► Phase 6
+Phase 0 ─┐
+Phase 1 ─┼─► Phase 3 ─► Phase 4 ─► Phase 5 ─► [review] ─► Phase 6 ─► Phase 7
+Phase 2 ─┘
 ```
 
-* Phase 1 (death) and Phase 2 (fields) are independent. Death is useful and testable on
-  its own (apoptosis, the demo project), so it can ship first.
-* Phase 0 gates only the case-study phases (4 and 6). Phases 1–3 need no paper values.
-* Stage B (Phases 5–6) roughly doubles the work, and its physics (chemotaxis, elongation)
-  is useful beyond this paper. It waits for a review of stage A.
+* Phases 1 (death) and 2 (fields) are independent, and death can ship first with its
+  demo.
+* Phase 0's open items gate only Phase 5 and beyond, where the numbers have to match
+  CompuCell3D's.
 
 ## 7. Open decisions
 
-1. **Death semantics.** Recommendation: shrink by a rate (the paper's "necrotic cells
-   shrink"), with `remove` as an option. Alternative: remove the cell's sites at once by
-   rewriting them to medium. That is faster, but it breaks the "only Metropolis writes
-   sites" rule and energy continuity.
-2. **Where fields live.** Recommendation: a top-level `simulation.fields`, with the 2004
-   Schnakenberg solver kept as is. Alternative: fold Schnakenberg into the generic
-   fields. That is cleaner, but it risks the 2004 digests and the Cickovski projects.
-3. **Solver.** Recommendation: explicit sub-steps first, measured in Phase 2. If oxygen
-   needs hundreds of sub-steps per MCS in 3D, add a quasi-steady relaxation solver
-   (oxygen equilibrates much faster than cells move).
-4. **Scope.** Recommendation: commit to stage A (Phases 0–4) now, and decide on stage B
-   after its review.
-5. **Vessel geometry.** Recommendation: `initialization.objects` in YAML, so the web app
-   runs the case study. Alternative: PIF only, which is CLI-only and needs no new code.
+1. **Shrinking below zero.** Recommendation: follow the code (no floor) by default,
+   with `floor: 0` as an option. The alternative is to floor at zero, which is more
+   natural but diverges from Code S1.
+2. **Where division happens.** Recommendation: at the end of the MCS (TissueSim's
+   rule), documented. The alternative is a mid-MCS stepper like CompuCell3D's. It
+   would be closer, but it breaks the "structural changes only between MCS" design
+   that the 3D plan chose.
+3. **How faithful to be.** Recommendation: follow the code wherever it and the paper
+   disagree, because the code produced the figures, and list every disagreement
+   (§2.4). Unintended quirks (centre of mass not unwrapped, the backtick in the
+   Necrotic motility) are fixed and documented, not copied.
+4. **Scope.** Recommendation: commit to stage A (Phases 0–5) now, and decide on stage
+   B after its review.
+5. **No-angiogenesis set-up.** Recommendation: relabel inactive neovascular cells as
+   vascular and drop the VEGF fields (§2.5), unless the CompuCell3D sources or the
+   authors' files say otherwise.
 
-## 8. Risks
+## 8. Cost and risks
+
+**Cost estimate.** 180³ = 5.83 M sites. At the 10–15 M attempts/s measured for 3D
+here, one MCS is about 0.4–0.6 s, and oxygen adds tens of ms. 30 days (30,000 MCS)
+would take about 4–5 h per seed; 75 days about 10–13 h. The paper reports 7 days.
+These runs are long enough to need a machine that is not reclaimed mid-run; §5 keeps
+the seed runs at 30 days for that reason.
 
 | Risk | Mitigation |
 |---|---|
-| Paper parameters unavailable or incomplete | Phase 0 before any case-study phase; every value tagged; gaps documented, not tuned silently (as in the 2004 and 2005 case studies) |
-| A death or field change perturbs existing trajectories | Parts exist only when configured; no RNG draws unless enabled; golden digests and the CLI comparison after every phase |
-| Dying cells fragment or leave debris | Shrink through the Hamiltonian only; `type_components` checks fragments in tests; an optional connectivity constraint stays on the roadmap |
-| Diffusion cost in 3D (many sub-steps on a full grid) | `grid_scale`, measured in Phase 2; steady-state solver as the fallback (§7.3) |
-| The paper's lattice exceeds the web limit (128³) | The case study runs in the CLI; the web app runs a reduced 2D or 3D version, as for the 2005 limb |
-| Shape phases judged by eye | Principal radii as a measured observable (§4.6) |
+| CompuCell3D semantics differ from the reading here ([?] items) | Phase 0 checks them against the source before Phase 5; until then the case study states them as assumptions |
+| A new part perturbs existing trajectories | Parts exist only when configured; extended path only; digests and the CLI comparison after every phase |
+| Kernel solver not bit-identical across targets | Weights from a pure-Rust `exp`, computed once; a WASM field test |
+| Runs too long for a session | 30-day runs and seeds in parallel; a CLI option to resume from a full-state checkpoint (new: `.tsnap` holds the lattice but not the fields, links or accumulators) |
+| 180³ exceeds the web limit | CLI for the case study; a 100³ crop for the web |
+| Results judged by eye | Every §2.6 row becomes a measured number |
