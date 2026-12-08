@@ -57,7 +57,7 @@ fn unset_options_leave_yaml_and_trajectory_unchanged() {
     explicit.target_cell_area_light = Some(plain.target_cell_area);
     explicit.initialization.equilibration_temperature = Some(plain.temperature);
     explicit.initialization.equilibration_lambda_area = Some(plain.lambda_area);
-    explicit.initialization.equilibration_adhesion_matrix = Some(plain.adhesion_matrix);
+    explicit.initialization.equilibration_adhesion_matrix = Some(plain.adhesion_matrix.clone());
     let (mut a, mut b) = (
         Simulation::new(plain).unwrap(),
         Simulation::new(explicit).unwrap(),
@@ -156,7 +156,7 @@ fn cells_take_the_target_area_of_their_type() {
     let mut c = small_config(5, 36, 64, 5);
     c.target_cell_area_light = Some(20);
     c.target_cell_area_dark = Some(50);
-    c.initialization.equilibration_cell_type = CellType::Dark;
+    c.initialization.equilibration_cell_type = "dark".into();
     // The aggregate is tiled for the equilibration type's area.
     assert_eq!(c.aggregate_side(), 42); // round(√(36 · 50))
     let mut sim = Simulation::new(c).unwrap();
@@ -165,7 +165,7 @@ fn cells_take_the_target_area_of_their_type() {
         let expected = match cells.cell_type(id) {
             CellType::Light => 20,
             CellType::Dark => 50,
-            CellType::Medium => unreachable!(),
+            other => unreachable!("{other:?}"),
         };
         assert_eq!(cells.target_area(id), expected);
     }
@@ -208,6 +208,7 @@ fn typing_by_position_puts_light_cells_on_the_chosen_side() {
                 Side::Bottom => -y,
                 Side::Left => x,
                 Side::Right => -x,
+                Side::Front | Side::Back => unreachable!("2D"),
             }
         };
         let light = ids_of(&sim, CellType::Light);
@@ -248,7 +249,7 @@ fn equilibration_overrides_give_one_initial_pattern_for_every_run_parameter() {
         let mut c = small_config(11, 36, 48, 20);
         c.initialization.equilibration_temperature = Some(5.0);
         c.initialization.equilibration_lambda_area = Some(1.0);
-        c.initialization.equilibration_adhesion_matrix = Some(c.adhesion_matrix);
+        c.initialization.equilibration_adhesion_matrix = Some(c.adhesion_matrix.clone());
         c
     };
     let reference = Simulation::new(base()).unwrap();

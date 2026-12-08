@@ -118,6 +118,25 @@ block adds the CompuCell sub-models, each optional: `domain`, `reaction_diffusio
 `sam`, `haptotaxis`, `growth` and `differentiation`; see
 [§9 of the model](docs/mathematical-model.md#9-morphogenesis-izaguirre-et-al-2004) and
 the commented [limb project](projects/izaguirre-2004/izaguirre-2004-limb.yaml).
+`simulation.surface_constraint: {lambda, target: {dark, light}}` adds CompuCell3D's
+surface term ([§10](docs/mathematical-model.md#10-surface-constraint-cickovski-et-al-2005)).
+`simulation.cell_types: [a, b, c]` declares named cell types (default `[dark, light]`):
+the adhesion matrix then has one row per type after the medium, per-type values are maps
+keyed by name (`target_cell_areas`, `initialization.type_fractions`), and measurement
+columns follow the names (`a_cells`, `fraction_a_b`, …).
+`morphogenesis.gradients` and `morphogenesis.type_transitions` add prescribed fields and
+a cell-type map
+([§11](docs/mathematical-model.md#11-named-cell-types-and-the-cell-type-map)).
+`simulation.depth: D` (D ≥ 3) makes the lattice three-dimensional. `neighbor_order`
+(1–4 in 2D, 1–5 in 3D) and `proposal_neighbor_order` set the bond and the copy-source
+neighbourhoods, and `boundary_condition` may be a map `{x, y, z}`
+([§12](docs/mathematical-model.md#12-three-dimensional-lattices)). The morphogenesis
+block runs in 3D too (`proximal_side: front` or `back`, a 3D reaction–diffusion grid),
+and adds `growth.division: long_axis | random_plane` and a density-triggered
+`domain.density_trigger`. `lambda_volume` and `target_cell_volume` are accepted as
+aliases. `initialization.pif: start.pif` starts from a CompuCell3D PIF file (path
+relative to the project) instead of the tiled aggregate; `tissue-sim export` writes PIF
+and VTK ImageData (`.vti`) from any snapshot.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -131,6 +150,7 @@ The examples in [`projects/`](projects):
 | [`graner-glazier-1992.yaml`](projects/graner-glazier-1992.yaml) | 300², 1024 | 10 000 MCS | The published parameters; every value is marked as published or chosen |
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
+| [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
 
 ## Web application
 
@@ -161,6 +181,14 @@ into actions.
   or grayscale, and a boundary overlay. Projects with a morphogenesis block can also be
   coloured by the activator or SAM field. The side panel shows progress, live statistics
   (with a state digest) and the boundary fractions.
+* **3D projects** (`depth` > 1, up to 128³ sites in the browser). The tissue view shows
+  three linked orthogonal slices: the xy slice large, with the xz and yz slices beside
+  it, each placed with a slider. Switches hide cell types in every view, and colouring
+  by a field works per slice. *3D* swaps the slices for a WebGL2 view of the cell
+  surfaces, with outlines between cells (drag to turn, wheel to zoom). The xy slice is
+  the one recorded for replay and video. The project form has depth, the boundary
+  along z and the bond and proposal neighbour orders. Declared cell types appear by
+  name in the legend.
 * **Charts view.** Cell sorting, energy, edge boundaries, mean area and acceptance rate
   over time. For a project with the same model as a published case study (seed aside),
   the case-study curves are drawn underneath and a tile counts the samples identical
@@ -190,6 +218,9 @@ tissue-sim sweep projects/graner-glazier-1992.yaml --seeds 42,43,44,45,46   # �
 tissue-sim figures results/gg-43             # regenerate fits and figures from saved outputs
 tissue-sim summarize results/graner-glazier-1992-sweep
 tissue-sim summarize results/graner-glazier-1992-sweep --analysis other.yaml   # re-analyse with another project's `analysis`
+
+tissue-sim export results/cube-seed42                         # every snapshot → .vti (ParaView)
+tissue-sim export results/cube-seed42/snapshots/t01000_raw.tsnap --format pif --output start.pif
 ```
 
 `validate`, `run` and `sweep` accept overrides that are applied on top of the
@@ -204,9 +235,12 @@ Each run directory contains:
 | File | Content |
 |---|---|
 | `project.yaml` | The complete project as run, overrides included. Rerun it with `tissue-sim run` |
-| `metadata.json` | Version, git commit, project name and reference, seed, conventions, final-state digest, timings |
+| `metadata.json` | Version, git commit, project name and reference, seed, conventions, the lattice (dimension, per-axis boundary conditions, neighbour orders, lookup, initial condition), final-state digest, timings |
 | `measurements_raw.csv`, `measurements_annealed.csv` | Every observable at every sample time |
-| `snapshots/tNNNNN_{raw,annealed}.{json,png}` | Lattices at the snapshot times |
+| `snapshots/tNNNNN_{raw,annealed}.{json,png}` | Lattices at the snapshot times. 3D runs write `.tsnap` (binary: a JSON header line and little-endian `u32` ids), and the PNG shows the middle xy layer |
+| `snapshots/tNNNNN_{raw,annealed}_{xz,yz}.png`, `figures/slices.svg`, `figures/projections.svg` | 3D runs: middle slices, and each type alone seen along z (deeper sites paler) |
+| `figures/cross_sections.svg` | 3D morphogenesis runs: four slices perpendicular to the growth axis |
+| `initial.pif` | The PIF initial condition, when the project starts from one |
 | `fits.json` | Logarithmic fits with slope, R² and n (only when the project has `analysis.log_fits`) |
 | `figures/snapshots*.svg`, `boundaries_internal*.svg`, `boundaries_edge*.svg` | Snapshot panel and boundary-fraction plots |
 | `morphogenesis.csv` | Domain length, density, divisions, differentiations, activator range, SAM and haptotaxis energy at every sample time (morphogenesis projects only) |
@@ -270,9 +304,26 @@ analysis shows that the published parameters do not select it, and the article's
 differentiation threshold (0.75) lies below the steady state, so the case study uses
 1.27. Both points are documented rather than tuned away.
 
+## Case study: Cickovski et al. (2005)
+
+[`projects/cickovski-2005/`](projects/cickovski-2005/) holds the 3D avian limb of the
+CompuCell3D paper on the 71 × 36 × 211 lattice of its benchmark, a 2D counterpart, and
+variants of both without the apical zone. The paper gives the mechanisms but few
+numbers; the [case study](docs/case-studies/cickovski-2005/) lists what it gives, what
+was chosen, and one inconsistency (its cell count does not fit its lattice). It tests
+the paper's Fig. 7 claim with a measured connectivity observable. In 3D the
+non-condensing zone stays connected with or without the apical zone (3 seeds each), as
+the paper says. In 2D without the apical zone the condensations split the growing tip
+(14 of 50 late samples over 5 seeds, against none with it); the zone as a whole stays
+connected. The 4,250 MCS 3D run takes 216 s on one core; the paper reports 7 h on 2005
+hardware.
+
 ## Known limitations
 
-* Two cell types (dark and light) plus medium. The adhesion matrix is 3 × 3.
+* At most 15 cell types plus medium.
+* The web app runs 3D lattices of at most 128³ sites, records only the xy slice on
+  screen for replay and video, and its 3D view shows the live state, not the replay.
+  A PIF initial condition is read by the CLI only.
 * The morphogenesis fields are not stored in the web app's replay recording; a replay
   shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the
@@ -286,13 +337,11 @@ differentiation threshold (0.75) lies below the steady state, so the case study 
 
 These are possible future extensions:
 
-* more cell types
 * cell death
 * motility and chemotaxis to a diffusing field
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
-* 3D lattices
 * side-by-side comparison of runs
 
 Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and
@@ -309,6 +358,7 @@ reaction–diffusion fields are available through the morphogenesis block.
 * [Case study: Glazier & Graner (1993)](docs/case-studies/glazier-graner-1993/)
 * [CompuCell (Izaguirre et al. 2004) and TissueSim](docs/compucell-comparison.md)
 * [Case study: Izaguirre et al. (2004)](docs/case-studies/izaguirre-2004/)
+* [Case study: Cickovski et al. (2005), the 3D limb](docs/case-studies/cickovski-2005/)
 
 ## License
 

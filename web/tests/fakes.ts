@@ -82,6 +82,29 @@ export class FakeEngine implements Engine {
   free(): void { this.freed = true; }
 }
 
+/** A 3 × 2 × 2 lattice: site `s` holds cell `s % 4` (types 0, 1, 2, 1). */
+export class FakeEngine3D extends FakeEngine {
+  override getLattice(): Uint32Array {
+    return Uint32Array.from({ length: 12 }, (_, s) => s % 4);
+  }
+  override getCellTypes(): Uint8Array {
+    return new Uint8Array([0, 1, 2, 1]);
+  }
+  override width(): number { return 3; }
+  override height(): number { return 2; }
+  depth(): number { return 2; }
+  typeNames(): string[] { return ['condensing', 'non_condensing']; }
+  getSlice(axis: number, at: number): Uint32Array {
+    const l = this.getLattice();
+    const out: number[] = [];
+    const id = (x: number, y: number, z: number): number => l[(z * 2 + y) * 3 + x]!;
+    if (axis === 2) for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) out.push(id(x, y, at));
+    else if (axis === 1) for (let z = 0; z < 2; z++) for (let x = 0; x < 3; x++) out.push(id(x, at, z));
+    else for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) out.push(id(at, y, z));
+    return Uint32Array.from(out);
+  }
+}
+
 /** Sample times: 0, 1..10, then every 10 MCS (stand-in for the Rust schedule). */
 export function fakeSampleTimes(p: ProtocolConfig): number[] {
   const t = [0];
@@ -94,7 +117,7 @@ export function makeFactory(engines: FakeEngine[] = []): EngineFactory & { engin
     engines,
     create: (config) => {
       if (config.width < 3) throw new Error('invalid parameter `width/height`: lattice must be at least 3×3');
-      const e = new FakeEngine();
+      const e = (config.depth ?? 1) > 1 ? new FakeEngine3D() : new FakeEngine();
       engines.push(e);
       return e;
     },

@@ -18,7 +18,7 @@ use tissue_sim_core::{
 fn limb_config(seed: u64) -> SimulationConfig {
     let mut c = SimulationConfig::default();
     (c.width, c.height, c.seed) = (40, 60, seed);
-    c.boundary_condition = tissue_sim_core::BoundaryCondition::NonPeriodic;
+    c.boundary_condition = tissue_sim_core::BoundaryCondition::NonPeriodic.into();
     c.temperature = 7.0;
     c.lambda_area = 3.0;
     c.target_cell_area = 16;
@@ -29,12 +29,13 @@ fn limb_config(seed: u64) -> SimulationConfig {
     init.cell_count = 30;
     init.dark_fraction = 0.0;
     init.equilibration_mcs = 2;
-    init.equilibration_cell_type = CellType::Light;
+    init.equilibration_cell_type = "light".into();
     init.region = Some(Region {
         x: 0,
         y: 46,
         width: 40,
         height: 14,
+        ..Default::default()
     });
     c.morphogenesis = Some(MorphogenesisConfig {
         proximal_side: Side::Bottom,
@@ -42,6 +43,7 @@ fn limb_config(seed: u64) -> SimulationConfig {
             initial_length: 20,
             growth_per_mcs: 2.0,
             start_mcs: 1,
+            density_trigger: None,
         }),
         reaction_diffusion: Some(ReactionDiffusionConfig {
             grid_scale: 2,
@@ -57,28 +59,21 @@ fn limb_config(seed: u64) -> SimulationConfig {
             ..ReactionDiffusionConfig::default()
         }),
         sam: Some(SamConfig {
-            secretion: TypeValues {
-                dark: 0.5,
-                light: 0.0,
-            },
+            secretion: TypeValues::from_pairs([("dark", 0.5), ("light", 0.0)]),
             decay: 0.01,
         }),
-        haptotaxis: TypeValues {
-            dark: 25.0,
-            light: 0.0,
-        },
+        haptotaxis: TypeValues::from_pairs([("dark", 25.0), ("light", 0.0)]),
         growth: Some(GrowthConfig {
-            doubling_mcs: TypeValues {
-                dark: 0.0,
-                light: 4.0,
-            },
+            doubling_mcs: TypeValues::from_pairs([("dark", 0.0), ("light", 4.0)]),
             target_density: Some(0.7),
+            ..Default::default()
         }),
         differentiation: Some(DifferentiationConfig {
-            from: CellType::Light,
-            to: CellType::Dark,
+            from: "light".into(),
+            to: "dark".into(),
             threshold: 1.04,
         }),
+        ..MorphogenesisConfig::default()
     });
     c
 }
@@ -265,7 +260,7 @@ fn projects_with_the_extension_round_trip_and_are_validated() {
         ),
         (
             "medium differentiation",
-            Box::new(|m| m.differentiation.as_mut().unwrap().to = CellType::Medium),
+            Box::new(|m| m.differentiation.as_mut().unwrap().to = "medium".into()),
         ),
         (
             "density above one",
@@ -283,6 +278,7 @@ fn projects_with_the_extension_round_trip_and_are_validated() {
         y: 50,
         width: 20,
         height: 5,
+        ..Default::default()
     });
     assert!(c.validate().is_err(), "region outside the lattice");
     assert!(

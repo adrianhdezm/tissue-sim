@@ -13,7 +13,7 @@ fn invariants_hold_over_long_runs() {
     ] {
         let mut config = common::small_config(seed, 64, 80, 20);
         config.neighborhood = nb;
-        config.boundary_condition = bc;
+        config.boundary_condition = bc.into();
         let sites = (config.width * config.height) as u64;
         let mut sim = Simulation::new(config).unwrap();
         sim.verify_invariants().unwrap();

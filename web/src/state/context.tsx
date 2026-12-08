@@ -26,6 +26,7 @@ const sliceContexts = {
   replay: createContext<AppState['replay'] | null>(null),
   dialog: createContext<AppState['dialog'] | null>(null),
   notice: createContext<AppState['notice'] | null>(null),
+  lattice: createContext<AppState['lattice'] | null>(null),
 } satisfies { [K in SliceKey]: Context<AppState[K] | null> };
 
 const DispatchContext = createContext<Dispatch<Action> | null>(null);
@@ -81,4 +82,14 @@ export function useEngine(): Engine {
 /** Ref callback that hands the lattice canvas to the engine's renderer. */
 export function useCanvas(): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
   return useEngine().attachCanvas;
+}
+
+/** Ref callback for a side slice canvas of a 3D lattice (xz or yz). */
+export function useSideCanvas(axis: 'xz' | 'yz'): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
+  return useEngine().attachSide[axis];
+}
+
+/** Ref callback for the canvas of the 3D view. */
+export function useVolumeCanvas(): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
+  return useEngine().attachVolumeCanvas;
 }

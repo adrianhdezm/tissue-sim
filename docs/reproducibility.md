@@ -22,6 +22,31 @@ Bitwise identity across *versions* is not promised. Any change to the RNG consum
 to the floating-point evaluation order changes trajectories. Such a change must update
 the determinism fixture in the same commit, which makes it visible in review.
 
+## Regression guards
+
+Two further checks make sure that refactoring and new features never change an existing
+result.
+
+* **Golden digests** (`crates/tissue-sim-core/tests/golden.rs`). For each case,
+  `tissue_sim_core::regression::RunDigest` records the state digest after
+  initialisation, the state digest and the accepted count after a short run, and a digest
+  of the measurement rows (raw, annealed and morphogenesis). Those rows are the ones the
+  CLI writes to its CSV files, so a change in any measured value fails the test too.
+  * `tests/fixtures/golden_options.json` covers every option of the engine on small
+    lattices: neighbourhoods, boundaries, medium nucleation, per-type areas, typing by
+    position, equilibration overrides, T = 0, regions and morphogenesis. It runs in
+    `cargo test` and, under Node, in the WebAssembly tests.
+  * `tests/fixtures/golden_projects.json` covers every project in `projects/`, each
+    initialised in full. CI runs it in release mode:
+    `cargo test --release -p tissue-sim-core --test golden -- --ignored`.
+  * `cargo run --release -p tissue-sim-core --example golden -- --all` prints the
+    current digests next to the stored ones. `--write` stores new ones. Use it only for
+    a deliberate physics change, and say why in the commit.
+* **Byte-identical CLI outputs** (`scripts/compare-cli-outputs.sh BASE CAND [MCS]`).
+  The script runs every example project with two builds of the CLI. It compares every
+  output file (CSV, JSON snapshots, PNG, SVG, `project.yaml`) byte for byte, and
+  `metadata.json` without its timings, commit and version.
+
 ## Records written with every run
 
 `project.yaml` is the complete project as it was run, with every default filled in and
@@ -33,11 +58,14 @@ every command-line override applied. It is enough to rerun:
 * the software version and git commit (marked `-dirty` for uncommitted builds)
 * the project name, its `reference` (if any) and the seed
 * every implementation convention
+* the lattice: dimension, size, per-axis boundary conditions, neighbour and proposal
+  orders, the neighbour lookup used and its memory, and whether the initial condition
+  was tiled or read from a PIF file (copied into the run directory as `initial.pif`)
 * the sample times, the final state digest, the platform and the timings
 
 `measurements_raw.csv` and `measurements_annealed.csv` hold every observable at every
 sample time. `snapshots/*.json` hold the complete lattices (raw and annealed) at the
-snapshot times. `fits.json` holds the logarithmic fits when the project asks for them
+snapshot times (`snapshots/*.tsnap`, a binary encoding, for 3D runs). `fits.json` holds the logarithmic fits when the project asks for them
 (`analysis.log_fits`). The figures can be regenerated from these files alone with
 `tissue-sim figures DIR`, and sweep summaries with `tissue-sim summarize DIR`.
 

@@ -3,9 +3,10 @@
 //! # One attempt
 //!
 //! 1. Draw a target site `s` uniformly from all lattice sites.
-//! 2. Draw a direction `d` uniformly from the neighbourhood offsets; the source site is
-//!    `s + d` (uniform proposal over neighbour directions; Graner & Glazier only
-//!    states that a site may flip "only to a spin belonging to one of its neighbors").
+//! 2. Draw a direction `d` uniformly from the proposal offsets (by default the bond
+//!    offsets); the source site is `s + d` (uniform proposal over neighbour directions;
+//!    Graner & Glazier only state that a site may flip "only to a spin belonging to one
+//!    of its neighbors").
 //!    With a medium-nucleation probability p > 0, a uniform draw first decides whether
 //!    the attempt proposes the medium spin instead (probability p; nucleation of
 //!    medium-filled vacancies, Glazier & Graner 1993, Sec. II A 2); otherwise the
@@ -39,10 +40,11 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::Rng;
 
-use crate::cell::{CellId, CellType, Cells};
-use crate::hamiltonian::{AdhesionMatrix, adhesion_delta, adhesion_delta_over, area_delta};
+use crate::cell::{CellId, Cells};
+use crate::hamiltonian::{ContactTable, adhesion_delta_over, area_delta};
 use crate::lattice::Lattice;
-use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
+use crate::model::watchers::{CellWatcher, Trackers};
+use crate::neighborhood::{Bonds, Lookup, MAX_NEIGHBORS, NO_NEIGHBOR, Neighbors};
 
 /// Random-number generator used by every simulation.
 pub type SimRng = ChaCha8Rng;
@@ -108,7 +110,7 @@ pub fn accept(delta: f64, temperature: f64, rng: &mut impl Rng) -> bool {
 pub(crate) struct Parameters {
     pub temperature: f64,
     pub lambda_area: f64,
-    pub adhesion: AdhesionMatrix,
+    pub contact: ContactTable,
     pub medium_nucleation_probability: f64,
 }
 
@@ -118,18 +120,22 @@ impl Parameters {
         Self {
             temperature: config.temperature,
             lambda_area: config.lambda_area,
-            adhesion: config.adhesion_matrix,
+            contact: config.adhesion_matrix.table(),
             medium_nucleation_probability: config.medium_nucleation_probability,
         }
     }
 }
 
-/// Lattice, cell metadata and neighbour table: everything the dynamics mutates or reads.
+/// Lattice, cell metadata, neighbour table and cell watchers: everything the dynamics
+/// mutates or reads.
 #[derive(Clone, Debug)]
 pub(crate) struct State {
     pub lattice: Lattice,
     pub cells: Cells,
-    pub neighbors: NeighborTable,
+    pub neighbors: Neighbors,
+    /// Per-cell quantities beyond the area, kept up to date by every accepted copy (empty
+    /// unless an extension needs them).
+    pub trackers: Trackers,
 }
 
 /// Result of one copy attempt.
@@ -151,12 +157,12 @@ impl State {
     /// Total local energy change of copying `new` into `site` (currently `old`).
     #[inline]
     pub fn delta_energy(&self, params: &Parameters, site: usize, old: CellId, new: CellId) -> f64 {
-        adhesion_delta(
+        let mut buf = [0; MAX_NEIGHBORS];
+        adhesion_delta_over(
             &self.lattice,
             &self.cells,
-            &self.neighbors,
-            &params.adhesion,
-            site,
+            self.neighbors.of(site, &mut buf),
+            &params.contact,
             old,
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new)
@@ -170,6 +176,18 @@ impl State {
         self.cells.transfer_site(old, new);
     }
 
+    /// Writes `new` into `site` and updates every watcher as well (used outside the hot
+    /// loop: steppables and tests).
+    pub fn apply_copy_tracked(&mut self, site: usize, new: CellId) {
+        if !self.trackers.is_empty() {
+            let old = self.lattice.get(site);
+            let mut buf = [0; MAX_NEIGHBORS];
+            self.trackers
+                .on_copy(&self.lattice, self.neighbors.of(site, &mut buf), old, new);
+        }
+        self.apply_copy(site, new);
+    }
+
     /// One Metropolis copy attempt.
     #[inline]
     pub fn attempt(&mut self, params: &Parameters, rng: &mut SimRng) -> AttemptOutcome {
@@ -179,22 +197,111 @@ impl State {
     /// One Metropolis copy attempt with an extra coupling (domain restriction and a
     /// potential-energy term). With [`Uncoupled`] this compiles to exactly the plain
     /// attempt: the same arithmetic and the same random numbers.
-    #[inline]
     pub fn attempt_with<C: Coupling>(
         &mut self,
         params: &Parameters,
         coupling: &C,
         rng: &mut SimRng,
     ) -> AttemptOutcome {
+        self.dispatch(params, coupling, rng, 1).1
+    }
+
+    /// Runs `attempts` attempts and returns how many were accepted.
+    pub fn run(&mut self, params: &Parameters, rng: &mut SimRng, attempts: u64) -> u64 {
+        self.run_with(params, &Uncoupled, rng, attempts)
+    }
+
+    /// [`State::run`] with a coupling.
+    pub fn run_with<C: Coupling>(
+        &mut self,
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+        attempts: u64,
+    ) -> u64 {
+        self.dispatch(params, coupling, rng, attempts).0
+    }
+
+    /// Runs `attempts` attempts with the loop compiled for this state's lookup strategy
+    /// and proposal map; returns the accepted count and the last outcome.
+    fn dispatch<C: Coupling>(
+        &mut self,
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+        attempts: u64,
+    ) -> (u64, AttemptOutcome) {
+        // The lookup is immutable and shared: cloning it clones `Arc`s, once per call.
+        let bonds = self.neighbors.bonds().clone();
+        let map = self.neighbors.proposal_map().clone();
+        let count = self.neighbors.proposal_count() as u32;
+        match (&bonds, map.is_empty()) {
+            (Bonds::Table(t), true) => {
+                self.run_in::<C, _, false>(t, &map, count, params, coupling, rng, attempts)
+            }
+            (Bonds::Table(t), false) => {
+                self.run_in::<C, _, true>(t, &map, count, params, coupling, rng, attempts)
+            }
+            (Bonds::Offsets(t), true) => {
+                self.run_in::<C, _, false>(t, &map, count, params, coupling, rng, attempts)
+            }
+            (Bonds::Offsets(t), false) => {
+                self.run_in::<C, _, true>(t, &map, count, params, coupling, rng, attempts)
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_in<C: Coupling, L: Lookup, const MAPPED: bool>(
+        &mut self,
+        lookup: &L,
+        map: &[u8],
+        proposals: u32,
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+        attempts: u64,
+    ) -> (u64, AttemptOutcome) {
+        let mut buf = [0u32; MAX_NEIGHBORS];
+        let mut accepted = 0;
+        let mut last = AttemptOutcome::SameCell;
+        for _ in 0..attempts {
+            last = self.attempt_in::<C, L, MAPPED>(
+                lookup, map, proposals, &mut buf, params, coupling, rng,
+            );
+            if last == AttemptOutcome::Accepted {
+                accepted += 1;
+            }
+        }
+        (accepted, last)
+    }
+
+    /// One attempt (see the module documentation).
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn attempt_in<C: Coupling, L: Lookup, const MAPPED: bool>(
+        &mut self,
+        lookup: &L,
+        map: &[u8],
+        proposals: u32,
+        buf: &mut [u32; MAX_NEIGHBORS],
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+    ) -> AttemptOutcome {
         let target = uniform_below(rng, self.lattice.len() as u32) as usize;
-        let around = self.neighbors.of(target);
+        let around = lookup.around(target, buf);
         let nucleate = params.medium_nucleation_probability > 0.0
             && uniform_unit(rng) < params.medium_nucleation_probability;
         let new = if nucleate {
             CellId::MEDIUM
         } else {
-            let direction = uniform_below(rng, self.neighbors.size() as u32) as usize;
-            let source = around[direction];
+            let direction = uniform_below(rng, proposals) as usize;
+            let source = if MAPPED {
+                around[map[direction] as usize]
+            } else {
+                around[direction]
+            };
             if source == NO_NEIGHBOR {
                 return AttemptOutcome::NoNeighbor;
             }
@@ -211,59 +318,41 @@ impl State {
             &self.lattice,
             &self.cells,
             around,
-            &params.adhesion,
+            &params.contact,
             old,
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new);
         if C::ACTIVE {
-            delta += coupling.delta(target, self.cells.cell_type(old), self.cells.cell_type(new));
+            delta += coupling.delta(self, target, around, old, new);
         }
         if accept(delta, params.temperature, rng) {
+            if C::ACTIVE && !self.trackers.is_empty() {
+                self.trackers.on_copy(&self.lattice, around, old, new);
+            }
             self.apply_copy(target, new);
             AttemptOutcome::Accepted
         } else {
             AttemptOutcome::Rejected
         }
     }
-
-    /// Runs `attempts` attempts and returns how many were accepted.
-    pub fn run(&mut self, params: &Parameters, rng: &mut SimRng, attempts: u64) -> u64 {
-        self.run_with(params, &Uncoupled, rng, attempts)
-    }
-
-    /// [`State::run`] with a coupling.
-    pub fn run_with<C: Coupling>(
-        &mut self,
-        params: &Parameters,
-        coupling: &C,
-        rng: &mut SimRng,
-        attempts: u64,
-    ) -> u64 {
-        let mut accepted = 0;
-        for _ in 0..attempts {
-            if self.attempt_with(params, coupling, rng) == AttemptOutcome::Accepted {
-                accepted += 1;
-            }
-        }
-        accepted
-    }
 }
 
-/// Extra terms that couple the copy dynamics to other sub-models (the morphogenesis
-/// extension): a restriction of the sites cells may occupy, and a potential energy
-/// that depends on the type occupying a site.
-pub trait Coupling {
+/// Extra parts that couple the copy dynamics to a model (see the `model` module):
+/// constraints on the sites a copy may write, and energy terms beyond the core
+/// Hamiltonian.
+pub(crate) trait Coupling {
     /// Whether the coupling does anything; `false` removes it at compile time.
     const ACTIVE: bool;
     /// Whether a copy into `site` is allowed.
     fn allows(&self, site: usize) -> bool;
-    /// Energy change of replacing a cell of type `old` by one of type `new` at `site`.
-    fn delta(&self, site: usize, old: CellType, new: CellType) -> f64;
+    /// Energy change, beyond the core Hamiltonian, of copying `new` into `site`
+    /// (currently `old`); `around` are the bond neighbours of `site`.
+    fn delta(&self, state: &State, site: usize, around: &[u32], old: CellId, new: CellId) -> f64;
 }
 
 /// No coupling: the plain Cellular Potts dynamics.
 #[derive(Clone, Copy, Debug)]
-pub struct Uncoupled;
+pub(crate) struct Uncoupled;
 
 impl Coupling for Uncoupled {
     const ACTIVE: bool = false;
@@ -272,7 +361,7 @@ impl Coupling for Uncoupled {
         true
     }
     #[inline(always)]
-    fn delta(&self, _site: usize, _old: CellType, _new: CellType) -> f64 {
+    fn delta(&self, _: &State, _: usize, _: &[u32], _: CellId, _: CellId) -> f64 {
         0.0
     }
 }

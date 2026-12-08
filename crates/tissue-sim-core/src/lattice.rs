@@ -1,8 +1,77 @@
-//! Square lattice stored as a contiguous row-major array of cell identifiers.
+//! Square (2D) or cubic (3D) lattice stored as a contiguous array of cell identifiers.
 
 use crate::cell::CellId;
+use crate::neighborhood::Boundaries;
 
-/// A `width × height` square lattice. Site `(x, y)` lives at index `y * width + x`.
+/// Dimensions and boundary conditions of a lattice, shared by every module that needs
+/// coordinates. Site `(x, y, z)` lives at index `(z · height + y) · width + x`; with
+/// `depth = 1` this is the row-major 2D index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    /// Columns (x).
+    pub width: u32,
+    /// Rows (y).
+    pub height: u32,
+    /// Layers (z); 1 in 2D.
+    pub depth: u32,
+    /// Boundary condition per axis.
+    pub boundaries: Boundaries,
+}
+
+impl Geometry {
+    /// A geometry (callers keep every dimension ≥ 1).
+    pub const fn new(width: u32, height: u32, depth: u32, boundaries: Boundaries) -> Self {
+        Self {
+            width,
+            height,
+            depth,
+            boundaries,
+        }
+    }
+
+    /// 3 if `depth > 1`, else 2.
+    #[inline]
+    pub const fn dim(&self) -> u32 {
+        if self.depth > 1 { 3 } else { 2 }
+    }
+
+    /// `[width, height, depth]`.
+    #[inline]
+    pub const fn dims(&self) -> [u32; 3] {
+        [self.width, self.height, self.depth]
+    }
+
+    /// Number of sites.
+    #[inline]
+    pub const fn len(&self) -> usize {
+        self.width as usize * self.height as usize * self.depth as usize
+    }
+
+    /// Whether the lattice has no site (never for a validated configuration).
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Index of `(x, y, z)`.
+    #[inline]
+    pub const fn index(&self, x: u32, y: u32, z: u32) -> usize {
+        (z as usize * self.height as usize + y as usize) * self.width as usize + x as usize
+    }
+
+    /// Coordinates `(x, y, z)` of an index.
+    #[inline]
+    pub const fn coords3(&self, index: usize) -> (u32, u32, u32) {
+        let w = self.width as usize;
+        let plane = w * self.height as usize;
+        let z = index / plane;
+        let r = index - z * plane;
+        ((r % w) as u32, (r / w) as u32, z as u32)
+    }
+}
+
+/// A `width × height × depth` lattice (`depth = 1` in 2D). Site `(x, y)` of a 2D lattice
+/// lives at index `y * width + x`.
 ///
 /// External code can only read the lattice; all writes go through the simulation so that
 /// cell areas and other invariants stay consistent.
@@ -10,16 +79,83 @@ use crate::cell::CellId;
 pub struct Lattice {
     width: u32,
     height: u32,
+    depth: u32,
     sites: Vec<CellId>,
 }
 
 impl Lattice {
-    /// A lattice filled with medium.
+    /// A 2D lattice filled with medium.
+    #[cfg(test)]
     pub(crate) fn new(width: u32, height: u32) -> Self {
+        Self::new3(width, height, 1)
+    }
+
+    /// A lattice filled with medium.
+    pub(crate) fn new3(width: u32, height: u32, depth: u32) -> Self {
         Self {
             width,
             height,
-            sites: vec![CellId::MEDIUM; width as usize * height as usize],
+            depth,
+            sites: vec![CellId::MEDIUM; width as usize * height as usize * depth as usize],
+        }
+    }
+
+    /// Number of layers (1 in 2D).
+    #[inline]
+    pub fn depth(&self) -> u32 {
+        self.depth
+    }
+
+    /// 3 if `depth > 1`, else 2.
+    #[inline]
+    pub fn dim(&self) -> u32 {
+        if self.depth > 1 { 3 } else { 2 }
+    }
+
+    /// Index of `(x, y, z)`.
+    #[inline]
+    pub fn index3(&self, x: u32, y: u32, z: u32) -> usize {
+        debug_assert!(x < self.width && y < self.height && z < self.depth);
+        (z as usize * self.height as usize + y as usize) * self.width as usize + x as usize
+    }
+
+    /// Coordinates `(x, y, z)` of an index.
+    #[inline]
+    pub fn coords3(&self, index: usize) -> (u32, u32, u32) {
+        let w = self.width as usize;
+        let plane = w * self.height as usize;
+        let z = index / plane;
+        let r = index - z * plane;
+        ((r % w) as u32, (r / w) as u32, z as u32)
+    }
+
+    /// Site indices of the slice perpendicular to `axis` (0 = x, 1 = y, 2 = z) at `at`
+    /// (clamped to the lattice), in the row order of [`SimulationSnapshot::slice`]: rows
+    /// (y, x) for z, (z, x) for y and (z, y) for x.
+    ///
+    /// [`SimulationSnapshot::slice`]: crate::snapshot::SimulationSnapshot::slice
+    pub fn slice_indices(&self, axis: usize, at: u32) -> Vec<usize> {
+        let (w, h, d) = (self.width, self.height, self.depth);
+        match axis {
+            2 => {
+                let z = at.min(d - 1) as usize;
+                let plane = w as usize * h as usize;
+                (z * plane..(z + 1) * plane).collect()
+            }
+            1 => {
+                let y = at.min(h - 1);
+                (0..d)
+                    .flat_map(|z| (0..w).map(move |x| (z, x)))
+                    .map(|(z, x)| self.index3(x, y, z))
+                    .collect()
+            }
+            _ => {
+                let x = at.min(w - 1);
+                (0..d)
+                    .flat_map(|z| (0..h).map(move |y| (z, y)))
+                    .map(|(z, y)| self.index3(x, y, z))
+                    .collect()
+            }
         }
     }
 
@@ -47,14 +183,15 @@ impl Lattice {
         self.sites.is_empty()
     }
 
-    /// Row-major index of `(x, y)`.
+    /// Index of `(x, y)` in the first layer (the row-major index in 2D).
     #[inline]
     pub fn index(&self, x: u32, y: u32) -> usize {
         debug_assert!(x < self.width && y < self.height);
         y as usize * self.width as usize + x as usize
     }
 
-    /// Coordinates `(x, y)` of a row-major index.
+    /// Coordinates `(x, y)` of a 2D row-major index (in 3D, `y` runs on across layers;
+    /// use [`Lattice::coords3`]).
     #[inline]
     pub fn coords(&self, index: usize) -> (u32, u32) {
         let w = self.width as usize;
@@ -90,6 +227,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn slice_indices_follow_the_snapshot_row_order() {
+        let lattice = Lattice::new3(4, 3, 2);
+        let coords = |axis, at| -> Vec<(u32, u32, u32)> {
+            lattice
+                .slice_indices(axis, at)
+                .into_iter()
+                .map(|s| lattice.coords3(s))
+                .collect()
+        };
+        assert_eq!(coords(2, 1)[..2], [(0, 0, 1), (1, 0, 1)]);
+        assert_eq!(coords(2, 1).len(), 12);
+        assert_eq!(
+            coords(1, 2)[..5],
+            [(0, 2, 0), (1, 2, 0), (2, 2, 0), (3, 2, 0), (0, 2, 1)]
+        );
+        assert_eq!(
+            coords(0, 9)[..4],
+            [(3, 0, 0), (3, 1, 0), (3, 2, 0), (3, 0, 1)]
+        );
+    }
+
+    #[test]
     fn index_and_coords_roundtrip() {
         let lattice = Lattice::new(7, 5);
         assert_eq!(lattice.len(), 35);
@@ -99,6 +258,22 @@ mod tests {
             assert_eq!(lattice.index(x, y), i);
         }
         assert_eq!(lattice.index(3, 2), 2 * 7 + 3);
+    }
+
+    #[test]
+    fn three_d_index_and_coords_roundtrip() {
+        let lattice = Lattice::new3(5, 4, 3);
+        let g = Geometry::new(5, 4, 3, Boundaries::default());
+        assert_eq!(lattice.len(), 60);
+        for i in 0..lattice.len() {
+            let (x, y, z) = lattice.coords3(i);
+            assert_eq!(lattice.index3(x, y, z), i);
+            assert_eq!(g.coords3(i), (x, y, z));
+            assert_eq!(g.index(x, y, z), i);
+        }
+        assert_eq!(lattice.index3(2, 1, 2), (2 * 4 + 1) * 5 + 2);
+        // The first layer keeps the 2D indices.
+        assert_eq!(lattice.index3(3, 2, 0), lattice.index(3, 2));
     }
 
     #[test]

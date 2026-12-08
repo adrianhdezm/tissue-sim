@@ -5,7 +5,9 @@
 
 #![cfg(target_arch = "wasm32")]
 
-use tissue_sim_wasm::{TissueSimulation, default_project, parse_project, project_to_yaml};
+use tissue_sim_wasm::{
+    TissueSimulation, default_project, parse_project, project_to_yaml, validate_project,
+};
 use wasm_bindgen_test::*;
 
 const CONFIG: &str = include_str!("../../tissue-sim-core/tests/fixtures/determinism_config.json");
@@ -107,4 +109,117 @@ fn projects_round_trip_between_yaml_and_json() {
     assert_eq!(default["version"], 1);
     assert!(parse_project("name: x\nsimulation:\n  temprature: 3\n").is_err());
     assert!(project_to_yaml("{\"name\": \"\"}").is_err());
+}
+
+#[wasm_bindgen_test]
+fn matches_native_golden_digests() {
+    // The option-coverage cases of the native golden test: the WebAssembly build must
+    // reproduce every digest, including the measured values.
+    let doc: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tissue-sim-core/tests/fixtures/golden_options.json"
+    ))
+    .unwrap();
+    for case in doc["cases"].as_array().unwrap() {
+        let config = serde_json::from_value(case["simulation"].clone()).unwrap();
+        let got = tissue_sim_core::regression::RunDigest::compute(
+            config,
+            case["run_mcs"].as_u64().unwrap(),
+        )
+        .unwrap();
+        let expected: tissue_sim_core::regression::RunDigest =
+            serde_json::from_value(case["expected"].clone()).unwrap();
+        assert_eq!(got, expected, "{}", case["name"]);
+    }
+}
+
+#[wasm_bindgen_test]
+fn slices_a_3d_lattice_and_enforces_the_browser_limit() {
+    let mut config: serde_json::Value = serde_json::from_str(CONFIG).unwrap();
+    config["width"] = 12.into();
+    config["height"] = 10.into();
+    config["depth"] = 8.into();
+    config["target_cell_area"] = 27.into();
+    config["initialization"]["cell_count"] = 8.into();
+    let sim = TissueSimulation::new(&config.to_string()).unwrap();
+    assert_eq!(sim.depth(), 8);
+    let full = sim.get_lattice().to_vec();
+    let xy = sim.get_slice(2, 3).to_vec();
+    assert_eq!(xy, full[3 * 120..4 * 120]);
+    let xz = sim.get_slice(1, 4).to_vec();
+    assert_eq!(xz.len(), 12 * 8);
+    assert_eq!(xz[2 * 12 + 5], full[(2 * 10 + 4) * 12 + 5]);
+    let yz = sim.get_slice(0, 7).to_vec();
+    assert_eq!(yz.len(), 10 * 8);
+    assert_eq!(yz[6 * 10 + 9], full[(6 * 10 + 9) * 12 + 7]);
+    // Out-of-range positions are clamped to the last slice.
+    assert_eq!(sim.get_slice(2, 99).to_vec(), full[7 * 120..]);
+    assert!(sim.get_field_slice("activator", 2, 0).is_none());
+
+    config["width"] = 129.into();
+    config["height"] = 128.into();
+    config["depth"] = 128.into();
+    assert!(TissueSimulation::new(&config.to_string()).is_err());
+    config["width"] = 128.into();
+    assert!(TissueSimulation::new(&config.to_string()).is_ok());
+}
+
+#[wasm_bindgen_test]
+fn loads_the_cickovski_2005_projects() {
+    // The web app imports every case-study project; the 2D ones must also match the
+    // native golden digests (the 3D ones are too slow for a debug WebAssembly test).
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tissue-sim-core/tests/fixtures/golden_projects.json"
+    ))
+    .unwrap();
+    let projects = [
+        (
+            "2d",
+            include_str!("../../../projects/cickovski-2005/cickovski-2005-limb-2d.yaml"),
+        ),
+        (
+            "2d-no-apical-zone",
+            include_str!(
+                "../../../projects/cickovski-2005/cickovski-2005-limb-2d-no-apical-zone.yaml"
+            ),
+        ),
+        (
+            "3d",
+            include_str!("../../../projects/cickovski-2005/cickovski-2005-limb-3d.yaml"),
+        ),
+        (
+            "3d-no-apical-zone",
+            include_str!(
+                "../../../projects/cickovski-2005/cickovski-2005-limb-3d-no-apical-zone.yaml"
+            ),
+        ),
+    ];
+    for (variant, yaml) in projects {
+        let json = parse_project(yaml).unwrap();
+        validate_project(&json).unwrap();
+        if variant.starts_with("3d") {
+            continue;
+        }
+        let path = format!("projects/cickovski-2005/cickovski-2005-limb-{variant}.yaml");
+        let case = golden["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["project"] == path.as_str())
+            .unwrap();
+        let project: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut sim = TissueSimulation::new(&project["simulation"].to_string()).unwrap();
+        while !sim.advance_initialization(1e6).unwrap() {}
+        assert_eq!(
+            sim.state_hash(),
+            case["expected"]["hash_after_init"],
+            "{variant}"
+        );
+        sim.step(case["run_mcs"].as_f64().unwrap()).unwrap();
+        assert_eq!(
+            sim.state_hash(),
+            case["expected"]["hash_after_run"],
+            "{variant}"
+        );
+        assert_eq!(sim.type_names(), ["non_condensing", "condensing"]);
+    }
 }

@@ -19,6 +19,10 @@
 //! 4. **Clock reset.** Attempt and acceptance counters restart at zero; the run
 //!    begins at t = 0 MCS.
 //!
+//! In 3D the aggregate is a cube of side `round(∛(N·V))` (or the `region` box), cut into
+//! `L = round(∛N)` jittered slabs along z; slab `l` holds `⌊N/L⌋` or `⌈N/L⌉` cells and is
+//! tiled like the 2D square (`round(√n)` bands of jittered boxes). Ids run slab by slab.
+//!
 //! All random numbers come from the simulation's single seeded stream, in the order above.
 
 use rand_chacha::rand_core::{Rng, SeedableRng};
@@ -28,7 +32,7 @@ use crate::config::{Side, SimulationConfig};
 use crate::error::Result;
 use crate::lattice::Lattice;
 use crate::monte_carlo::{SimRng, State, uniform_unit};
-use crate::neighborhood::NeighborTable;
+use crate::neighborhood::Neighbors;
 use crate::simulation::Simulation;
 
 /// Number of horizontal bands used to tile `cell_count` cells.
@@ -61,8 +65,91 @@ fn partition(length: u32, parts: u32, jitter: f64, rng: &mut impl Rng) -> Vec<u3
     cuts
 }
 
+/// Slabs of a 3D box tiling of `cell_count` cells: `round(∛N)`, clamped to the box depth.
+fn slab_count(cell_count: u32, depth: u32) -> u32 {
+    ((cell_count as f64).cbrt().round() as u32).clamp(1, cell_count.max(1).min(depth.max(1)))
+}
+
+/// Bands of one slab of `cells` cells: `round(√n)`, clamped to the box height.
+fn slab_row_count(cells: u32, height: u32) -> u32 {
+    ((cells as f64).sqrt().round() as u32).clamp(1, cells.max(1).min(height.max(1)))
+}
+
+/// Whether `cell_count` cells can be tiled into `region` (3D) with boxes of at least one
+/// site.
+pub(crate) fn box_tiling_fits(cell_count: u32, region: crate::config::Region) -> bool {
+    let layers = slab_count(cell_count, region.layers());
+    let largest = cell_count.div_ceil(layers);
+    let rows = slab_row_count(largest, region.height);
+    cell_count >= 1 && largest.div_ceil(rows) <= region.width && layers <= region.layers()
+}
+
+/// The 3D box tiling of step 1 (see the module documentation).
+fn tile_box(config: &SimulationConfig, lattice: &mut Lattice, rng: &mut impl Rng) {
+    let init = &config.initialization;
+    let n = init.cell_count;
+    let rect = config.aggregate_rect();
+    let layers = slab_count(n, rect.layers());
+    let (base, extra) = (n / layers, n % layers);
+    let slab_cuts = partition(rect.layers(), layers, init.size_jitter, rng);
+    let mut next_id = 1u32;
+    for l in 0..layers {
+        let in_slab = base + u32::from(l < extra);
+        let rows = slab_row_count(in_slab, rect.height);
+        let (row_base, row_extra) = (in_slab / rows, in_slab % rows);
+        let row_cuts = partition(rect.height, rows, init.size_jitter, rng);
+        for r in 0..rows {
+            let columns = row_base + u32::from(r < row_extra);
+            let col_cuts = partition(rect.width, columns, init.size_jitter, rng);
+            for c in 0..columns as usize {
+                let id = CellId::new(next_id);
+                for z in slab_cuts[l as usize]..slab_cuts[l as usize + 1] {
+                    for y in row_cuts[r as usize]..row_cuts[r as usize + 1] {
+                        for x in col_cuts[c]..col_cuts[c + 1] {
+                            let index = lattice.index3(rect.x + x, rect.y + y, rect.z + z);
+                            lattice.set(index, id);
+                        }
+                    }
+                }
+                next_id += 1;
+            }
+        }
+    }
+}
+
 /// Builds the tiled aggregate (step 1: the centred square, or `initialization.region`) with every cell of the equilibration type.
 pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rng) -> State {
+    let mut lattice = Lattice::new3(config.width, config.height, config.depth);
+    if config.is_3d() {
+        tile_box(config, &mut lattice, rng);
+    } else {
+        tile_rectangle(config, &mut lattice, rng);
+    }
+    let n = config.initialization.cell_count;
+    let mut cells = Cells::new(
+        n,
+        config.equilibration_type(),
+        config.target_area(config.equilibration_type()),
+    );
+    for &id in lattice.sites() {
+        cells.add_site(id);
+    }
+    let neighbors = Neighbors::new(
+        &config.geometry(),
+        config.bond_order(),
+        config.proposal_order(),
+        config.neighbor_lookup,
+    );
+    State {
+        lattice,
+        cells,
+        neighbors,
+        trackers: Default::default(),
+    }
+}
+
+/// The 2D tiling of step 1.
+fn tile_rectangle(config: &SimulationConfig, lattice: &mut Lattice, rng: &mut impl Rng) {
     let init = &config.initialization;
     let n = init.cell_count;
     let rect = config.aggregate_rect();
@@ -73,7 +160,6 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
     let (base, extra) = (n / rows, n % rows);
     let (x0, y0) = (rect.x, rect.y);
 
-    let mut lattice = Lattice::new(config.width, config.height);
     let row_cuts = partition(rect.height, rows, init.size_jitter, rng);
     let mut next_id = 1u32;
     for r in 0..rows {
@@ -90,43 +176,36 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
             next_id += 1;
         }
     }
-
-    let mut cells = Cells::new(
-        n,
-        init.equilibration_cell_type,
-        config.target_area(init.equilibration_cell_type),
-    );
-    for &id in lattice.sites() {
-        cells.add_site(id);
-    }
-    let neighbors = NeighborTable::new(
-        config.width,
-        config.height,
-        config.neighborhood,
-        config.boundary_condition,
-    );
-    State {
-        lattice,
-        cells,
-        neighbors,
-    }
 }
 
-/// Step 3: assigns exactly `round(dark_fraction · N)` dark cells via a Fisher–Yates shuffle.
-pub(crate) fn assign_types(cells: &mut Cells, dark_fraction: f64, rng: &mut impl Rng) {
+/// Step 3: shuffles the cells (Fisher–Yates) and gives the first `round(F₁·N)` of them the
+/// first type, the next `round(F₂·N) − round(F₁·N)` the second, and so on, with Fₖ the
+/// cumulative fraction of the first k types. With two types and fractions (f, 1 − f)
+/// this is exactly `round(f · N)` cells of the first type.
+pub(crate) fn assign_types(cells: &mut Cells, fractions: &[f64], rng: &mut impl Rng) {
     let mut ids: Vec<CellId> = cells.ids().collect();
     for i in (1..ids.len()).rev() {
         let j = crate::monte_carlo::uniform_below(rng, i as u32 + 1) as usize;
         ids.swap(i, j);
     }
-    let dark = (dark_fraction * ids.len() as f64).round() as usize;
-    for (k, &id) in ids.iter().enumerate() {
-        let t = if k < dark {
-            CellType::Dark
+    let n = ids.len();
+    let mut ends = Vec::with_capacity(fractions.len());
+    let mut cumulative = 0.0;
+    for (k, f) in fractions.iter().enumerate() {
+        cumulative += f;
+        let end = if k + 1 == fractions.len() {
+            n
         } else {
-            CellType::Light
+            ((cumulative * n as f64).round() as usize).min(n)
         };
-        cells.set_type(id, t);
+        ends.push(end);
+    }
+    let mut t = 0;
+    for (k, &id) in ids.iter().enumerate() {
+        while t + 1 < ends.len() && k >= ends[t] {
+            t += 1;
+        }
+        cells.set_type(id, CellType::new(t as u8 + 1));
     }
 }
 
@@ -141,11 +220,13 @@ pub(crate) fn assign_types_by_position(
 ) {
     let n = cells.len();
     let (mut sum_x, mut sum_y, mut count) = (vec![0u64; n], vec![0u64; n], vec![0u64; n]);
+    let mut sum_z = vec![0u64; n];
     for (i, id) in lattice.sites().iter().enumerate() {
-        let (x, y) = lattice.coords(i);
+        let (x, y, z) = lattice.coords3(i);
         let k = id.index();
         sum_x[k] += x as u64;
         sum_y[k] += y as u64;
+        sum_z[k] += z as u64;
         count[k] += 1;
     }
     // Distance from the light side, as an exact rational compared by cross-multiplication.
@@ -157,6 +238,8 @@ pub(crate) fn assign_types_by_position(
             Side::Bottom => ((lattice.height() as u64 - 1) * c - sum_y[k], c),
             Side::Left => (sum_x[k], c),
             Side::Right => ((lattice.width() as u64 - 1) * c - sum_x[k], c),
+            Side::Front => (sum_z[k], c),
+            Side::Back => ((lattice.depth() as u64 - 1) * c - sum_z[k], c),
         }
     };
     let mut ids: Vec<CellId> = cells.ids().collect();
@@ -193,6 +276,12 @@ impl Initializer {
     /// Validates the configuration and builds the tiled homotypic aggregate.
     pub fn new(config: SimulationConfig) -> Result<Self> {
         config.validate()?;
+        if config.initialization.pif.is_some() {
+            return Err(crate::error::SimulationError::invalid(
+                "initialization.pif",
+                "the PIF file must be read by the caller and passed to `Initializer::from_layout`",
+            ));
+        }
         let mut rng = SimRng::seed_from_u64(config.seed);
         let state = tile_square_aggregate(&config, &mut rng);
         let total = config.initialization.equilibration_mcs as u64 * config.attempts_per_mcs();
@@ -202,6 +291,56 @@ impl Initializer {
             simulation,
             total,
             remaining: total,
+        })
+    }
+
+    /// Builds the initial condition from a PIF layout ([`crate::pif::parse`]): the cells,
+    /// their types and their target areas as given, with no tiling, equilibration or
+    /// typing. The random stream starts unused at t = 0.
+    pub fn from_layout(config: SimulationConfig, layout: crate::pif::Layout) -> Result<Self> {
+        config.validate()?;
+        if layout.sites.len() != config.geometry().len() {
+            return Err(crate::error::SimulationError::invalid(
+                "initialization.pif",
+                "was read for another lattice size",
+            ));
+        }
+        let rng = SimRng::seed_from_u64(config.seed);
+        let mut lattice = Lattice::new3(config.width, config.height, config.depth);
+        for (s, &id) in layout.sites.iter().enumerate() {
+            lattice.set(s, CellId::new(id));
+        }
+        let first = layout.types[0];
+        let mut cells = Cells::new(layout.cell_count(), first, config.target_area(first));
+        for (k, &t) in layout.types.iter().enumerate() {
+            let id = CellId::new(k as u32 + 1);
+            cells.set_type(id, t);
+            cells.set_target_area(id, config.target_area(t));
+        }
+        for &id in lattice.sites() {
+            cells.add_site(id);
+        }
+        let neighbors = Neighbors::new(
+            &config.geometry(),
+            config.bond_order(),
+            config.proposal_order(),
+            config.neighbor_lookup,
+        );
+        let state = State {
+            lattice,
+            cells,
+            neighbors,
+            trackers: Default::default(),
+        };
+        let mut simulation = Simulation::from_parts(config, state, rng);
+        simulation.begin_sorting();
+        simulation
+            .verify_invariants()
+            .map_err(|e| crate::error::SimulationError::invalid("initialization.pif", e))?;
+        Ok(Self {
+            simulation,
+            total: 0,
+            remaining: 0,
         })
     }
 
@@ -234,6 +373,10 @@ impl Initializer {
 
     /// Completes equilibration, assigns cell types and resets the clock to t = 0.
     pub fn finish(mut self) -> Simulation {
+        if self.simulation.config().initialization.pif.is_some() {
+            // Built by `from_layout`: already typed and at t = 0.
+            return self.simulation;
+        }
         self.advance(self.remaining);
         self.simulation.begin_sorting();
         self.simulation
@@ -314,13 +457,13 @@ mod tests {
     fn typing_assigns_exact_fraction() {
         let mut cells = Cells::new(1024, CellType::Dark, 40);
         let mut rng = SimRng::seed_from_u64(5);
-        assign_types(&mut cells, 0.5, &mut rng);
+        assign_types(&mut cells, &[0.5, 0.5], &mut rng);
         let dark = cells
             .ids()
             .filter(|&id| cells.cell_type(id) == CellType::Dark)
             .count();
         assert_eq!(dark, 512);
-        assign_types(&mut cells, 0.0, &mut rng);
+        assign_types(&mut cells, &[0.0, 1.0], &mut rng);
         assert!(cells.ids().all(|id| cells.cell_type(id) == CellType::Light));
     }
 }

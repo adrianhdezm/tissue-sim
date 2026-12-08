@@ -5,14 +5,28 @@
 
 export type Neighborhood = 'moore' | 'von_neumann';
 export type BoundaryCondition = 'periodic' | 'non_periodic';
+/** Boundary conditions per axis (the engine writes one value when all three agree). */
+export interface AxisBoundaries {
+  x: BoundaryCondition;
+  y: BoundaryCondition;
+  z: BoundaryCondition;
+}
 export type CellTypeName = 'medium' | 'dark' | 'light';
 
 /** Mirror of `tissue_sim_core::SimulationConfig`. */
 export interface SimulationConfig {
   width: number;
   height: number;
-  boundary_condition: BoundaryCondition;
+  /** Lattice layers; omitted or 1 is a 2D lattice, more makes it 3D. */
+  depth?: number;
+  boundary_condition: BoundaryCondition | AxisBoundaries;
   neighborhood: Neighborhood;
+  /** Neighbour order of the bonds (1–4 in 2D, 1–5 in 3D); overrides `neighborhood`. */
+  neighbor_order?: number;
+  /** Neighbour order of copy proposals (at most the bond order). */
+  proposal_neighbor_order?: number;
+  /** Names of the cell types (default `dark`, `light`). */
+  cell_types?: string[];
   seed: number;
   temperature: number;
   lambda_area: number;
@@ -44,7 +58,7 @@ export interface SimulationConfig {
   morphogenesis?: MorphogenesisConfig;
 }
 
-export type Side = 'top' | 'bottom' | 'left' | 'right';
+export type Side = 'top' | 'bottom' | 'left' | 'right' | 'front' | 'back';
 
 /** A value per biological cell type. */
 export interface TypeValues {
@@ -188,7 +202,42 @@ export type WorkerCommand =
   | { type: 'PARSE_PROJECT'; requestId: number; text: string }
   | { type: 'SERIALIZE_PROJECT'; requestId: number; project: Project }
   | { type: 'FRAME_ACK' }
+  /** 3D: which slices frames carry (clamped to the lattice). */
+  | { type: 'SET_SLICE'; position: SlicePosition }
+  /** 3D: the whole lattice, for the 3D view. */
+  | { type: 'REQUEST_VOLUME'; requestId: number }
   | { type: 'DISPOSE' };
+
+/** Slice positions in a 3D lattice: `z` picks the xy slice, `y` the xz and `x` the yz. */
+export interface SlicePosition {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * The two side slices of a 3D frame (the frame's `lattice` is the xy slice at
+ * `position.z`). Rows run along z: `xz` is width × depth, `yz` height × depth.
+ */
+export interface VolumeSlices {
+  depth: number;
+  position: SlicePosition;
+  xz: Uint32Array;
+  yz: Uint32Array;
+  xzFields?: Partial<Record<FieldName, Float32Array>>;
+  yzFields?: Partial<Record<FieldName, Float32Array>>;
+}
+
+/** The whole lattice of a 3D run, index `(z · height + y) · width + x`. */
+export interface VolumePayload {
+  requestId: number;
+  lattice: Uint32Array;
+  cellTypes: Uint8Array;
+  width: number;
+  height: number;
+  depth: number;
+  mcs: number;
+}
 
 // ---------------------------------------------------------------- responses (worker → main)
 
@@ -213,6 +262,8 @@ export interface FramePayload {
   stateHash: string;
   /** Morphogenesis fields sampled at every site (row-major); absent for plain projects. */
   fields?: Partial<Record<FieldName, Float32Array>>;
+  /** 3D only: `lattice` and `fields` hold the xy slice; this holds the other two. */
+  volume?: VolumeSlices;
 }
 
 /** A lattice state kept for replay and video export (taken at whole MCS). */
@@ -235,6 +286,9 @@ export interface SnapshotPayload {
   mcs: number;
   seed: number;
   measurements: Measurements;
+  /** 3D only: the lattice holds every layer, and `sliceZ` is the xy slice on screen. */
+  depth?: number;
+  sliceZ?: number;
 }
 
 export interface ExportPayload {
@@ -256,6 +310,10 @@ export type WorkerResponse =
       engineVersion: string;
       width: number;
       height: number;
+      /** 1 for a 2D lattice. */
+      depth: number;
+      /** Names of the cell types; code `k` (k ≥ 1) is the `k`-th name. */
+      typeNames: string[];
       attemptsPerMcs: number;
       project: Project;
       columns: string[];
@@ -268,6 +326,7 @@ export type WorkerResponse =
   | { type: 'COMPLETED'; mcs: number }
   | ({ type: 'SNAPSHOT' } & SnapshotPayload)
   | ({ type: 'EXPORT' } & ExportPayload)
+  | ({ type: 'VOLUME' } & VolumePayload)
   | { type: 'PROJECT'; requestId: number; project: Project }
   | { type: 'PROJECT_YAML'; requestId: number; yaml: string }
   | { type: 'ERROR'; message: string; command: WorkerCommand['type'] | null; requestId?: number };

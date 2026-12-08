@@ -39,6 +39,20 @@ const TYPE_COLORS: readonly Rgb[] = [
   [24, 24, 27], // medium
   [59, 130, 246], // dark
   [245, 158, 11], // light
+  // Further named types (projects may declare up to 15).
+  [16, 185, 129],
+  [236, 72, 153],
+  [168, 85, 247],
+  [239, 68, 68],
+  [132, 204, 22],
+  [6, 182, 212],
+  [234, 179, 8],
+  [99, 102, 241],
+  [244, 114, 182],
+  [20, 184, 166],
+  [249, 115, 22],
+  [163, 163, 163],
+  [120, 113, 108],
 ];
 
 /** Grayscale: dark cells black, light cells grey, medium white (print-friendly). */
@@ -46,13 +60,38 @@ const GRAYSCALE_COLORS: readonly Rgb[] = [
   [255, 255, 255], // medium: white
   [24, 24, 24], // dark: black
   [208, 208, 208], // light: light grey
+  // Further named types: greys between the two.
+  [96, 96, 96],
+  [160, 160, 160],
+  [64, 64, 64],
+  [128, 128, 128],
+  [184, 184, 184],
+  [48, 48, 48],
+  [112, 112, 112],
+  [144, 144, 144],
+  [80, 80, 80],
+  [176, 176, 176],
+  [56, 56, 56],
+  [196, 196, 196],
+  [104, 104, 104],
 ];
 
 export const OUTLINE: Rgb = [10, 10, 10];
 export const OUTLINE_GRAYSCALE: Rgb = [112, 112, 112];
 
 /** Human-readable legend entries for a colour mode. */
-export function legend(mode: ColorMode): { label: string; color: Rgb }[] {
+/** Whether `names` are the default cell types (dark, light). */
+export function isDefaultTypes(names: readonly string[]): boolean {
+  return names.length === 2 && names[0] === 'dark' && names[1] === 'light';
+}
+
+/** `non_condensing` → `Non condensing`. */
+export function typeLabel(name: string): string {
+  const text = name.replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function legend(mode: ColorMode, typeNames: readonly string[] = ['dark', 'light']): { label: string; color: Rgb }[] {
   const colors = mode === 'grayscale' ? GRAYSCALE_COLORS : TYPE_COLORS;
   if (isFieldMode(mode)) {
     const name = mode === 'sam' ? 'SAM' : 'Activator';
@@ -68,6 +107,9 @@ export function legend(mode: ColorMode): { label: string; color: Rgb }[] {
       { label: 'Dark cells (cool hues)', color: cellColor(7, 1) },
       { label: 'Light cells (warm hues)', color: cellColor(7, 2) },
     ];
+  }
+  if (!isDefaultTypes(typeNames)) {
+    return [{ label: 'Medium', color: colors[0]! }, ...typeNames.map((name, k) => ({ label: typeLabel(name), color: typeColor(mode, k + 1) }))];
   }
   return [
     { label: 'Medium', color: colors[0]! },

@@ -10,7 +10,7 @@ import { createZip } from '../data/zip';
 import { Recording } from '../replay/recording';
 import { exportVideo, supportedVideoType } from '../replay/video';
 import { SimulationController } from '../simulation/controller';
-import type { FramePayload, Measurements, Project, RunSettings, SimulationStatus } from '../simulation/protocol';
+import type { FramePayload, Measurements, Project, RunSettings, SimulationStatus, SlicePosition, SnapshotPayload } from '../simulation/protocol';
 import {
   type Library,
   type StoredProject,
@@ -20,9 +20,16 @@ import {
   storedProject,
   uniqueName,
 } from '../state/library';
-import { type Action, type LiveSlice, type PlaybackSlice, activeProject, canReplay } from '../state/store';
+import { type Action, type LiveSlice, type PlaybackSlice, type VolumeView, activeProject, canReplay } from '../state/store';
 import type { ColorMode } from '../visualization/palette';
-import { LatticeRenderer, framePng } from '../visualization/renderer';
+import { type LatticeFrame, LatticeRenderer, framePng } from '../visualization/renderer';
+import { VolumeRenderer } from '../visualization/volume';
+
+/** The side slices of a 3D lattice: xz (width × depth) and yz (height × depth). */
+export type SideAxis = 'xz' | 'yz';
+
+/** Least time between two volume transfers while the 3D view is open. */
+const VOLUME_INTERVAL_MS = 400;
 
 export type Dispatch = (action: Action) => void;
 
@@ -51,6 +58,14 @@ function liveFigures(frame: FramePayload, acceptance: number | null, previous: L
   };
 }
 
+/** The xy slice on screen of a snapshot (the snapshot itself in 2D). */
+function xySlice(snapshot: SnapshotPayload): LatticeFrame {
+  if (!snapshot.depth) return snapshot;
+  const plane = snapshot.width * snapshot.height;
+  const z = snapshot.sliceZ ?? 0;
+  return { ...snapshot, lattice: snapshot.lattice.subarray(z * plane, (z + 1) * plane) };
+}
+
 export class Engine {
   private readonly controller: SimulationController;
   private readonly recording: Recording;
@@ -73,6 +88,15 @@ export class Engine {
   private replayIndex: number | null = null;
   private replayRaf = 0;
   private videoAbort: AbortController | null = null;
+
+  // 3D lattices: side slices, the 3D view, and what they show.
+  private readonly sideRenderers: Record<SideAxis, LatticeRenderer | null> = { xz: null, yz: null };
+  private readonly sideFrames: Record<SideAxis, LatticeFrame | null> = { xz: null, yz: null };
+  private volumeRenderer: VolumeRenderer | null = null;
+  private volumeView: VolumeView = 'slices';
+  private hiddenTypes: number[] = [];
+  private volumeInFlight = false;
+  private lastVolumeAt = -Infinity;
 
   constructor(controller: SimulationController = new SimulationController()) {
     this.controller = controller;
@@ -106,12 +130,51 @@ export class Engine {
     const renderer = new LatticeRenderer(canvas);
     renderer.setMode(this.colorMode);
     renderer.setOutlines(this.outlines);
+    if (this.hiddenTypes.length > 0) renderer.setHiddenTypes(this.hiddenTypes);
     const shown = this.replayIndex !== null ? this.recording.frames[this.replayIndex] : this.lastLive;
     if (shown) renderer.setFrame(shown);
     this.renderer = renderer;
     return () => {
       renderer.dispose();
       if (this.renderer === renderer) this.renderer = null;
+    };
+  };
+
+  /** Ref callbacks for the side slice canvases of a 3D lattice (stable identities). */
+  readonly attachSide: Record<SideAxis, (canvas: HTMLCanvasElement | null) => (() => void) | undefined> = {
+    xz: this.sideAttacher('xz'),
+    yz: this.sideAttacher('yz'),
+  };
+
+  private sideAttacher(axis: SideAxis): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
+    return (canvas) => {
+      if (!canvas) return undefined;
+      const renderer = new LatticeRenderer(canvas);
+      renderer.setMode(this.colorMode);
+      renderer.setOutlines(this.outlines);
+      renderer.setHiddenTypes(this.hiddenTypes);
+      const frame = this.sideFrames[axis];
+      if (frame) renderer.setFrame(frame);
+      this.sideRenderers[axis] = renderer;
+      return () => {
+        renderer.dispose();
+        if (this.sideRenderers[axis] === renderer) this.sideRenderers[axis] = null;
+      };
+    };
+  }
+
+  /** Ref callback for the canvas of the 3D view. */
+  readonly attachVolumeCanvas = (canvas: HTMLCanvasElement | null): (() => void) | undefined => {
+    if (!canvas) return undefined;
+    const renderer = new VolumeRenderer(canvas);
+    renderer.setMode(this.colorMode);
+    renderer.setHiddenTypes(this.hiddenTypes);
+    this.volumeRenderer = renderer;
+    this.lastVolumeAt = -Infinity;
+    this.refreshVolume();
+    return () => {
+      renderer.dispose();
+      if (this.volumeRenderer === renderer) this.volumeRenderer = null;
     };
   };
 
@@ -137,6 +200,9 @@ export class Engine {
       this.status = status;
       if (!canReplay(status)) this.exitReplay();
       this.dispatch({ type: 'run/status', status, mcs });
+    });
+    c.on('ready', (info) => {
+      this.dispatch({ type: 'lattice/ready', width: info.width, height: info.height, depth: info.depth, typeNames: info.typeNames });
     });
     c.on('progress', (phase, fraction) => {
       if (phase === 'equilibrating') this.dispatch({ type: 'run/progress', fraction });
@@ -173,11 +239,42 @@ export class Engine {
     this.lastCounts = { attempts: frame.attempts, accepted: frame.accepted };
     this.lastFigures = liveFigures(frame, acceptance, frame.attempts === 0 ? null : this.lastFigures);
     if (this.replayIndex === null) this.renderer?.setFrame(frame);
+    if (frame.volume) {
+      const { xz, yz, depth, xzFields, yzFields } = frame.volume;
+      const side = (axis: SideAxis, lattice: Uint32Array, width: number, fields: LatticeFrame['fields']): void => {
+        const f: LatticeFrame = { lattice, cellTypes: frame.cellTypes, width, height: depth, ...(fields ? { fields } : {}) };
+        this.sideFrames[axis] = f;
+        this.sideRenderers[axis]?.setFrame(f);
+      };
+      side('xz', xz, frame.width, xzFields);
+      side('yz', yz, frame.height, yzFields);
+      this.refreshVolume();
+    }
     this.dispatch({ type: 'run/frame', mcs: frame.mcs, initializing: frame.initializing, live: this.lastFigures });
     // Acknowledge after the browser has painted, so frames never queue up.
     requestAnimationFrame(() => {
       this.controller.ackFrame();
     });
+  }
+
+  /** Asks the worker for the whole lattice while the 3D view is open (one at a time). */
+  private refreshVolume(): void {
+    if (!this.volumeRenderer || this.volumeInFlight) return;
+    const now = performance.now();
+    if (now - this.lastVolumeAt < VOLUME_INTERVAL_MS) return;
+    this.volumeInFlight = true;
+    this.lastVolumeAt = now;
+    this.controller
+      .requestVolume()
+      .then((volume) => {
+        this.volumeRenderer?.setFrame(volume);
+      })
+      .catch(() => {
+        // No run yet (the view opens before the engine is ready): the next frame retries.
+      })
+      .finally(() => {
+        this.volumeInFlight = false;
+      });
   }
 
   /** Recording updates come every MCS; tell React at most once per animation frame. */
@@ -202,8 +299,16 @@ export class Engine {
     this.lastFigures = null;
     this.lastCounts = null;
     this.renderer?.clear();
+    this.sideFrames.xz = null;
+    this.sideFrames.yz = null;
+    this.sideRenderers.xz?.clear();
+    this.sideRenderers.yz?.clear();
+    this.hiddenTypes = [];
+    this.applyHiddenTypes();
     this.dispatch({ type: 'notice/error', message: null });
     this.dispatch({ type: 'run/load', projectId: stored.id });
+    const sim = stored.project.simulation;
+    this.dispatch({ type: 'lattice/ready', width: sim.width, height: sim.height, depth: sim.depth ?? 1, typeNames: sim.cell_types ?? ['dark', 'light'] });
     this.controller.load(stored.project, this.settings, autoplay);
   }
 
@@ -371,21 +476,54 @@ export class Engine {
   setColorMode(mode: ColorMode): void {
     this.colorMode = mode;
     this.renderer?.setMode(mode);
+    this.sideRenderers.xz?.setMode(mode);
+    this.sideRenderers.yz?.setMode(mode);
+    this.volumeRenderer?.setMode(mode);
     this.dispatch({ type: 'view/colorMode', mode });
   }
 
   setOutlines(on: boolean): void {
     this.outlines = on;
     this.renderer?.setOutlines(on);
+    this.sideRenderers.xz?.setOutlines(on);
+    this.sideRenderers.yz?.setOutlines(on);
     this.dispatch({ type: 'view/outlines', on });
   }
 
   zoom(factor: number): void {
-    this.renderer?.zoomAt(factor);
+    if (this.volumeView === 'volume' && this.volumeRenderer) this.volumeRenderer.zoomAt(factor);
+    else this.renderer?.zoomAt(factor);
   }
 
   fit(): void {
-    this.renderer?.resetView();
+    if (this.volumeView === 'volume' && this.volumeRenderer) this.volumeRenderer.resetView();
+    else this.renderer?.resetView();
+  }
+
+  /** 3D: moves the slices on screen (the xy slice is also the one recorded). */
+  setSlice(slice: SlicePosition): void {
+    this.dispatch({ type: 'lattice/slice', slice });
+    this.controller.setSlice(slice);
+  }
+
+  /** 3D: slices or the 3D view. */
+  setVolumeView(view: VolumeView): void {
+    this.volumeView = view;
+    this.dispatch({ type: 'lattice/view', view });
+  }
+
+  /** 3D: cell types drawn as the medium in every view. */
+  setHiddenTypes(types: number[]): void {
+    this.hiddenTypes = [...types].sort((a, b) => a - b);
+    this.applyHiddenTypes();
+    this.dispatch({ type: 'lattice/hiddenTypes', hiddenTypes: this.hiddenTypes });
+  }
+
+  private applyHiddenTypes(): void {
+    this.renderer?.setHiddenTypes(this.hiddenTypes);
+    this.sideRenderers.xz?.setHiddenTypes(this.hiddenTypes);
+    this.sideRenderers.yz?.setHiddenTypes(this.hiddenTypes);
+    this.volumeRenderer?.setHiddenTypes(this.hiddenTypes);
   }
 
   // ------------------------------------------------------------------ exports
@@ -458,6 +596,7 @@ export class Engine {
         project: this.current?.project.name,
         width: snap.width,
         height: snap.height,
+        ...(snap.depth ? { depth: snap.depth } : {}),
         seed: snap.seed,
         mcs: snap.mcs,
         annealing_mcs: snap.annealingMcs,
@@ -510,7 +649,7 @@ export class Engine {
     try {
       const [payload, snapshot] = await Promise.all([this.controller.exportData(), this.controller.requestSnapshot(false)]);
       const yaml = await this.controller.serializeProject(payload.project);
-      const png = new Uint8Array(await (await framePng(snapshot, this.colorMode, this.outlines)).arrayBuffer());
+      const png = new Uint8Array(await (await framePng(xySlice(snapshot), this.colorMode, this.outlines)).arrayBuffer());
       const stem = this.fileStem();
       const zip = createZip([
         { name: `${stem}/project.yaml`, data: yaml },
@@ -521,6 +660,7 @@ export class Engine {
           data: JSON.stringify({
             width: snapshot.width,
             height: snapshot.height,
+            ...(snapshot.depth ? { depth: snapshot.depth } : {}),
             mcs: snapshot.mcs,
             seed: snapshot.seed,
             lattice: Array.from(snapshot.lattice),

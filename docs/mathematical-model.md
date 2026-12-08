@@ -16,10 +16,12 @@ Each statement below carries one of four provenance tags:
 ## 1. State
 
 * Square lattice of W × H sites, stored row-major. Site *i* carries a spin σ(i) ∈ {0, 1, …, N} **[P]**.
+  A project may add a depth D for a cubic lattice of W × H × D sites (§12) **[E]**.
 * A *cell* is the set of sites that share a spin. Cells need not be simply connected **[P]**.
 * Each spin has a type τ(σ) ∈ {M, d, l}: medium, dark (high cohesivity), light (low
   cohesivity) **[P]**. Spin 0 is the medium, a single unconstrained "cell" **[A]**. In
-  the paper the medium is one cell with its own type **[P]**.
+  the paper the medium is one cell with its own type **[P]**. Projects may declare other
+  or more types (§11) **[E]**.
 * Cell areas a(σ) are the number of sites with spin σ **[P]**.
 
 ## 2. Hamiltonian
@@ -242,7 +244,8 @@ the initial aggregate or the T = 0 annealing of a measured copy **[A]**, in this
 3. SAM decay and secretion;
 4. **differentiation** (Algorithm 4 **[P]**): a cell of type `from` whose *mean
    activator over its sites* exceeds `threshold` becomes type `to` **[A]**, keeping any
-   growth it had;
+   growth it had. It is the first row of the cell-type map (§11.3), followed by any
+   `type_transitions`;
 5. **growth and division** (Algorithm 3 **[P]**): if the cell density (occupied sites /
    domain sites) is below `target_density` **[A]**, every cell of a type with doubling
    time τ_d > 0 raises its target area by A/τ_d per MCS up to 2A **[A]**. A cell whose
@@ -260,3 +263,219 @@ the initial aggregate or the T = 0 annealing of a measured copy **[A]**, in this
   more slowly than the domain grows; the case study uses 2e-3 RD time units per MCS.
 
 The case study discusses both.
+
+## 10. Surface constraint (Cickovski et al. 2005)
+
+The optional `surface_constraint` adds CompuCell3D's surface term (paper eq. 7)
+**[P]**:
+
+```
+H_surface = λ_s Σ_{σ ≠ medium} (s(σ) − S_τ(σ))²
+```
+
+* s(σ) is the number of bonds, which are the site pairs of the Hamiltonian's
+  neighbourhood, between a site of σ and a site of another cell, the medium included
+  **[A]**. It is a perimeter in 2D and an area in 3D, in units of bonds. With the Moore
+  neighbourhood a straight edge of length ℓ counts about 3ℓ bonds, so targets are
+  given in bonds, not lattice lengths.
+* A copy into site s changes only the surfaces of the losing and the gaining cell **[D]**:
+  with k existing neighbours of s, of which n_old belong to the losing cell and n_new to
+  the gaining one, Δs_old = 2 n_old − k and Δs_new = k − 2 n_new. Bonds to third cells
+  keep counting for them.
+* Cells that have disappeared contribute λ_s S² (s = 0), as in the area term **[D]**.
+* The surfaces are kept incrementally by a cell watcher and checked against a full
+  recount by `verify_invariants`.
+
+
+## 11. Named cell types and the cell-type map
+
+### 11.1 Cell types
+
+`simulation.cell_types` lists the biological types by name, at most 15 **[E]**. The
+default is `[dark, light]`, the types of Graner & Glazier (1992); a project that does not
+list them reads, runs and saves exactly as before.
+
+* Type k ≥ 1 is the k-th name; the medium is type 0. Names use `a–z`, `0–9` and `_`, and
+  `medium` is reserved.
+* `adhesion_matrix` has n + 1 rows: the medium, then the types in order. It must be
+  symmetric.
+* Per-type values are maps from names to values: `target_cell_areas`, `haptotaxis`,
+  `sam.secretion`, `growth.doubling_mcs`, `surface_constraint.target`. Types that a map
+  does not list take its default (0, or `target_cell_area` for areas). Saved projects list
+  every declared type, in declaration order.
+* `initialization.type_fractions` gives the fraction of each type after equilibration
+  (it must sum to 1, and is required with more than two types). Cell k of the shuffled
+  order takes the type whose cumulative count, ⌊N·Σ f + ½⌋, first exceeds k. For two
+  types this is exactly the rule of `dark_fraction` **[D]**.
+* `initialization.equilibration_cell_type` defaults to `dark`, which stands for the first
+  declared type when there is no `dark` type.
+* `typing: by_position` needs exactly two types.
+
+Measurement columns are generated from the names: `<type>_cells`, `mean_area_<type>`,
+`boundary_<a>_<b>` and `fraction_<a>_<b>`. Boundary categories list homotypic pairs in
+declaration order, then heterotypic pairs a < b, then type–medium pairs. For the default
+types these are the columns of earlier versions, in the same order.
+
+### 11.2 Prescribed gradients
+
+`morphogenesis.gradients` declares named fields that are not solved but prescribed: a
+piecewise-linear profile along the axis, constant beyond its first and last points, as
+the FGF of Cickovski et al. (2005), eq. 10 **[P]**:
+
+```yaml
+gradients:
+  - name: fgf
+    origin: tip            # positions measured from the domain tip (default: base)
+    points: [[0, 1.0], [8, 1.0], [24, 0.0]]   # [position (sites), value]
+```
+
+The position of a site is its distal coordinate d (`origin: base`) or L(t) − d, with L(t)
+the current domain length (`origin: tip`), so a tip gradient moves with the growing
+domain **[A]**. Gradients are listed with the other fields (`field_names`) and are written
+as field images by the CLI.
+
+### 11.3 Cell-type map
+
+`morphogenesis.type_transitions` is CompuCell3D's Cell-Type plugin driven by a table
+**[P]** (the state diagram of Cickovski et al. 2005, Fig. 8):
+
+```yaml
+type_transitions:
+  - from: non_condensing
+    to: condensing
+    when:
+      - {field: activator, above: 1.27}
+      - {field: fgf, below: 0.5}
+```
+
+* A condition compares the mean of a field (`activator`, `inhibitor`, `sam` or a
+  gradient) over the cell's sites with a threshold: `above` holds for mean > value,
+  `below` for mean < value. The conditions of a row are combined with AND **[A]**.
+* Once per MCS, in the biology step (§9.4, item 4), the means of every field a condition
+  reads are computed for the current state. Then each cell, in id order, takes the first
+  row whose `from` is its type and whose conditions all hold **[A]**. A cell changes type
+  at most once per step, and the order of the rows is a priority.
+* A cell that changes type takes the target area of its new type, plus any growth it had.
+* `differentiation: {from, to, threshold}` is the row
+  `{from, to, when: [{field: activator, above: threshold}]}` placed before the table, so
+  projects that use it run as before (the morphogenesis fixture is unchanged).
+
+## 12. Three-dimensional lattices
+
+A project with `simulation.depth: D` (D ≥ 3; the default 1 is a 2D lattice) runs on a
+cubic lattice of W × H × D sites, as in CompuCell3D (Cickovski et al. 2005) **[E]**.
+Sites are stored as `(z·H + y)·W + x`. The Hamiltonian, the dynamics and the constraints
+are those of §2–§4 with "area" read as volume.
+
+### 12.1 Neighbour orders
+
+The neighbours of order n are every site whose squared distance is at most the n-th
+distinct squared distance (CompuCell3D's `NeighborOrder`) **[P]**:
+
+| Order | 2D sites | 3D sites |
+|---|---|---|
+| 1 | 4 (von Neumann) | 6 (faces) |
+| 2 | 8 (Moore) | 18 (+ edges) |
+| 3 | 12 | 26 (+ corners) |
+| 4 | 20 | 32 |
+| 5 | — | 56 |
+
+* `neighbor_order` sets the bonds of the adhesion energy. It overrides `neighborhood`
+  (`von_neumann` is order 1, `moore` order 2), which stays valid in 2D.
+* `proposal_neighbor_order` (default: the bond order, at most the bond order) sets the
+  candidate source sites of a copy attempt. CompuCell3D uses order 1 for proposals and a
+  larger order for bonds **[P]**. A lower order changes the dynamics, not the energy.
+* Every bond has weight 1 **[A]**, in 2D and 3D alike. Order 1 bonds give strongly
+  anisotropic surface energies on a cubic lattice; orders 2–3 are the usual choice.
+
+### 12.2 Boundary conditions per axis
+
+`boundary_condition` is either one value for every axis (as before) or a map
+`{x, y, z}` of `periodic` / `non_periodic` **[E]**. A 2D lattice ignores `z`.
+Measurements, division and the neighbour lists all follow the same rule.
+
+### 12.3 Initial aggregate
+
+The aggregate is a centred cube of side ⌈(N·A)^{1/3}⌉ (A the target volume), or the box
+`initialization.region: {x, y, z, width, height, depth}`. It is cut into
+round(N^{1/3}) slabs along z, each slab into round(√n) bands along y and each band into
+boxes along x, with the jittered cuts of the 2D tiling (§5) **[A]**. Equilibration and
+typing then follow §5; typing by position reads the x and y coordinates (or z, for
+`light_side: front` or `back`).
+
+Instead, `initialization.pif` names a CompuCell3D PIF file (`cell type x1 x2 y1 y2 z1 z2`
+boxes) that gives the cells and their types, in 2D or 3D. The tiling, the
+equilibration and the typing are then skipped; cells take their type's target area, and
+the random stream is first used at t = 0 **[E]**.
+
+### 12.4 Morphogenesis in 3D
+
+The morphogenesis block (§9) runs on 3D lattices **[E]**:
+
+* **Axis.** `proximal_side` may also be `front` (z = 0) or `back` (z = D − 1). Each site
+  has a lateral, a *transverse* (the second direction across the limb) and a distal
+  coordinate. The domain, the zones and the gradients depend on the distal coordinate
+  only, as in 2D.
+* **Reaction–diffusion.** The grid is 3D (`grid_scale³` sites per grid cell), the
+  Laplacian has seven points, sampling is trilinear, and the explicit scheme needs
+  dt·max(D)/dx² ≤ 1/(2·dim) = 1/6 (1/4 in 2D), which the validator enforces **[A]**.
+  Diffusion is isotropic; the paper's per-axis coefficients and cubic restoring terms are
+  not implemented.
+* **Division.** The breadth-first split (§9.4) searches face-connected sites (6 in 3D).
+  `growth.division` may instead cut by a plane through the centroid perpendicular to the
+  cell's longest axis of inertia (`long_axis`, Cickovski et al. 2005 §3.1 **[P]**) or
+  with a uniformly random normal (`random_plane`). The axis is computed from the cell's
+  sites at division (Jacobi rotations on the second-moment matrix, positions unwrapped
+  across periodic edges), so no per-copy watcher is needed **[A]**. The sites strictly on
+  the positive side form the daughter. These options work in 2D as well.
+* **Density-triggered growth** (Cickovski et al. 2005 §6, Fig. 9 **[P]**):
+  `domain.density_trigger: {threshold, window, growth, pause_mcs}`. Once per MCS, unless
+  division is paused, the fraction of sites occupied by cells in the last `window`
+  distal rows below the domain limit is compared with `threshold`; above it the domain
+  grows by `growth` sites and no cell divides for the next `pause_mcs` MCS. The paper
+  gives the mechanism but not the box or the numbers **[A]**. It adds to
+  `growth_per_mcs`, which may be 0. It works in 2D as well.
+
+The projects in `projects/cickovski-2005/` use all of these; the
+[case study](case-studies/cickovski-2005/) lists which of their values the paper gives.
+
+### 12.5 Measurements and names
+
+* `boundary_*` columns are interface areas and `aggregate_perimeter` the aggregate's
+  surface area, from a Crofton estimator on the 26-neighbour pair graph
+  ([numerical methods](numerical-methods.md#boundary-length-estimator)). Contacts,
+  neighbour numbers and fragmentation use face adjacency.
+* Column names do not change with the dimension: in 3D, `mean_area_*` is a mean volume
+  and `aggregate_area` a volume. In the project, `lambda_volume`,
+  `target_cell_volume` and `target_cell_volumes` are accepted as aliases of the area
+  names **[E]**.
+
+### 12.6 Physics checks
+
+`cargo run --release -p tissue-sim-core --example physics_3d` (numbers from one run):
+
+1. **A single cell relaxes towards a sphere only with long-range bonds.** A 10³ cube
+   (V = 1000, T = 3, λ = 1, J per order chosen so that a flat face costs the same) after
+   400 MCS. The ratio of half-extents along the body diagonals and along the axes is
+   √3 = 1.73 for a cube and 1 for a ball:
+
+   | Bond order | Neighbours | Diagonal/axis extent |
+   |---|---|---|
+   | 1 | 6 | 1.73 → 1.73 (stays a cube) |
+   | 2 | 18 | 1.73 → 1.09 |
+   | 3 | 26 | 1.73 → 1.02 |
+
+   With order-1 bonds the surface energy is that of the L1 metric, minimised by the cube
+   itself; this is why order 1 is a poor choice for bonds in 3D **[A]**.
+2. **Sorting follows the J hierarchy in 3D.** 125 cells (V = 64, half dark) with the
+   Graner–Glazier ordering J_dd < J_dl < J_ll < J_dm = J_lm, order 3: the dark–light
+   boundary fraction falls from 0.33 to 0.17 in 600 MCS, dark–medium from 0.15 to 0.07,
+   and light–medium rises from 0.18 to 0.26: the light cells engulf the dark ones, as in
+   2D.
+3. **Rounding is faster with a larger cell–medium J** (after Mombach et al. 2005). A cube
+   of 27 cells, J_cc = 1, T = 3. Sphericity π^{1/3}(6V)^{2/3}/A (1 for a ball; the
+   Crofton areas give 0.89 for the starting cube) after 5 MCS: 0.918, 0.950 and 0.964
+   for J_cm = 1.5, 3 and 6. Later, the shape at J_cm = 6 stops at 0.969: at this J/T the
+   surface is below its roughening transition and keeps lattice facets, while at
+   J_cm = 1.5 thermal roughness keeps the measured area high. Only the J_cm = 3 aggregate
+   ends near a ball (0.995 at 200 MCS).

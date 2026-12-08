@@ -16,13 +16,23 @@ export interface LatticeFrame {
   fields?: Partial<Record<FieldName, Float32Array>>;
 }
 
+const NONE_HIDDEN: ReadonlySet<number> = new Set();
+
 /**
  * Rasterises a frame into RGBA pixels. Each site becomes a `scale × scale` block; with
  * `outlines` (and `scale ≥ 2`) the last pixel column/row of a block is drawn in the outline
  * colour where the right/lower neighbour belongs to a different cell.
  */
-export function rasterize(frame: LatticeFrame, mode: ColorMode, outlines: boolean, scale: number): ImageData {
-  const { lattice, cellTypes, width, height } = frame;
+export function rasterize(
+  frame: LatticeFrame,
+  mode: ColorMode,
+  outlines: boolean,
+  scale: number,
+  hidden: ReadonlySet<number> = NONE_HIDDEN,
+): ImageData {
+  const { cellTypes, width, height } = frame;
+  // Hidden types are the medium, outlines included.
+  const lattice = hidden.size > 0 ? frame.lattice.map((id) => (hidden.has(cellTypes[id] ?? 0) ? 0 : id)) : frame.lattice;
   // A field mode colours each site by the field, scaled to the frame's range; frames
   // without that field (replay, plain projects) fall back to the type colours.
   const field = isFieldMode(mode) ? frame.fields?.[mode] : undefined;
@@ -94,6 +104,7 @@ export class LatticeRenderer {
   private frame: LatticeFrame | null = null;
   private mode: ColorMode = 'type';
   private outlines = true;
+  private hidden: ReadonlySet<number> = NONE_HIDDEN;
   private zoom = 1;
   private panX = 0;
   private panY = 0;
@@ -170,6 +181,13 @@ export class LatticeRenderer {
     this.draw();
   }
 
+  /** Cell types drawn as the medium. */
+  setHiddenTypes(types: readonly number[]): void {
+    this.hidden = new Set(types);
+    this.bufferDirty = true;
+    this.draw();
+  }
+
   zoomAt(factor: number, cx?: number, cy?: number): void {
     const rect = this.canvas.getBoundingClientRect();
     const x = cx ?? rect.width / 2;
@@ -223,7 +241,7 @@ export class LatticeRenderer {
     const pxPerSite = fit * this.zoom * dpr;
     const scale = this.outlines ? Math.max(1, Math.min(6, Math.floor(pxPerSite / 2))) : 1;
     if (this.bufferDirty || this.buffer.width !== width * scale) {
-      const image = rasterize(this.frame, this.mode, this.outlines, scale);
+      const image = rasterize(this.frame, this.mode, this.outlines, scale, this.hidden);
       this.buffer.width = image.width;
       this.buffer.height = image.height;
       this.buffer.getContext('2d')!.putImageData(image, 0, 0);

@@ -34,13 +34,13 @@ use serde::{Deserialize, Serialize};
 use crate::cell::{CellId, CellType, Cells};
 use crate::error::{Result, SimulationError};
 use crate::lattice::Lattice;
-use crate::neighborhood::{NO_NEIGHBOR, NeighborTable};
+use crate::neighborhood::{MAX_NEIGHBORS, NO_NEIGHBOR, Neighbors};
 
-/// Symmetric contact-energy matrix J(τ, τ′), indexed by [`CellType::index`]
-/// (medium, dark, light). Serialised as nested arrays.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// Symmetric contact-energy matrix J(τ, τ′), indexed by [`CellType::index`] (the medium,
+/// then the declared types in order). Serialised as nested arrays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct AdhesionMatrix([[f64; CellType::COUNT]; CellType::COUNT]);
+pub struct AdhesionMatrix(Vec<Vec<f64>>);
 
 impl Default for AdhesionMatrix {
     /// A differential-adhesion hierarchy in which dark cells are the most cohesive and
@@ -48,14 +48,24 @@ impl Default for AdhesionMatrix {
     /// J(d,M) = J(l,M) = 16. The medium–medium entry never enters H (the medium is one cell)
     /// and is 0 by convention.
     fn default() -> Self {
-        Self([[0.0, 16.0, 16.0], [16.0, 2.0, 11.0], [16.0, 11.0, 14.0]])
+        Self::new([[0.0, 16.0, 16.0], [16.0, 2.0, 11.0], [16.0, 11.0, 14.0]])
     }
 }
 
 impl AdhesionMatrix {
     /// Builds a matrix from rows; call [`AdhesionMatrix::validate`] before use.
-    pub const fn new(rows: [[f64; CellType::COUNT]; CellType::COUNT]) -> Self {
+    pub fn new<const N: usize>(rows: [[f64; N]; N]) -> Self {
+        Self(rows.iter().map(|r| r.to_vec()).collect())
+    }
+
+    /// Builds a matrix from rows of any size; call [`AdhesionMatrix::validate`] before use.
+    pub fn from_rows(rows: Vec<Vec<f64>>) -> Self {
         Self(rows)
+    }
+
+    /// Number of rows (types, the medium included).
+    pub fn size(&self) -> usize {
+        self.0.len()
     }
 
     /// J(a, b).
@@ -65,14 +75,37 @@ impl AdhesionMatrix {
     }
 
     /// Rows of the matrix.
-    pub fn rows(&self) -> &[[f64; CellType::COUNT]; CellType::COUNT] {
+    pub fn rows(&self) -> &[Vec<f64>] {
         &self.0
     }
 
-    /// Checks that every entry is finite and that the matrix is exactly symmetric.
+    /// Checks that the matrix is square with `size` rows, every entry is finite and the
+    /// matrix is exactly symmetric.
+    pub fn validate_size(&self, size: usize) -> Result<()> {
+        if self.0.len() != size || self.0.iter().any(|r| r.len() != size) {
+            return Err(SimulationError::invalid(
+                "adhesion_matrix",
+                format!(
+                    "must be {size} × {size} (the medium plus {} cell types)",
+                    size - 1
+                ),
+            ));
+        }
+        self.validate()
+    }
+
+    /// Checks that the matrix is square, every entry is finite and the matrix is exactly
+    /// symmetric.
     pub fn validate(&self) -> Result<()> {
-        for row in 0..CellType::COUNT {
-            for col in 0..CellType::COUNT {
+        let n = self.0.len();
+        if !(2..=CellType::MAX).contains(&n) || self.0.iter().any(|r| r.len() != n) {
+            return Err(SimulationError::invalid(
+                "adhesion_matrix",
+                format!("must be a square matrix with 2 to {} rows", CellType::MAX),
+            ));
+        }
+        for row in 0..n {
+            for col in 0..n {
                 let (forward, backward) = (self.0[row][col], self.0[col][row]);
                 if !forward.is_finite() {
                     return Err(SimulationError::invalid(
@@ -92,6 +125,30 @@ impl AdhesionMatrix {
         }
         Ok(())
     }
+
+    /// The matrix as the fixed-size lookup table the dynamics reads.
+    pub fn table(&self) -> ContactTable {
+        let mut table = [0.0; CellType::MAX * CellType::MAX];
+        for (a, row) in self.0.iter().enumerate().take(CellType::MAX) {
+            for (b, &j) in row.iter().enumerate().take(CellType::MAX) {
+                table[a * CellType::MAX + b] = j;
+            }
+        }
+        ContactTable(table)
+    }
+}
+
+/// J(τ, τ′) in a fixed 16 × 16 table, so a lookup needs no bounds check and no
+/// indirection. Entries beyond the declared types are 0 and never read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContactTable([f64; CellType::MAX * CellType::MAX]);
+
+impl ContactTable {
+    /// J(a, b).
+    #[inline(always)]
+    pub fn get(&self, a: CellType, b: CellType) -> f64 {
+        self.0[((a.code() & 15) as usize) << 4 | (b.code() & 15) as usize]
+    }
 }
 
 /// Energy split into its two terms.
@@ -104,18 +161,29 @@ pub struct EnergyBreakdown {
     /// Haptotaxis potential energy −Σ_sites μ(τ)·C (morphogenesis extension; 0 otherwise).
     #[serde(default)]
     pub haptotaxis: f64,
+    /// Surface-constraint energy λ_s Σ (s − S)² (0 without a surface constraint).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub surface: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 impl EnergyBreakdown {
     /// Total Hamiltonian.
     #[inline]
     pub fn total(&self) -> f64 {
-        let plain = self.adhesion + self.area;
-        if self.haptotaxis == 0.0 {
-            plain
-        } else {
-            plain + self.haptotaxis
+        // Terms that are absent are not added, so the total of a plain model is exactly
+        // adhesion + area.
+        let mut total = self.adhesion + self.area;
+        if self.haptotaxis != 0.0 {
+            total += self.haptotaxis;
         }
+        if self.surface != 0.0 {
+            total += self.surface;
+        }
+        total
     }
 }
 
@@ -123,14 +191,15 @@ impl EnergyBreakdown {
 pub fn total_energy(
     lattice: &Lattice,
     cells: &Cells,
-    neighbors: &NeighborTable,
-    adhesion: &AdhesionMatrix,
+    neighbors: &Neighbors,
+    adhesion: &ContactTable,
     lambda_area: f64,
 ) -> EnergyBreakdown {
     EnergyBreakdown {
         adhesion: adhesion_energy(lattice, cells, neighbors, adhesion),
         area: area_energy(cells, lambda_area),
         haptotaxis: 0.0,
+        surface: 0.0,
     }
 }
 
@@ -138,14 +207,15 @@ pub fn total_energy(
 pub fn adhesion_energy(
     lattice: &Lattice,
     cells: &Cells,
-    neighbors: &NeighborTable,
-    adhesion: &AdhesionMatrix,
+    neighbors: &Neighbors,
+    adhesion: &ContactTable,
 ) -> f64 {
     let sites = lattice.sites();
     let mut energy = 0.0;
+    let mut buf = [0; MAX_NEIGHBORS];
     for (s, &id) in sites.iter().enumerate() {
         let t = cells.cell_type(id);
-        for &n in neighbors.of(s) {
+        for &n in neighbors.of(s, &mut buf) {
             if n == NO_NEIGHBOR || (n as usize) <= s {
                 continue;
             }
@@ -175,13 +245,21 @@ pub fn area_energy(cells: &Cells, lambda_area: f64) -> f64 {
 pub fn adhesion_delta(
     lattice: &Lattice,
     cells: &Cells,
-    neighbors: &NeighborTable,
-    adhesion: &AdhesionMatrix,
+    neighbors: &Neighbors,
+    adhesion: &ContactTable,
     site: usize,
     old: CellId,
     new: CellId,
 ) -> f64 {
-    adhesion_delta_over(lattice, cells, neighbors.of(site), adhesion, old, new)
+    let mut buf = [0; MAX_NEIGHBORS];
+    adhesion_delta_over(
+        lattice,
+        cells,
+        neighbors.of(site, &mut buf),
+        adhesion,
+        old,
+        new,
+    )
 }
 
 /// [`adhesion_delta`] over an already computed neighbour list of the site.
@@ -190,7 +268,7 @@ pub(crate) fn adhesion_delta_over(
     lattice: &Lattice,
     cells: &Cells,
     neighbor_sites: &[u32],
-    adhesion: &AdhesionMatrix,
+    adhesion: &ContactTable,
     old: CellId,
     new: CellId,
 ) -> f64 {
@@ -249,15 +327,29 @@ mod tests {
     #[test]
     fn matrix_validation() {
         AdhesionMatrix::default().validate().unwrap();
-        let mut rows = *AdhesionMatrix::default().rows();
+        let mut rows = AdhesionMatrix::default().rows().to_vec();
         rows[1][2] = 10.0;
         assert!(matches!(
-            AdhesionMatrix::new(rows).validate(),
+            AdhesionMatrix::from_rows(rows.clone()).validate(),
             Err(SimulationError::AsymmetricAdhesionMatrix { row: 1, col: 2, .. })
         ));
         rows[1][2] = f64::NAN;
         rows[2][1] = f64::NAN;
-        assert!(AdhesionMatrix::new(rows).validate().is_err());
+        assert!(AdhesionMatrix::from_rows(rows).validate().is_err());
+        // Square, 2..=16 rows.
+        assert!(
+            AdhesionMatrix::from_rows(vec![vec![0.0; 3]; 2])
+                .validate()
+                .is_err()
+        );
+        assert!(
+            AdhesionMatrix::from_rows(vec![vec![0.0; 17]; 17])
+                .validate()
+                .is_err()
+        );
+        AdhesionMatrix::from_rows(vec![vec![0.0; 16]; 16])
+            .validate()
+            .unwrap();
     }
 
     #[test]
@@ -270,13 +362,13 @@ mod tests {
             &[1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0],
             &[CellType::Dark, CellType::Light],
         );
-        let t = NeighborTable::new(
+        let t = Neighbors::plane(
             4,
             3,
             Neighborhood::VonNeumann,
             BoundaryCondition::NonPeriodic,
         );
-        let j = AdhesionMatrix::default();
+        let j = AdhesionMatrix::default().table();
         // Row 0 bonds: (1,1)=0, (1,2)=11, (2,2)=0. Vertical bonds to row 1 (medium):
         // two dark–medium (16 each) and two light–medium (16 each) = 64.
         // Rows 1–2 are medium–medium: 0.
@@ -292,8 +384,8 @@ mod tests {
             &[1, 1, 1, 1, 1, 1, 1, 1, 1],
             &[CellType::Dark, CellType::Dark],
         );
-        let t = NeighborTable::new(3, 3, Neighborhood::Moore, BoundaryCondition::Periodic);
-        let j = AdhesionMatrix::default();
+        let t = Neighbors::plane(3, 3, Neighborhood::Moore, BoundaryCondition::Periodic);
+        let j = AdhesionMatrix::default().table();
         assert_eq!(adhesion_energy(&lattice, &cells, &t, &j), 0.0);
         let (lattice, cells) = setup(
             3,

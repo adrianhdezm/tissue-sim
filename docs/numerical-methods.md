@@ -5,18 +5,28 @@
 * **Lattice.** `Vec<CellId>`, row-major, with `CellId` a `u32` newtype; 0 is the medium.
 * **Cell metadata.** Dense arrays indexed by id: `types: Vec<CellType>`,
   `areas: Vec<u32>`, `target_areas: Vec<u32>`. There are no hash maps.
-* **Neighbour table.** `Arc<[u32]>` with 8 (Moore) or 4 (von Neumann) entries per
-  site, precomputed for the configured boundary condition. `u32::MAX` marks a missing
-  neighbour on non-periodic edges. The table is shared between a simulation and its
-  annealed copies.
+* **Neighbours.** `Neighbors` holds the bond list of the configured order and, when
+  the proposal order is lower, a map from direction to bond slot. Two lookups give the
+  same list for every site (a test compares them for every order and boundary
+  combination), so the choice never changes a trajectory:
+  * the *table*: `Arc<[u32]>` with k entries per site (8 for Moore, 4 for von
+    Neumann), precomputed for the boundary conditions. `u32::MAX` marks a missing
+    neighbour on non-periodic edges;
+  * the *offsets*: interior sites add k fixed linear offsets to their index; only the
+    sites within reach of a face keep a precomputed list.
+
+  `neighbor_lookup: auto` (the default) uses the table in 2D when it fits a budget
+  (256 MB natively, 64 MB in WebAssembly) and the offsets in 3D, where they are both
+  faster and 4–12× smaller ([performance](performance.md#neighbour-lookup)). The
+  lookup is shared between a simulation and its annealed copies.
 
 ## Monte Carlo attempt
 
 ```
 target    ← uniform_below(W·H)
 if p > 0 and uniform_unit() < p: new ← medium     (p = medium_nucleation_probability, t ≥ 0)
-else: direction ← uniform_below(k)       (k = 8 for Moore)
-      new ← σ(table[target·k + direction]); null move if that source is missing
+else: direction ← uniform_below(k_p)     (k_p proposal neighbours; 8 for Moore)
+      new ← σ(neighbour[target][map(direction)]); null move if that source is missing
 if new = σ(target): null move
 ΔH ← ΔH_adh (8 lookups) + ΔH_area (2 cells)
 accept with the rule of mathematical-model.md §4; if accepted, write σ and update 2 areas
@@ -24,6 +34,16 @@ accept with the rule of mathematical-model.md §4; if accepted, write σ and upd
 
 The hot loop does not allocate. Full Hamiltonian recomputation is used only for
 measurements and tests.
+
+With an extension (the `model` module), the attempt does three more things:
+* It checks the constraints after the null-move tests. A refused copy draws no
+  acceptance number.
+* It adds the extra terms' ΔH to the core ΔH: first their sum in list order, starting
+  from −0.0 (the IEEE additive identity, so one term adds exactly its own value), then
+  that sum to the core ΔH.
+* On acceptance, it updates the watchers before the lattice write.
+
+None of this consumes random numbers.
 
 ## Random numbers: the reproducibility contract
 
@@ -102,6 +122,31 @@ On reference snapshots all three estimators give fractions within 0.005 of each 
 
 Pairs are binned by the unordered type pair (d–d, l–l, d–l, d–M, l–M). Fractions divide
 by the sum of the five categories, and the tests check that they sum to 1.
+
+On a 3D lattice the `boundary_*` columns are interface areas, estimated in the same way
+on the 26-neighbour pair graph:
+
+```
+S = w_f · #face pairs + w_e · #edge pairs + w_c · #corner pairs     (pairs in different cells)
+w_f = 0.145242…,  w_e = 0.121823…,  w_c = 0.0765812…
+```
+
+A plane with unit normal n is crossed, per unit area, by Σ |n·e| pairs of a class, the
+sum running over half of the class's offsets e. Averaged over orientations, |n·e| is
+|e|/2. The three weights solve three conditions: the estimate is unbiased on average, and
+its response is the same for planes normal to an axis, a face diagonal and a body
+diagonal (0.939 per unit area, against 0.948 in 2D). The response stays within −6.1% /
++2.7% of the true area at every orientation, and a digitised ball of radius 14 comes out
+within 3% of 4πr². All three properties are unit-tested. Contacts and fragmentation use
+face pairs.
+
+## Reaction–diffusion in 3D
+
+The 3D grid stores a distal row as one contiguous slab (`(d · n_t + t) · n_l + l`), so
+the integrated rows of the active zone are a contiguous range as in 2D. The 3D step uses
+the seven-point Laplacian; its stability limit is dt·D/dx² ≤ 1/6. Sampling is trilinear.
+The 2D step and the bilinear sampling are separate code paths, so 2D fields are
+bit-identical to earlier versions.
 
 ## Logarithmic fits
 

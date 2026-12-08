@@ -8,11 +8,22 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cell::CellType;
+use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
-use crate::morphogenesis::MorphogenesisConfig;
-use crate::neighborhood::{BoundaryCondition, Neighborhood};
+use crate::lattice::Geometry;
+use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
+use crate::neighborhood::{
+    Boundaries, BoundaryCondition, MAX_ORDER_2D, MAX_ORDER_3D, NeighborLookup, Neighborhood,
+};
+use crate::type_map::TypeMap;
+
+/// Default `initialization.equilibration_cell_type`; it stands for the first declared
+/// type when no type has this name.
+const DEFAULT_EQUILIBRATION_TYPE: &str = "dark";
+
+/// Longest cell-type name.
+pub const MAX_TYPE_NAME: usize = 32;
 
 /// Largest lattice accepted (sites). Keeps indices in `u32` and memory bounded.
 pub const MAX_SITES: u64 = 1 << 26;
@@ -28,17 +39,37 @@ pub struct SimulationConfig {
     pub width: u32,
     /// Lattice rows.
     pub height: u32,
-    /// Edge treatment of the lattice.
-    pub boundary_condition: BoundaryCondition,
-    /// Neighbourhood used both for bonds of the Hamiltonian and for copy proposals.
+    /// Lattice layers; 1 (the default) is a 2D lattice, more makes it 3D.
+    #[serde(skip_serializing_if = "is_one")]
+    pub depth: u32,
+    /// Edge treatment of the lattice: one condition for every axis, or one per axis
+    /// (`{x, y, z}`).
+    pub boundary_condition: Boundaries,
+    /// Neighbourhood used both for bonds of the Hamiltonian and for copy proposals, unless
+    /// `neighbor_order` is given (`moore` is order 2, `von_neumann` order 1).
     pub neighborhood: Neighborhood,
+    /// Neighbour order of the Hamiltonian's bonds (1–4 in 2D, 1–5 in 3D); overrides
+    /// `neighborhood`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub neighbor_order: Option<u32>,
+    /// Neighbour order of copy proposals (at most the bond order); `None`: the bond order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proposal_neighbor_order: Option<u32>,
+    /// How neighbour lists are looked up (`auto`, `table` or `offsets`); never changes a
+    /// trajectory.
+    #[serde(skip_serializing_if = "is_auto_lookup")]
+    pub neighbor_lookup: NeighborLookup,
     /// Seed of the ChaCha8 random stream; the same seed gives the same trajectory.
     pub seed: u64,
     /// Temperature T in energy units (k_B = 1). T = 0 accepts neutral moves with P = ½.
     pub temperature: f64,
-    /// Area-constraint strength λ.
+    /// Area-constraint strength λ (`lambda_volume` is accepted as well; in 3D the
+    /// "area" of a cell is its volume).
+    #[serde(alias = "lambda_volume")]
     pub lambda_area: f64,
-    /// Target area A of every biological cell (sites), unless a per-type value is given.
+    /// Target area A of every biological cell (sites), unless a per-type value is given
+    /// (`target_cell_volume` is accepted as well).
+    #[serde(alias = "target_cell_volume")]
     pub target_cell_area: u32,
     /// Target area of dark cells; `None` uses `target_cell_area`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,7 +77,18 @@ pub struct SimulationConfig {
     /// Target area of light cells; `None` uses `target_cell_area`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_cell_area_light: Option<u32>,
-    /// Symmetric contact energies J(τ, τ′), indexed medium/dark/light.
+    /// Target area per cell type, for types not covered by the two fields above; types
+    /// not listed use `target_cell_area`.
+    #[serde(
+        skip_serializing_if = "TypeMap::is_empty",
+        alias = "target_cell_volumes"
+    )]
+    pub target_cell_areas: TypeMap<u32>,
+    /// Names of the biological cell types, in order (at most 15). Type `k` is row and
+    /// column `k` of `adhesion_matrix`; row 0 is the medium.
+    #[serde(skip_serializing_if = "crate::cell::is_default_type_names")]
+    pub cell_types: Vec<String>,
+    /// Symmetric contact energies J(τ, τ′), indexed medium, then the cell types in order.
     pub adhesion_matrix: AdhesionMatrix,
     /// Copy attempts per lattice site that make up one Monte Carlo step (MCS).
     pub attempts_per_site_per_mcs: u32,
@@ -63,9 +105,25 @@ pub struct SimulationConfig {
     /// growing domain. `None` (the default): the plain Cellular Potts model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub morphogenesis: Option<MorphogenesisConfig>,
+    /// Optional surface constraint λ_s Σ (s − S_τ)² (CompuCell3D's surface constraint;
+    /// Cickovski et al. 2005, eq. 7). `None` (the default): no surface term.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface_constraint: Option<SurfaceConstraintConfig>,
 }
 
-/// A rectangle of lattice sites (row 0 is the top).
+/// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
+/// the bond neighbourhood) to sites of other cells, the medium included: a perimeter in
+/// 2D, an area in 3D, in units of bonds. The medium is not constrained.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SurfaceConstraintConfig {
+    /// Strength λ_s (≥ 0).
+    pub lambda: f64,
+    /// Target surface S per cell type (bonds, ≥ 0).
+    pub target: TypeValues,
+}
+
+/// A rectangle of lattice sites (row 0 is the top), or a box in 3D.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Region {
@@ -77,6 +135,31 @@ pub struct Region {
     pub width: u32,
     /// Number of rows.
     pub height: u32,
+    /// First layer (3D).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub z: u32,
+    /// Number of layers (3D; 0 stands for 1).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub depth: u32,
+}
+
+impl Region {
+    /// Number of layers (at least 1).
+    pub fn layers(&self) -> u32 {
+        self.depth.max(1)
+    }
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+fn is_one(v: &u32) -> bool {
+    *v == 1
+}
+
+fn is_auto_lookup(v: &NeighborLookup) -> bool {
+    *v == NeighborLookup::Auto
 }
 
 /// How cell types are assigned to the equilibrated aggregate.
@@ -104,6 +187,17 @@ pub enum Side {
     Left,
     /// Largest column index.
     Right,
+    /// Smallest layer index (3D only).
+    Front,
+    /// Largest layer index (3D only).
+    Back,
+}
+
+impl Side {
+    /// Whether the side exists only on a 3D lattice.
+    pub fn is_3d_only(self) -> bool {
+        matches!(self, Side::Front | Side::Back)
+    }
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -121,12 +215,18 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 pub struct InitializationConfig {
     /// Number of cells in the aggregate.
     pub cell_count: u32,
-    /// Exact fraction of cells assigned the dark type after equilibration.
+    /// Exact fraction of cells assigned the first cell type after equilibration (the rest
+    /// get the second); used with two cell types when `type_fractions` is not given.
     pub dark_fraction: f64,
+    /// Fraction of cells of each type after equilibration (must sum to 1). Required with
+    /// more than two cell types; with it, `dark_fraction` is ignored.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub type_fractions: TypeMap<f64>,
     /// MCS of homotypic equilibration before the cells are typed.
     pub equilibration_mcs: u32,
-    /// Type carried by every cell during equilibration (dark or light).
-    pub equilibration_cell_type: CellType,
+    /// Type carried by every cell during equilibration (a declared type name; the
+    /// default, `dark`, stands for the first type when no type is called `dark`).
+    pub equilibration_cell_type: String,
     /// Temperature during equilibration; `None` uses the run's temperature.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equilibration_temperature: Option<f64>,
@@ -150,6 +250,12 @@ pub struct InitializationConfig {
     /// `round(√(N·A))` centred in the lattice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<Region>,
+    /// A CompuCell3D PIF file (path relative to the project file) that gives the initial
+    /// cells and their types. With it, the tiling, the equilibration and the typing are
+    /// skipped (`cell_count`, `region`, the fractions and `equilibration_*` are not used).
+    /// The file is read by the caller: see [`crate::pif`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pif: Option<String>,
 }
 
 /// When a run ends and when it is measured.
@@ -177,19 +283,26 @@ impl Default for SimulationConfig {
         Self {
             width: 200,
             height: 200,
-            boundary_condition: BoundaryCondition::Periodic,
+            depth: 1,
+            boundary_condition: Boundaries::uniform(BoundaryCondition::Periodic),
             neighborhood: Neighborhood::Moore,
+            neighbor_order: None,
+            proposal_neighbor_order: None,
+            neighbor_lookup: NeighborLookup::Auto,
             seed: 42,
             temperature: 10.0,
             lambda_area: 1.0,
             target_cell_area: 40,
             target_cell_area_dark: None,
             target_cell_area_light: None,
+            target_cell_areas: TypeMap::new(),
+            cell_types: default_type_names(),
             adhesion_matrix: AdhesionMatrix::default(),
             attempts_per_site_per_mcs: 16,
             medium_nucleation_probability: 0.0,
             initialization: InitializationConfig::default(),
             morphogenesis: None,
+            surface_constraint: None,
         }
     }
 }
@@ -199,8 +312,9 @@ impl Default for InitializationConfig {
         Self {
             cell_count: 400,
             dark_fraction: 0.5,
+            type_fractions: TypeMap::new(),
             equilibration_mcs: 400,
-            equilibration_cell_type: CellType::Dark,
+            equilibration_cell_type: DEFAULT_EQUILIBRATION_TYPE.to_owned(),
             equilibration_temperature: None,
             equilibration_lambda_area: None,
             equilibration_adhesion_matrix: None,
@@ -208,6 +322,7 @@ impl Default for InitializationConfig {
             typing: CellTyping::Random,
             light_side: Side::Top,
             region: None,
+            pif: None,
         }
     }
 }
@@ -227,41 +342,164 @@ impl Default for ProtocolConfig {
 }
 
 impl SimulationConfig {
-    /// Attempts that make up one MCS: `attempts_per_site_per_mcs × width × height`.
+    /// Attempts that make up one MCS: `attempts_per_site_per_mcs × sites`.
     pub fn attempts_per_mcs(&self) -> u64 {
-        self.attempts_per_site_per_mcs as u64 * self.width as u64 * self.height as u64
+        self.attempts_per_site_per_mcs as u64 * self.geometry().len() as u64
+    }
+
+    /// The declared cell types.
+    pub fn types(&self) -> CellTypes {
+        CellTypes::new(self.cell_types.clone())
     }
 
     /// Target area of cells of type `cell_type` (0 for the medium, which has none).
     pub fn target_area(&self, cell_type: CellType) -> u32 {
-        match cell_type {
-            CellType::Medium => 0,
-            CellType::Dark => self.target_cell_area_dark.unwrap_or(self.target_cell_area),
-            CellType::Light => self.target_cell_area_light.unwrap_or(self.target_cell_area),
+        if cell_type == CellType::Medium {
+            return 0;
+        }
+        let types = self.types();
+        let name = types.name(cell_type);
+        let legacy = match name {
+            "dark" => self.target_cell_area_dark,
+            "light" => self.target_cell_area_light,
+            _ => None,
+        };
+        legacy
+            .or_else(|| {
+                self.target_cell_areas
+                    .entries()
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|&(_, a)| a)
+            })
+            .unwrap_or(self.target_cell_area)
+    }
+
+    /// Target areas indexed by [`CellType::index`] (0 for the medium and undeclared
+    /// indices).
+    pub fn target_areas(&self) -> [u32; CellType::MAX] {
+        let mut out = [0; CellType::MAX];
+        for t in self.types().biological() {
+            out[t.index()] = self.target_area(t);
+        }
+        out
+    }
+
+    /// Fraction of cells given each type after equilibration, in type order: the
+    /// `type_fractions`, or `dark_fraction` and its complement with two types.
+    pub fn type_fraction_list(&self) -> Vec<f64> {
+        let init = &self.initialization;
+        let types = self.types();
+        if !init.type_fractions.is_empty() {
+            return types
+                .names()
+                .iter()
+                .map(|n| init.type_fractions.get(n))
+                .collect();
+        }
+        match types.len() {
+            1 => vec![1.0],
+            _ => vec![init.dark_fraction, 1.0 - init.dark_fraction],
+        }
+    }
+
+    /// The type every cell carries during equilibration (the first type if the name is
+    /// not declared, which validation rejects).
+    ///
+    /// The default name, `dark`, stands for the first declared type when no type is
+    /// called `dark`.
+    pub fn equilibration_type(&self) -> CellType {
+        self.types()
+            .id(&self.initialization.equilibration_cell_type)
+            .unwrap_or(CellType::Dark)
+    }
+
+    /// Lists every declared type in each per-type map, in declaration order, so a saved
+    /// project shows every value. Never changes a run.
+    pub fn normalize(&mut self) {
+        let types = self.types();
+        if types
+            .id(&self.initialization.equilibration_cell_type)
+            .is_none()
+            && self.initialization.equilibration_cell_type == DEFAULT_EQUILIBRATION_TYPE
+        {
+            self.initialization.equilibration_cell_type = types.names()[0].clone();
+        }
+        if let Some(m) = &mut self.morphogenesis {
+            m.normalize(&types);
+        }
+        if let Some(s) = &mut self.surface_constraint {
+            s.target.normalize(&types);
+        }
+        if !self.initialization.type_fractions.is_empty() {
+            self.initialization.type_fractions.normalize(&types);
         }
     }
 
     /// Side length (sites) of the initial square aggregate: `round(√(N·A))`, with A the
-    /// target area of the equilibration cell type.
+    /// target area of the equilibration cell type; in 3D the cube of side
+    /// `round(∛(N·V))`.
     pub fn aggregate_side(&self) -> u32 {
-        let target = self.target_area(self.initialization.equilibration_cell_type);
+        let target = self.target_area(self.equilibration_type());
         let area = self.initialization.cell_count as f64 * target as f64;
-        area.sqrt().round().max(1.0) as u32
+        let side = if self.is_3d() {
+            area.cbrt()
+        } else {
+            area.sqrt()
+        };
+        side.round().max(1.0) as u32
     }
 
     /// The rectangle `(x, y, width, height)` tiled by the initial cells: the configured
-    /// `region`, or the centred square of side [`SimulationConfig::aggregate_side`].
+    /// `region`, or the centred square of side [`SimulationConfig::aggregate_side`] (a
+    /// centred cube in 3D).
     pub fn aggregate_rect(&self) -> Region {
         if let Some(region) = self.initialization.region {
             return region;
         }
         let side = self.aggregate_side();
+        let (z, depth) = if self.is_3d() {
+            (self.depth.saturating_sub(side) / 2, side)
+        } else {
+            (0, 0)
+        };
         Region {
             x: self.width.saturating_sub(side) / 2,
             y: self.height.saturating_sub(side) / 2,
             width: side,
             height: side,
+            z,
+            depth,
         }
+    }
+
+    /// The lattice size as text: `WxH`, or `WxHxD` in 3D.
+    pub fn size_label(&self) -> String {
+        if self.is_3d() {
+            format!("{}x{}x{}", self.width, self.height, self.depth)
+        } else {
+            format!("{}x{}", self.width, self.height)
+        }
+    }
+
+    /// Whether the lattice is 3D (`depth > 1`).
+    pub fn is_3d(&self) -> bool {
+        self.depth > 1
+    }
+
+    /// The lattice geometry.
+    pub fn geometry(&self) -> Geometry {
+        Geometry::new(self.width, self.height, self.depth, self.boundary_condition)
+    }
+
+    /// Neighbour order of the bonds.
+    pub fn bond_order(&self) -> u32 {
+        self.neighbor_order.unwrap_or(self.neighborhood.order())
+    }
+
+    /// Neighbour order of copy proposals.
+    pub fn proposal_order(&self) -> u32 {
+        self.proposal_neighbor_order.unwrap_or(self.bond_order())
     }
 
     /// Checks every parameter; returns the first violation found.
@@ -272,11 +510,37 @@ impl SimulationConfig {
                 "lattice must be at least 3×3",
             ));
         }
-        let sites = self.width as u64 * self.height as u64;
+        if self.depth == 0 || self.depth == 2 {
+            return Err(SimulationError::invalid(
+                "depth",
+                "must be 1 (2D) or at least 3 (3D)",
+            ));
+        }
+        let sites = self.width as u64 * self.height as u64 * self.depth as u64;
         if sites > MAX_SITES {
             return Err(SimulationError::invalid(
-                "width/height",
+                "width/height/depth",
                 format!("lattice has {sites} sites; the maximum is {MAX_SITES}"),
+            ));
+        }
+        let max_order = if self.is_3d() {
+            MAX_ORDER_3D
+        } else {
+            MAX_ORDER_2D
+        };
+        if !(1..=max_order).contains(&self.bond_order()) {
+            return Err(SimulationError::invalid(
+                "neighbor_order",
+                format!(
+                    "must lie in [1, {max_order}] on a {}D lattice",
+                    if self.is_3d() { 3 } else { 2 }
+                ),
+            ));
+        }
+        if !(1..=self.bond_order()).contains(&self.proposal_order()) {
+            return Err(SimulationError::invalid(
+                "proposal_neighbor_order",
+                format!("must lie in [1, {}] (the bond order)", self.bond_order()),
             ));
         }
         if self.seed > MAX_SEED {
@@ -296,7 +560,9 @@ impl SimulationConfig {
                 return Err(SimulationError::invalid(field, "must be at least 1"));
             }
         }
-        self.adhesion_matrix.validate()?;
+        self.validate_types()?;
+        self.adhesion_matrix
+            .validate_size(self.cell_types.len() + 1)?;
         if !(0.0..1.0).contains(&self.medium_nucleation_probability) {
             return Err(SimulationError::invalid(
                 "medium_nucleation_probability",
@@ -312,6 +578,76 @@ impl SimulationConfig {
         self.validate_initialization()?;
         if let Some(morphogenesis) = &self.morphogenesis {
             morphogenesis.validate(self)?;
+        }
+        if let Some(surface) = &self.surface_constraint {
+            if !(surface.lambda.is_finite() && surface.lambda >= 0.0) {
+                return Err(SimulationError::invalid(
+                    "surface_constraint.lambda",
+                    "must be a finite number ≥ 0",
+                ));
+            }
+            surface
+                .target
+                .validate("surface_constraint.target", true, &self.types())?;
+        }
+        Ok(())
+    }
+
+    fn validate_types(&self) -> Result<()> {
+        let names = &self.cell_types;
+        if names.is_empty() || names.len() >= CellType::MAX {
+            return Err(SimulationError::invalid(
+                "cell_types",
+                format!("must list 1 to {} cell types", CellType::MAX - 1),
+            ));
+        }
+        for (i, name) in names.iter().enumerate() {
+            let ok = !name.is_empty()
+                && name.len() <= MAX_TYPE_NAME
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                && name != "medium";
+            if !ok {
+                return Err(SimulationError::invalid(
+                    "cell_types",
+                    format!(
+                        "`{name}`: names use a–z, 0–9 and _ (at most {MAX_TYPE_NAME} characters) and cannot be `medium`"
+                    ),
+                ));
+            }
+            if names[..i].contains(name) {
+                return Err(SimulationError::invalid(
+                    "cell_types",
+                    format!("`{name}` is listed twice"),
+                ));
+            }
+        }
+        let types = self.types();
+        for (field, area) in [
+            ("target_cell_area_dark", self.target_cell_area_dark),
+            ("target_cell_area_light", self.target_cell_area_light),
+        ] {
+            let name = field.trim_start_matches("target_cell_area_");
+            if area.is_some() && types.id(name).is_none() {
+                return Err(SimulationError::invalid(
+                    field,
+                    format!("there is no `{name}` cell type; use target_cell_areas"),
+                ));
+            }
+        }
+        self.target_cell_areas
+            .check_names("target_cell_areas", &types)?;
+        if self
+            .target_cell_areas
+            .entries()
+            .iter()
+            .any(|&(_, a)| a == 0)
+        {
+            return Err(SimulationError::invalid(
+                "target_cell_areas",
+                "must be at least 1",
+            ));
         }
         Ok(())
     }
@@ -347,12 +683,53 @@ impl SimulationConfig {
             })?;
         }
         if let Some(m) = &init.equilibration_adhesion_matrix {
-            m.validate()?;
+            m.validate_size(self.cell_types.len() + 1).map_err(|e| {
+                SimulationError::invalid(
+                    "initialization.equilibration_adhesion_matrix",
+                    e.to_string(),
+                )
+            })?;
         }
-        if init.equilibration_cell_type == CellType::Medium {
+        let types = self.types();
+        if types.id(&init.equilibration_cell_type).is_none()
+            && init.equilibration_cell_type != DEFAULT_EQUILIBRATION_TYPE
+        {
             return Err(SimulationError::invalid(
                 "initialization.equilibration_cell_type",
-                "must be a biological cell type (dark or light)",
+                format!(
+                    "must be one of the cell types ({})",
+                    types.names().join(", ")
+                ),
+            ));
+        }
+        if init.type_fractions.is_empty() {
+            if types.len() > 2 {
+                return Err(SimulationError::invalid(
+                    "initialization.type_fractions",
+                    "is required with more than two cell types",
+                ));
+            }
+        } else {
+            init.type_fractions
+                .validate("initialization.type_fractions", true, &types)?;
+            let sum: f64 = init.type_fractions.entries().iter().map(|(_, f)| f).sum();
+            if (sum - 1.0).abs() > 1e-9 {
+                return Err(SimulationError::invalid(
+                    "initialization.type_fractions",
+                    format!("must sum to 1 (they sum to {sum})"),
+                ));
+            }
+        }
+        if init.typing == CellTyping::ByPosition && types.len() != 2 {
+            return Err(SimulationError::invalid(
+                "initialization.typing",
+                "`by_position` needs exactly two cell types",
+            ));
+        }
+        if init.light_side.is_3d_only() && !self.is_3d() {
+            return Err(SimulationError::invalid(
+                "initialization.light_side",
+                "`front` and `back` exist only on 3D lattices",
             ));
         }
         if !(0.0..=0.5).contains(&init.size_jitter) {
@@ -361,8 +738,21 @@ impl SimulationConfig {
                 "must lie in [0, 0.5]",
             ));
         }
+        if let Some(pif) = &init.pif {
+            if pif.trim().is_empty() {
+                return Err(SimulationError::invalid(
+                    "initialization.pif",
+                    "must name a file",
+                ));
+            }
+            // The cells come from the file; it is checked when it is read.
+            return Ok(());
+        }
         if let Some(region) = init.region {
             return self.validate_region(region);
+        }
+        if self.is_3d() {
+            return self.validate_region_3d(self.aggregate_rect(), "initialization.cell_count");
         }
         let side = self.aggregate_side();
         let rows = crate::initialization::row_count(init.cell_count);
@@ -387,8 +777,67 @@ impl SimulationConfig {
 }
 
 impl SimulationConfig {
+    /// A 3D aggregate box must lie inside the lattice, with a medium margin when it is the
+    /// default cube, and be large enough for one site per cell in every slab, row and
+    /// column.
+    fn validate_region_3d(&self, region: Region, field: &str) -> Result<()> {
+        let n = self.initialization.cell_count;
+        if region.width == 0 || region.height == 0 || region.depth == 0 {
+            return Err(SimulationError::invalid(
+                field,
+                "width, height and depth must be at least 1",
+            ));
+        }
+        let margin = if self.initialization.region.is_some() {
+            0
+        } else {
+            1
+        };
+        let fits = |start: u32, len: u32, size: u32| {
+            start >= margin && start as u64 + len as u64 + margin as u64 <= size as u64
+        };
+        if !(fits(region.x, region.width, self.width)
+            && fits(region.y, region.height, self.height)
+            && fits(region.z, region.depth, self.depth))
+        {
+            return Err(SimulationError::invalid(
+                field,
+                format!(
+                    "the initial {}×{}×{} aggregate does not fit in the {}×{}×{} lattice{}",
+                    region.width,
+                    region.height,
+                    region.depth,
+                    self.width,
+                    self.height,
+                    self.depth,
+                    if margin > 0 {
+                        " with a medium margin"
+                    } else {
+                        ""
+                    }
+                ),
+            ));
+        }
+        if !crate::initialization::box_tiling_fits(n, region) {
+            return Err(SimulationError::invalid(
+                field,
+                format!("too small to tile {n} cells with boxes of at least one site"),
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_region(&self, region: Region) -> Result<()> {
         let field = "initialization.region";
+        if self.is_3d() {
+            return self.validate_region_3d(region, field);
+        }
+        if region.depth > 1 || region.z > 0 {
+            return Err(SimulationError::invalid(
+                field,
+                "z and depth apply only to 3D lattices",
+            ));
+        }
         if region.width == 0 || region.height == 0 {
             return Err(SimulationError::invalid(
                 field,
@@ -521,7 +970,7 @@ mod tests {
             Box::new(|c| c.initialization.dark_fraction = 1.5),
             Box::new(|c| c.initialization.cell_count = 0),
             Box::new(|c| c.initialization.cell_count = 5000),
-            Box::new(|c| c.initialization.equilibration_cell_type = CellType::Medium),
+            Box::new(|c| c.initialization.equilibration_cell_type = "medium".to_owned()),
             Box::new(|c| c.initialization.size_jitter = 0.7),
             Box::new(|c| c.seed = MAX_SEED + 1),
             Box::new(|c| c.width = 400_000),

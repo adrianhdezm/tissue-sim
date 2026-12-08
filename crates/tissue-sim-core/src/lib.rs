@@ -13,7 +13,7 @@
 //! let mut sim = Simulation::new(project.simulation)?; // tiling + homotypic equilibration
 //! sim.run(100);                                        // 100 MCS of dynamics
 //! let m = sim.annealed(2).measurements();              // statistics on an annealed copy
-//! println!("dark–light boundary fraction: {:.3}", m.fraction_dark_light);
+//! println!("dark–light boundary fraction: {:.3}", m.get("fraction_dark_light").unwrap());
 //! # Ok::<(), tissue_sim_core::SimulationError>(())
 //! ```
 //!
@@ -34,32 +34,40 @@ pub mod hamiltonian;
 pub mod initialization;
 pub mod lattice;
 pub mod measurements;
+pub(crate) mod model;
 pub mod monte_carlo;
 pub mod morphogenesis;
 pub mod neighborhood;
+pub mod pif;
 pub mod project;
 mod reaction_diffusion;
+pub mod regression;
 pub mod simulation;
 pub mod snapshot;
+pub mod type_map;
+pub mod vtk;
 
-pub use cell::{CellId, CellType, Cells};
+pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{
     CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,
+    SurfaceConstraintConfig,
 };
 pub use error::SimulationError;
-pub use hamiltonian::{AdhesionMatrix, EnergyBreakdown};
+pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
 pub use initialization::Initializer;
-pub use lattice::Lattice;
+pub use lattice::{Geometry, Lattice};
 pub use measurements::Measurements;
 pub use monte_carlo::AttemptOutcome;
 pub use morphogenesis::{
-    ActiveZone, DifferentiationConfig, DomainConfig, GrowthConfig, MorphogenesisConfig,
-    MorphogenesisMeasurements, ReactionDiffusionConfig, SamConfig, TypeValues,
+    ActiveZone, ConditionConfig, DensityTrigger, DifferentiationConfig, Division, DomainConfig,
+    GradientConfig, GradientOrigin, GrowthConfig, MorphogenesisConfig, MorphogenesisMeasurements,
+    ReactionDiffusionConfig, SamConfig, TransitionConfig, TypeValues,
 };
-pub use neighborhood::{BoundaryCondition, Neighborhood};
+pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use simulation::Simulation;
-pub use snapshot::SimulationSnapshot;
+pub use snapshot::{SimulationSnapshot, TypeComponents};
+pub use type_map::TypeMap;
 
 /// Crate version, recorded in every export.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

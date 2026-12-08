@@ -4,14 +4,15 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from '@/lib/format';
 import { useEngine, useSlice } from '@/state/context';
-import { activeProject } from '@/state/store';
-import type { ColorMode } from '@/visualization/palette';
+import { type VolumeView, activeProject } from '@/state/store';
+import { type ColorMode, typeLabel } from '@/visualization/palette';
 
 /** Right-hand panel of the Tissue view: display options, progress and live statistics. */
 export function RunPanel() {
   return (
     <aside aria-label="Run" className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-border bg-sidebar">
       <DisplaySection />
+      <VolumeSection />
       <ProgressSection />
       <StatisticsSection />
       <BoundariesSection />
@@ -78,6 +79,83 @@ function DisplaySection() {
           }}
         />
       </label>
+    </Section>
+  );
+}
+
+/** 3D lattices only: slices or the 3D view, slice positions, and the type filter. */
+function VolumeSection() {
+  const engine = useEngine();
+  const { depth, width, height, slice, view, typeNames, hiddenTypes } = useSlice('lattice');
+  if (depth <= 1) return null;
+  const sliders: { axis: 'x' | 'y' | 'z'; label: string; size: number }[] = [
+    { axis: 'z', label: 'xy slice at z', size: depth },
+    { axis: 'y', label: 'xz slice at y', size: height },
+    { axis: 'x', label: 'yz slice at x', size: width },
+  ];
+  return (
+    <Section title={`3D lattice · ${width} × ${height} × ${depth}`}>
+      <ToggleGroup
+        id="volume-view"
+        aria-label="Show the lattice as"
+        value={[view]}
+        onValueChange={(value: string[]) => {
+          const next = value[0] as VolumeView | undefined;
+          if (next) engine.setVolumeView(next);
+        }}
+      >
+        <ToggleGroupItem value="slices" id="view-slices">
+          Slices
+        </ToggleGroupItem>
+        <ToggleGroupItem value="volume" id="view-volume">
+          3D
+        </ToggleGroupItem>
+      </ToggleGroup>
+      {view === 'slices' &&
+        sliders.map(({ axis, label, size }) => (
+          <label key={axis} className="flex flex-col gap-1 text-[13px]">
+            <span className="flex justify-between">
+              {label}
+              <span className="font-mono text-xs text-muted-foreground">
+                {slice[axis]} / {size - 1}
+              </span>
+            </span>
+            <input
+              id={`slice-${axis}`}
+              type="range"
+              min={0}
+              max={size - 1}
+              step={1}
+              value={slice[axis]}
+              className="w-full accent-zinc-300"
+              onChange={(e) => {
+                engine.setSlice({ ...slice, [axis]: Number(e.target.value) });
+              }}
+            />
+          </label>
+        ))}
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 text-xs text-muted-foreground">Show cell types</legend>
+        {typeNames.map((name, k) => {
+          const code = k + 1;
+          const shown = !hiddenTypes.includes(code);
+          return (
+            <label key={name} className="flex items-center justify-between text-[13px]">
+              {typeLabel(name)}
+              <Switch
+                id={`show-type-${name}`}
+                checked={shown}
+                onCheckedChange={(on) => {
+                  engine.setHiddenTypes(on ? hiddenTypes.filter((t) => t !== code) : [...hiddenTypes, code]);
+                }}
+              />
+            </label>
+          );
+        })}
+      </fieldset>
+      <p className="text-xs text-muted-foreground">
+        The xy slice is the one recorded for replay and video. The 3D view shows the live state; drag to turn it.
+      </p>
     </Section>
   );
 }

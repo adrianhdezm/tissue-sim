@@ -16,6 +16,8 @@ import type {
   RunSettings,
   SimulationConfig,
   SimulationStatus,
+  SlicePosition,
+  VolumeSlices,
   WorkerCommand,
   WorkerResponse,
 } from './protocol';
@@ -43,6 +45,12 @@ export interface Engine {
   /** Morphogenesis fields (absent from engines without the extension). */
   fieldNames?(): string[];
   getField?(name: string): Float32Array | undefined;
+  /** 3D lattices (absent from engines without them, which are 2D). */
+  depth?(): number;
+  /** Cell ids of the slice perpendicular to `axis` (0 = x, 1 = y, 2 = z) at `at`. */
+  getSlice?(axis: number, at: number): Uint32Array;
+  getFieldSlice?(name: string, axis: number, at: number): Float32Array | undefined;
+  typeNames?(): string[];
   free(): void;
 }
 
@@ -98,6 +106,10 @@ export class SimulationRunner {
   private runStartClock = 0;
   private runStartAttempts = 0;
   private rateWindow: { t: number; attempts: number }[] = [];
+
+  /** 3D: the slices frames carry. */
+  private depth = 1;
+  private slice: SlicePosition = { x: 0, y: 0, z: 0 };
 
   constructor(
     private readonly factory: EngineFactory,
@@ -163,6 +175,12 @@ export class SimulationRunner {
       case 'FRAME_ACK':
         this.awaitingAck = false;
         return;
+      case 'SET_SLICE':
+        this.setSlice(command.position);
+        return;
+      case 'REQUEST_VOLUME':
+        this.volume(command.requestId);
+        return;
       case 'DISPOSE':
         this.generation++;
         this.engine?.free();
@@ -192,6 +210,12 @@ export class SimulationRunner {
     this.recordInterval = 1;
     this.nextRecordMcs = 0;
     this.lastRecordedMcs = -1;
+    this.depth = engine.depth?.() ?? 1;
+    this.slice = {
+      x: Math.floor(engine.width() / 2),
+      y: Math.floor(engine.height() / 2),
+      z: Math.floor(this.depth / 2),
+    };
     this.computeSampleTimes();
     this.setStatus('initializing');
     this.post({ type: 'PROGRESS', phase: 'equilibrating', fraction: engine.initializationProgress() });
@@ -315,6 +339,44 @@ export class SimulationRunner {
     this.nextRecordMcs = (Math.floor(after / interval) + 1) * interval;
   }
 
+  /** Moves the slices of a 3D run and sends a frame showing them. */
+  private setSlice(position: SlicePosition): void {
+    const engine = this.engine;
+    if (!engine || this.depth === 1) return;
+    const clamp = (v: number, n: number): number => (Number.isFinite(v) ? Math.min(n - 1, Math.max(0, Math.round(v))) : 0);
+    this.slice = {
+      x: clamp(position.x, engine.width()),
+      y: clamp(position.y, engine.height()),
+      z: clamp(position.z, this.depth),
+    };
+    this.requestFrame(true);
+  }
+
+  private volume(requestId: number): void {
+    const engine = this.engine;
+    if (!engine) throw new Error('No simulation has been initialised.');
+    const lattice = engine.getLattice();
+    const cellTypes = engine.getCellTypes();
+    this.post(
+      {
+        type: 'VOLUME',
+        requestId,
+        lattice,
+        cellTypes,
+        width: engine.width(),
+        height: engine.height(),
+        depth: this.depth,
+        mcs: engine.isReady() ? engine.mcs() : 0,
+      },
+      [lattice.buffer, cellTypes.buffer],
+    );
+  }
+
+  /** Cell ids shown as the main picture: the lattice in 2D, the xy slice in 3D. */
+  private picture(engine: Engine): Uint32Array {
+    return this.depth > 1 && engine.getSlice ? engine.getSlice(2, this.slice.z) : engine.getLattice();
+  }
+
   private snapshot(requestId: number, annealed: boolean): void {
     const engine = this.requireReady();
     const annealingMcs = annealed ? this.project!.protocol.annealing_mcs : 0;
@@ -334,6 +396,7 @@ export class SimulationRunner {
         mcs: engine.mcs(),
         seed: this.project!.simulation.seed,
         measurements: state.measurements,
+        ...(this.depth > 1 ? { depth: this.depth, sliceZ: this.slice.z } : {}),
       },
       [state.lattice.buffer, state.cellTypes.buffer],
     );
@@ -419,6 +482,8 @@ export class SimulationRunner {
       engineVersion: this.factory.version,
       width: engine.width(),
       height: engine.height(),
+      depth: this.depth,
+      typeNames: engine.typeNames?.() ?? ['dark', 'light'],
       attemptsPerMcs: engine.attemptsPerMcs(),
       project: structuredClone(this.project!),
       columns: this.factory.columns,
@@ -521,7 +586,7 @@ export class SimulationRunner {
 
   private postRecord(): void {
     const engine = this.engine!;
-    const lattice = engine.getLattice();
+    const lattice = this.picture(engine);
     const cellTypes = engine.getCellTypes();
     const mcs = engine.mcs();
     this.lastRecordedMcs = mcs;
@@ -544,7 +609,7 @@ export class SimulationRunner {
     if (!force && (this.awaitingAck || now - this.lastFrameAt < FRAME_INTERVAL_MS)) return;
     this.awaitingAck = true;
     this.lastFrameAt = now;
-    const lattice = engine.getLattice();
+    const lattice = this.picture(engine);
     const cellTypes = engine.getCellTypes();
     const ready = engine.isReady();
     let measurements: Measurements | null = null;
@@ -554,12 +619,42 @@ export class SimulationRunner {
     }
     const fields: Partial<Record<FieldName, Float32Array>> = {};
     const transfer: Transferable[] = [lattice.buffer, cellTypes.buffer];
-    for (const name of engine.fieldNames?.() ?? []) {
-      const values = engine.getField?.(name);
+    const names = engine.fieldNames?.() ?? [];
+    const sliced = this.depth > 1 && engine.getSlice !== undefined;
+    for (const name of names) {
+      const values = sliced ? engine.getFieldSlice?.(name, 2, this.slice.z) : engine.getField?.(name);
       if (values) {
         fields[name as FieldName] = values;
         transfer.push(values.buffer);
       }
+    }
+    const hasFields = transfer.length > 2;
+    let volume: VolumeSlices | undefined;
+    if (sliced) {
+      const side = (axis: number, at: number): Partial<Record<FieldName, Float32Array>> | undefined => {
+        const out: Partial<Record<FieldName, Float32Array>> = {};
+        for (const name of names) {
+          const values = engine.getFieldSlice?.(name, axis, at);
+          if (values) {
+            out[name as FieldName] = values;
+            transfer.push(values.buffer);
+          }
+        }
+        return Object.keys(out).length > 0 ? out : undefined;
+      };
+      const xz = engine.getSlice!(1, this.slice.y);
+      const yz = engine.getSlice!(0, this.slice.x);
+      transfer.push(xz.buffer, yz.buffer);
+      const xzFields = side(1, this.slice.y);
+      const yzFields = side(0, this.slice.x);
+      volume = {
+        depth: this.depth,
+        position: { ...this.slice },
+        xz,
+        yz,
+        ...(xzFields ? { xzFields } : {}),
+        ...(yzFields ? { yzFields } : {}),
+      };
     }
     const window = this.rateWindow;
     const first = window[0];
@@ -583,7 +678,8 @@ export class SimulationRunner {
         measurements,
         initializing: !ready,
         stateHash: engine.stateHash(),
-        ...(transfer.length > 2 ? { fields } : {}),
+        ...(hasFields ? { fields } : {}),
+        ...(volume ? { volume } : {}),
       },
       transfer,
     );
