@@ -137,6 +137,17 @@ and adds `growth.division: long_axis | random_plane` and a density-triggered
 aliases. `initialization.pif: start.pif` starts from a CompuCell3D PIF file (path
 relative to the project) instead of the tiled aggregate; `tissue-sim export` writes PIF
 and VTK ImageData (`.vti`) from any snapshot.
+The CompuCell3D plugins of the tumour model of Shirinifard et al. (2009) are blocks of
+`simulation`, each optional, and they cannot be combined with `morphogenesis`:
+`volume_constraint` and `temperature_by_type` (per-type λ and T), `death` and
+`apoptosis` ([§13](docs/mathematical-model.md#13-per-type-physics-and-cell-death)),
+`fields` (diffusing fields with a kernel or explicit solver, secretion, uptake and fixed
+values; [§14](docs/mathematical-model.md#14-diffusing-fields)), `cell_behaviour`
+(growth, type transitions and division read from the fields;
+[§15](docs/mathematical-model.md#15-cell-behaviour-from-the-fields)), and `links` and
+`chemotaxis` ([§16](docs/mathematical-model.md#16-elastic-links-and-chemotaxis)).
+Their observables (cell counts per type, deaths, divisions, field means, ruptured links)
+go to `biology.csv`.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -337,15 +348,17 @@ hardware.
 
 These are possible future extensions:
 
-* cell death (planned: [cell death, diffusing fields and the Shirinifard et al. 2009 tumour](docs/plans/cell-death-and-tumour-growth.md))
-* motility and chemotaxis to a diffusing field
+* motility independent of the fields (a persistent random walk)
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
 * side-by-side comparison of runs
 
 Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and
-reaction–diffusion fields are available through the morphogenesis block.
+reaction–diffusion fields are available through the morphogenesis block. Cell death,
+diffusing fields with secretion and uptake, growth and division read from the fields,
+elastic links and chemotaxis are available through the blocks of §13–16 of the model
+([plan](docs/plans/cell-death-and-tumour-growth.md)).
 
 ## Documentation
 

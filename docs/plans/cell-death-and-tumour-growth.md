@@ -1,6 +1,7 @@
 # Plan: cell death, diffusing fields and the Shirinifard et al. (2009) tumour
 
-Status: **proposed**. Nothing is implemented yet. The sources are in hand (§2).
+Status: **implemented**. Phases 0–7 are done; the results are in the
+[case study](../case-studies/shirinifard-2009/).
 
 Reference: A. Shirinifard, J. S. Gens, B. L. Zaitlen, N. J. Popławski, M. Swat &
 J. A. Glazier, *3D multi-cell simulation of tumor growth and angiogenesis*, PLoS ONE
@@ -240,14 +241,15 @@ chemotaxis to C, and never grow: they behave "exactly like vascular cells" [P].
 * **Surface** (`SurfaceTracker`): first-order (face) neighbours by default.
 * **Mitosis** (`MitosisPlugin`): not a plane. A breadth-first search from the site
   whose copy reached the doubling volume takes half the volume. Here: division at
-  the end of the MCS by the existing `random_plane` rule through the centre of
-  mass [C], the closest statistical match to a split from a random boundary site.
+  the end of the MCS by the same breadth-first search, started from a random
+  boundary site of the cell (`division_method: breadth_first`) [C].
 * **Oxygen level.** With these semantics and the Code S1 values, the host tissue
   settles at about 2.5 mmHg on average, with about 7 mmHg at the tumour's start
   site, not the 20 mmHg of the paper. The XML has a commented-out initial field
-  `oxygen_180x180x180_20.txt`. Here the source semantics are kept, and the
-  discrepancy is reported with the results. The tumour observables (hypoxia onset,
-  the 75 µm normal layer) are the test.
+  `oxygen_180x180x180_20.txt`. The paper's Methods state the rule instead: "we set
+  O_max^tissue so the average P of the tissue reaches an asymptotic value of 20 mmHg"
+  [P]. The case study keeps the source semantics and calibrates O_max^tissue by that
+  rule, with the tumour's maximum at 30 times it [P]; see the case study.
 
 ## 3. What the engine has today, and what is missing
 
@@ -405,7 +407,7 @@ Each phase ends with the full gate list of the 3D plan:
 * Vendor Code S1 under `docs/case-studies/shirinifard-2009/source/` with attribution
   (CC-BY). The PIF is 2 MB.
 
-### Phase 1: Cell death (M)
+### Phase 1: Cell death (M): done
 
 * `death`, `apoptosis`, the dying flag, the shrink accumulator, `floor`, and the
   measurements.
@@ -421,7 +423,7 @@ Each phase ends with the full gate list of the 3D plan:
 * Docs: model §13 *Cell death*. The README marks the roadmap item done.
 * A small web-sized demo: apoptosis in a sorted aggregate.
 
-### Phase 2: Fields (L)
+### Phase 2: Fields (L): done
 
 * `fields` with both solvers, secretion, uptake, fixed-value types and `no_decay_in`.
   Field output in the CLI and web app.
@@ -435,7 +437,7 @@ Each phase ends with the full gate list of the 3D plan:
   - native and WASM identity on a field case.
 * Measure the cost on 180³. The estimate is tens of ms per MCS for oxygen.
 
-### Phase 3: Cell behaviour from fields (L)
+### Phase 3: Cell behaviour from fields (L): done
 
 * The centre-of-mass tracker, `cell_behaviour` (sampling, growth with volume and
   surface rates, division at a volume with a plane and reset daughters), `from_mcs` in
@@ -448,7 +450,7 @@ Each phase ends with the full gate list of the 3D plan:
   - with T(τ) = 0 a cell accepts no uphill copy;
   - the generic ΔH-versus-full-H test for every new term.
 
-### Phase 4: Elastic links (M)
+### Phase 4: Elastic links (M): done
 
 * `links`, their ΔH, ruptures and measurements.
 * Tests:
@@ -456,7 +458,7 @@ Each phase ends with the full gate list of the 3D plan:
   - a stretched pair relaxes to the target length;
   - a link breaks beyond `max_length` and never re-forms.
 
-### Phase 5: Case study A, without angiogenesis (L)
+### Phase 5: Case study A, without angiogenesis (L): done
 
 * `projects/shirinifard-2009/`: the 180³ model from Code S1 converted value by value,
   every value tagged. The PIF is the start (CLI).
@@ -470,7 +472,7 @@ Each phase ends with the full gate list of the 3D plan:
   runtime against the paper's 7 days.
 * **Review gate**: the user decides whether stage B goes ahead.
 
-### Phase 6: Angiogenesis (L)
+### Phase 6: Angiogenesis (L): done
 
 * Chemotaxis (§4.5); contact-gated neovascular growth; the two VEGF fields; inactive
   cells that turn active through division, as in the code (the discrepancy with the
@@ -478,10 +480,28 @@ Each phase ends with the full gate list of the 3D plan:
 * Tests: chemotactic drift grows with λ; no chemotaxis into endothelial sites;
   saturation bounds the drive.
 
-### Phase 7: Case study B, with angiogenesis (M–L)
+### Phase 7: Case study B, with angiogenesis (M–L): done
 
 * The full model, 75 days. Observables: the stage B rows of §2.6, with the phases
   identified from the principal radii and the growth rate rather than by eye.
+
+### As built
+
+What differs from the phases above:
+
+* **Checkpoints** (new). `Simulation::checkpoint` and `Simulation::resume` save and
+  restore the full state (lattice, cells, random stream, per-cell targets, fields and
+  links) so that a resumed run is bit-identical to one that never stopped. The case
+  study's runner writes one every 1000 MCS and resumes from it automatically.
+* **Thresholds after an MCS.** Growth and transitions take `after_mcs` (CompuCell3D's
+  `mcs > 100`) instead of a `from_mcs` in the cell-type map.
+* **Not done:**
+  - the web-sized 100³ crop and the apoptosis demo;
+  - a view of the new fields and observables in the web app. The web app runs projects
+    with these blocks, but it shows only the cells, and its 128³ limit excludes the
+    180³ case study;
+  - a CLI option to resume from a checkpoint. The case study's example binary
+    resumes; `tissue-sim run` does not.
 
 ## 6. Order and dependencies
 

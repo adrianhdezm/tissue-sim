@@ -91,11 +91,17 @@ simulation:
     - name: oxygen                 # [P] pO2 in mmHg
       solver: { kernel: { order: 35, coarse_grain: 3 } }   # [R] Kernel 35, CoarseGrainFactor 3
       diffusion: 3440.0            # [R] ([P] 1e3 µm²/s = 3456 sites²/MCS)
+      initial: 20.0                # [R] the XML's commented-out oxygen_180x180x180_20.txt
       fixed: { vascular: 90.0, active_neovascular: 50.0 }   # [R][P] P_blood
-      uptake:                      # [R] MaxUptake, RelativeUptakeRate
-        medium: { max: 0.8, relative: 0.99 }
-        normal: { max: 24.0, relative: 0.99 }
-        hypoxic: { max: 24.0, relative: 0.99 }
+      # Uptake min(relative·P, max) [R]. Code S1 has max 0.8 in the medium and 24 in
+      # tumour cells; with it the host tissue settles at about 10 mmHg. Methods: "we set
+      # O_max^tissue so the average P of the tissue reaches an asymptotic value of
+      # 20 mmHg" and O_max^tumour = 30 O_max^tissue [P]. On this lattice that rule gives
+      # 0.7 (19.5 mmHg; see the case study) [P-calibrated].
+      uptake:
+        medium: { max: 0.7, relative: 0.99 }
+        normal: { max: 21.0, relative: 0.99 }
+        hypoxic: { max: 21.0, relative: 0.99 }
         necrotic: { max: 0.0001, relative: 0.99 }
     - name: vegf_short             # [R] VEGF1: the short, binding VEGF-A isoform
       solver: { explicit: { steps_per_mcs: 2 } }   # [R] ExtraTimesPerMC 1

@@ -88,20 +88,20 @@ fn calibrate(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .map(|s| s.parse())
         .collect::<Result<_, _>>()?;
     let pif = tissue_sim_core::pif::write(&snapshot);
-    let checkpoints = [mcs / 2, 3 * mcs / 4, mcs];
+    let checkpoints: Vec<u64> = (1..=12).map(|k| k * mcs / 12).collect();
     // One run per value, in parallel: the tissue's mean pO2 at three times.
     let rows: Vec<Vec<f64>> = std::thread::scope(|scope| {
         let handles: Vec<_> = values
             .iter()
             .map(|&m| {
-                let (project, pif) = (&project, &pif);
+                let (project, pif, checkpoints) = (&project, &pif, &checkpoints);
                 scope.spawn(move || {
                     let mut config = project.simulation.clone();
                     set_uptake(&mut config, m);
                     let mut sim = build(config, pif).expect("valid project");
                     let mut out = Vec::new();
                     let mut t = 0;
-                    for c in checkpoints {
+                    for &c in checkpoints {
                         sim.run(c - t);
                         t = c;
                         out.push(sim.biology().unwrap().get("oxygen_mean_medium").unwrap());
@@ -112,19 +112,15 @@ fn calibrate(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
+    let header: Vec<String> = checkpoints.iter().map(|c| format!("{c}")).collect();
     println!(
-        "| tissue O_max | tumour O_max | tissue pO2 at {} MCS | at {} MCS | at {} MCS |",
-        checkpoints[0], checkpoints[1], checkpoints[2]
+        "| tissue O_max | tumour O_max | tissue pO2 at MCS {} |",
+        header.join(" | ")
     );
-    println!("|---|---|---|---|---|");
+    println!("|---|---|{}", "---|".repeat(checkpoints.len()));
     for (m, row) in values.iter().zip(rows) {
-        println!(
-            "| {m:.4} | {:.3} | {:.3} | {:.3} | {:.3} |",
-            30.0 * m,
-            row[0],
-            row[1],
-            row[2]
-        );
+        let cells: Vec<String> = row.iter().map(|v| format!("{v:.2}")).collect();
+        println!("| {m:.4} | {:.3} | {} |", 30.0 * m, cells.join(" | "));
     }
     Ok(())
 }
