@@ -14,7 +14,9 @@ Provenance tags used below:
 * **[P]**: stated in the paper;
 * **[R]**: read from Code S1;
 * **[C]**: chosen here;
-* **[?]**: to confirm in the CompuCell3D 3.3.1 source.
+* **[S]**: read in the CompuCell3D source (§2.7). The public history has no
+  `KernelDiffusionSolver` before 2012, so the 3.6.2 source (2012) stands in for the
+  3.3.1 of the paper.
 
 ## 1. Goals and non-goals
 
@@ -113,9 +115,10 @@ Constraints per cell, set at start-up and at division [R]:
 
 Temperature: per type (`CellMotility`): 100 for the tumour types, **0** for the three
 endothelial types [R]. The Necrotic entry reads `` `100 ``, with a stray backtick
-[R]. How CompuCell3D 3.3.1 parsed it is [?]. The paper: "we use the amplitude of
-cytoskeletal fluctuations of the target or source cell" (the medium has none) [P];
-the exact rule is [?].
+[R]; it is read as 100 [C]. The paper: "we use the amplitude of
+cytoskeletal fluctuations of the target or source cell" (the medium has none) [P].
+The rule is the smaller of the two cells' values, or the one cell's value when the
+other is the medium [S] (§2.7).
 
 ### 2.3 Fields
 
@@ -181,8 +184,9 @@ The PIF of Code S1 [R]:
 
 The paper's two runs are "otherwise identical simulations with and without
 angiogenesis" [P]. How angiogenesis was switched off is not stated. Stage A will
-relabel the inactive neovascular cells as vascular and drop both VEGF fields [C],
-unless a better reading emerges.
+run the full model without the VEGF-A field (`VEGF2`) [C]. Inactive neovascular
+cells then stay inactive, keep their links, their oxygen-free supply and their
+chemotaxis to C, and never grow: they behave "exactly like vascular cells" [P].
 
 ### 2.6 Results to compare with [P]
 
@@ -200,6 +204,51 @@ unless a better reading emerges.
 | B | Shape | Cylinder of ≈ 300 µm × 800 µm on day 60 (Fig. 2B) |
 | A, B | Curves | Live tumour cells (Fig. 3A), normal (3B), hypoxic (3C) and neovascular (3D) cells against time |
 
+### 2.7 CompuCell3D semantics, from the source [S]
+
+* **Kernel solver** (`KernelDiffusionSolver`), each MCS:
+  1. fixed values (`ConstantConcentration`), then secretion and uptake, per fine
+     voxel (the functions run in the alphabetical order of a `std::set`);
+  2. uptake: if `relative · c > max`, subtract `max`, otherwise subtract
+     `relative · c`;
+  3. diffusion on the coarse grid (factor 3): each coarse cell takes the fine value
+     at its **corner** voxel (x·3, y·3, z·3), convolves with the kernel, and writes
+     the result to all 27 fine voxels of its block. Periodic boundaries only.
+  4. The kernel covers the coarse neighbour shells up to order `Kernel` (35 here: the
+     35 smallest distinct distances) and the centre. A weight is
+     exp(−(3·d)²/(4·D)) with d in coarse units, and the weights are normalised to sum
+     1. A decay multiplies them all by exp(−decay).
+* **Explicit solver** (`FlexibleDiffusionSolverFE`): secretion, then
+  c ← c + D·(Σ₆ c_n − 6c) − decay·c (except in `DoNotDecayIn` types). With
+  `ExtraTimesPerMC = 1`, both run twice per MCS.
+* **Temperature** (`MinFluctuationAmplitudeFunction`): the smaller of the two cells'
+  motilities; the one non-medium cell's when the other is the medium. At T = 0, a copy
+  is accepted with probability 1, ½ or 0 for ΔH < 0, = 0, > 0 (as here).
+* **Chemotaxis** (`merks`): with c_s at the source site and c_t at the target,
+  ΔH = λ·(f(c_s) − f(c_t)), with f(c) = c, or c/(s + c) with `SaturationCoef` s.
+  λ is the copying cell's if its type chemotaxes to the field and the target site's
+  cell type is in its `ChemotactTowards` list (or the list is empty); otherwise the
+  retreating cell's, under the same test against the copying cell's type. At most
+  one of the two applies per field.
+* **Links** (`Plasticity`): ΔH = λ·((l + Δl − l_t)² − (l − l_t)²) per link of the
+  source and target cells, from centres of mass after the copy, and 0 for a link
+  with l ≥ l_max. The paper: links connect vascular cells and are lost when
+  l > l_max [P]; daughter neovascular cells have none [P]. Here: links form at t = 0
+  between face neighbours of the listed types and break for good beyond l_max [C].
+  (The 3.6.2 tracker rebuilds links from current contacts on every copy, a later
+  change.)
+* **Surface** (`SurfaceTracker`): first-order (face) neighbours by default.
+* **Mitosis** (`MitosisPlugin`): not a plane. A breadth-first search from the site
+  whose copy reached the doubling volume takes half the volume. Here: division at
+  the end of the MCS by the existing `random_plane` rule through the centre of
+  mass [C], the closest statistical match to a split from a random boundary site.
+* **Oxygen level.** With these semantics and the Code S1 values, the host tissue
+  settles at about 2.5 mmHg on average, with about 7 mmHg at the tumour's start
+  site, not the 20 mmHg of the paper. The XML has a commented-out initial field
+  `oxygen_180x180x180_20.txt`. Here the source semantics are kept, and the
+  discrepancy is reported with the results. The tumour observables (hypoxia onset,
+  the 75 µm normal layer) are the test.
+
 ## 3. What the engine has today, and what is missing
 
 | Needed | Today | Gap |
@@ -208,8 +257,8 @@ unless a better reading emerges.
 | 180³ PIF start, orders 3 and 5, periodic boundaries | All supported (3D plan, Phases 3–5) | — |
 | Per-type λ_V and λ_S | One λ_area; one surface λ with per-type targets | λ per type (necrotic λ_S = 0; endothelial 13 and 3) |
 | Target surface growth | Fixed per type | A per-cell accumulator, like `World::growth` for areas |
-| Surface definition | Bonds of the Hamiltonian's neighbourhood (order 5 here) | Surface from its own neighbour order (CompuCell3D's `SurfaceLocalFlex` default is [?]) |
-| Per-type temperature | One T | T(τ), with CompuCell3D's rule for which cell's T applies [?] |
+| Surface definition | Bonds of the Hamiltonian's neighbourhood (order 5 here) | Surface from its own neighbour order (order 1 in CompuCell3D [S]) |
+| Per-type temperature | One T | T(τ), the smaller of the two cells' values [S] |
 | Centre of mass | Computed at division only | An incremental tracker (also for links and field sampling), unwrapped across periodic edges |
 | Fields | Schnakenberg tied to the limb axis; SAM without diffusion | A general field with an explicit and a kernel solver, secretion, saturating uptake, fixed-value cells, per-type decay exceptions |
 | Cell-type map | Mean of the field over the cell | Sampling at the centre-of-mass voxel; a start delay (`from_mcs`) |
@@ -268,14 +317,12 @@ fields:
 
 * **Explicit solver**: forward Euler, with a 7-point (3D) or 5-point (2D) Laplacian on
   the lattice grid. The validator enforces the stability bound per sub-step.
-* **Kernel solver**: each MCS, the field on the coarse grid is convolved with the
-  diffusion Green's function for one MCS. The Gaussian has σ² = 2·D·Δt in lattice
-  units, truncated at `radius` and normalised. The Gaussian is separable, so this is
-  three 1D passes, periodic where the lattice is. That is about 3 × 60³ × 71
-  multiply–adds per MCS for oxygen. Uptake, secretion and fixed values are then
-  applied per voxel. CompuCell3D's exact truncation (sphere or cube, in fine or coarse
-  units) and the order of its operations are [?]. Phase 0 checks them, and the
-  validation tests use the analytic Green's function.
+* **Kernel solver**: CompuCell3D's algorithm (§2.7): fixed values, secretion and
+  uptake per fine voxel, then one convolution per MCS on the coarse grid, sampled at
+  each block's corner and written back to the whole block. The kernel holds the
+  coarse offsets of the first `kernel` distance shells, weighted
+  exp(−(cg·d)²/(4D)) and normalised. Periodic axes only. For oxygen that is
+  60³ coarse cells × about 1,100 offsets per MCS.
 * The weights are computed once, with a deterministic pure-Rust `exp` (§1 invariants).
 * Fields can be read by the cell-type map, growth and chemotaxis. The CLI writes them
   as PNG slices and VTK; the web app colours by any field.
@@ -317,8 +364,7 @@ links:
   max_length: 20                            # beyond it the link is removed (rupture)
 ```
 
-* Links form at t = 0 between neighbouring cells of the listed types. CompuCell3D's
-  rule for which neighbours get links is [?].
+* Links form at t = 0 between face-neighbouring cells of the listed types (§2.7).
 * ΔH of a copy adds λ(l′ − l_t)² − λ(l − l_t)² over the links of the source and target
   cells, from their centres of mass after the copy.
 * Ruptures are checked once per MCS and counted (`ruptured_links`).
@@ -328,7 +374,7 @@ links:
 * ΔH = −λ(τ)·(f(c_target) − f(c_source)), with f(c) = c or c/(s·V₀ + c) when saturated
   (eq. 6). It applies only when the copy goes into a site of one of the listed types
   (`into: [medium, normal, hypoxic]`), which is the contact inhibition (eq. 7).
-* CompuCell3D's `merks` variant (which cell's λ, and when it applies) is [?].
+* CompuCell3D's `merks` variant is in §2.7 [S]; the term follows it.
 * It is a new `Term` next to `Haptotaxis`.
 
 ### 4.6 Measurements
@@ -352,17 +398,10 @@ Each phase ends with the full gate list of the 3D plan:
 * the web checks when the web app changes;
 * cachegrind on quick-demo.
 
-### Phase 0: Sources (S): mostly done
+### Phase 0: Sources (S): done
 
 * Done: the paper and Code S1 are read, and §2 is filled from them.
-* Remaining: the [?] items need the CompuCell3D 3.3.1 source:
-  - the `KernelDiffusionSolver` kernel and its order of operations;
-  - the `CellMotility` temperature rule;
-  - `Plasticity` link formation;
-  - the `SurfaceLocalFlex` neighbour order;
-  - the `MitosisSimplePlugin` plane;
-  - `merks` chemotaxis.
-  Reading it needs network access to its repository, or a copy.
+* Done: the CompuCell3D source (§2.7).
 * Vendor Code S1 under `docs/case-studies/shirinifard-2009/source/` with attribution
   (CC-BY). The PIF is 2 MB.
 
@@ -472,9 +511,8 @@ Phase 2 ─┘
    Necrotic motility) are fixed and documented, not copied.
 4. **Scope.** Recommendation: commit to stage A (Phases 0–5) now, and decide on stage
    B after its review.
-5. **No-angiogenesis set-up.** Recommendation: relabel inactive neovascular cells as
-   vascular and drop the VEGF fields (§2.5), unless the CompuCell3D sources or the
-   authors' files say otherwise.
+5. **No-angiogenesis set-up.** Decided: the full model without the VEGF-A field
+   (§2.5). Inactive neovascular cells then never activate.
 
 ## 8. Cost and risks
 
@@ -486,7 +524,7 @@ the seed runs at 30 days for that reason.
 
 | Risk | Mitigation |
 |---|---|
-| CompuCell3D semantics differ from the reading here ([?] items) | Phase 0 checks them against the source before Phase 5; until then the case study states them as assumptions |
+| CompuCell3D semantics differ from the reading here | Read in the 3.6.2 source (§2.7); what the 3.3.1 of the paper did differently cannot be checked |
 | A new part perturbs existing trajectories | Parts exist only when configured; extended path only; digests and the CLI comparison after every phase |
 | Kernel solver not bit-identical across targets | Weights from a pure-Rust `exp`, computed once; a WASM field test |
 | Runs too long for a session | 30-day runs and seeds in parallel; a CLI option to resume from a full-state checkpoint (new: `.tsnap` holds the lattice but not the fields, links or accumulators) |
