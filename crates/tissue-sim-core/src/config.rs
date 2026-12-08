@@ -9,8 +9,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::biology::{
-    ApoptosisRule, CellBehaviourConfig, DeathRule, FieldConfig, VolumeConstraintConfig,
-    finite_non_negative, resolve,
+    ApoptosisRule, CellBehaviourConfig, ChemotaxisRule, DeathRule, FieldConfig, LinksConfig,
+    VolumeConstraintConfig, finite_non_negative, resolve,
 };
 use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
@@ -136,6 +136,12 @@ pub struct SimulationConfig {
     /// [`CellBehaviourConfig`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_behaviour: Option<CellBehaviourConfig>,
+    /// Elastic links between neighbouring cells (see [`LinksConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub links: Option<LinksConfig>,
+    /// Chemotaxis up the fields (see [`ChemotaxisRule`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chemotaxis: Vec<ChemotaxisRule>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -352,6 +358,8 @@ impl Default for SimulationConfig {
             apoptosis: Vec::new(),
             fields: Vec::new(),
             cell_behaviour: None,
+            links: None,
+            chemotaxis: Vec::new(),
         }
     }
 }
@@ -667,6 +675,8 @@ impl SimulationConfig {
             || !self.apoptosis.is_empty()
             || !self.fields.is_empty()
             || self.cell_behaviour.is_some()
+            || self.links.is_some()
+            || !self.chemotaxis.is_empty()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.
@@ -684,7 +694,7 @@ impl SimulationConfig {
             return Err(SimulationError::invalid(
                 "morphogenesis",
                 "cannot be combined with temperature_by_type, volume_constraint, death, \
-                 apoptosis, fields or cell_behaviour",
+                 apoptosis, fields, cell_behaviour, links or chemotaxis",
             ));
         }
         self.temperature_by_type
@@ -704,6 +714,12 @@ impl SimulationConfig {
         }
         if let Some(behaviour) = &self.cell_behaviour {
             behaviour.validate(self)?;
+        }
+        if let Some(links) = &self.links {
+            links.validate(self)?;
+        }
+        for (k, rule) in self.chemotaxis.iter().enumerate() {
+            rule.validate(k, self)?;
         }
         self.death.check_names("death", &types)?;
         for (name, rule) in self.death.entries() {

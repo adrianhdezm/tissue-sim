@@ -118,6 +118,15 @@ simulation:
       - { types: [normal, hypoxic], above_volume: 54, daughter: normal }
       - { types: [inactive_neovascular, active_neovascular], above_volume: 80, daughter: active_neovascular }
     division_method: breadth_first # [S] MitosisPlugin: breadth-first search
+  links:                           # [R] PlasticityTracker / PlasticityEnergy
+    types: [vascular, inactive_neovascular]
+    lambda: 400.0
+    target_length: 3.0
+    max_length: 20.0               # [P] links are lost beyond it (vessel rupture)
+  chemotaxis:                      # [R] Chemotaxis, Algorithm merks, field VEGF1
+    - { field: vegf_short, type: active_neovascular, lambda: 85.0, towards: [medium, normal, hypoxic] }
+    - { field: vegf_short, type: vascular, lambda: 90.0, towards: [medium, normal, hypoxic] }
+    - { field: vegf_short, type: inactive_neovascular, lambda: 90.0, towards: [medium, normal, hypoxic] }
 protocol:
   simulation_mcs: 30000            # [P] 30 days
   annealing_mcs: 0                 # [C] measure the raw state

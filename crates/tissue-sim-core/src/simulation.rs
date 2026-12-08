@@ -118,7 +118,7 @@ impl Simulation {
         self.attempts = 0;
         self.accepted = 0;
         if let Some(model) = &mut self.model {
-            model.begin(&self.state.cells, &mut self.rng);
+            model.begin(&self.state, &mut self.rng);
             self.biology = true;
         }
     }
@@ -267,6 +267,8 @@ impl Simulation {
                     "haptotaxis" => energy.haptotaxis = value,
                     "surface" => energy.surface = value,
                     "area" => energy.area = value,
+                    "links" => energy.links = value,
+                    "chemotaxis" => {}
                     _ => unreachable!("every term has a breakdown field"),
                 }
             }

@@ -604,3 +604,36 @@ volume), or a plane (`long_axis`, `random_plane`). CompuCell3D divides during th
 right after that copy; here every structural change happens between MCS.
 
 Observables: `transitions` and `divisions`.
+
+## 16. Elastic links and chemotaxis
+
+### 16.1 Links
+
+`links: {types, lambda, target_length, max_length}` (CompuCell3D's `PlasticityTracker`
+and `PlasticityEnergy`). At t = 0, every two cells of the listed types that share a face
+are linked. A link of length l, the minimum-image distance between the two centres of
+mass, adds
+
+  H_link = λ (l − l_t)²  for l < l_max, and 0 beyond.
+
+The ΔH of a copy is computed from the centres after the copy, exactly (the centres are
+kept in integers): for every link of the two cells involved and shorter than l_max
+before the copy, λ((l′ − l_t)² − (l − l_t)²). A cell that loses its last site loses its
+links' energy. At the end of every MCS, links longer than l_max break for good
+(`ruptured_links`); cells born later have none. Observables: `links`,
+`ruptured_links`; the energy breakdown's `links`.
+
+### 16.2 Chemotaxis
+
+`chemotaxis: [{field, type, lambda, saturation, towards}]`, CompuCell3D's `merks`
+algorithm. A copy from the source site s into the target site t adds, for each row,
+
+  ΔH = λ (f(c_s) − f(c_t)),  f(c) = c, or c/(saturation + c),
+
+when the copying cell is of `type` and the replaced cell (the medium included) is of a
+`towards` type; otherwise, with the same formula, when the replaced cell is of `type`
+and the copying cell of a `towards` type. An empty `towards` list allows every type.
+λ > 0 drives the cell up the field. A restricted `towards` list is the contact
+inhibition of Shirinifard et al. (2009): endothelial cells extend only into medium and
+tumour cells. The rule is not the gradient of a potential, so it has no share in the
+full Hamiltonian.

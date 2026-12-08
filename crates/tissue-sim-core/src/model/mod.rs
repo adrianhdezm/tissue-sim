@@ -87,6 +87,10 @@ pub(crate) struct World {
     pub transitions: u64,
     /// Target surface per type, for the per-cell surface targets.
     pub surface_base: [f64; CellType::MAX],
+    /// Linked cells of every cell, by id, in ascending order (empty without `links`).
+    pub links: Vec<Vec<u32>>,
+    /// Links removed for being too long.
+    pub ruptured_links: u64,
 }
 
 impl World {
@@ -142,6 +146,8 @@ pub(crate) struct Model {
     motility: Option<[Option<f64>; CellType::MAX]>,
     /// Indices into the bond list of the surface's own neighbourhood (empty: all bonds).
     surface_select: Vec<u8>,
+    /// The linked types, when the project has `links`.
+    linked: Option<[bool; CellType::MAX]>,
 }
 
 impl Model {
@@ -180,6 +186,8 @@ impl Model {
             fields: Vec::new(),
             transitions: 0,
             surface_base: [0.0; CellType::MAX],
+            links: Vec::new(),
+            ruptured_links: 0,
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -415,6 +423,38 @@ impl Model {
                 method: b.division_method,
             })));
         }
+        if let Some(links) = &sim.links {
+            terms.push(Term::Links {
+                lambda: links.lambda,
+                target: links.target_length,
+                max: links.max_length,
+            });
+            steps.push(Step::Ruptures {
+                max: links.max_length,
+            });
+        }
+        if !sim.chemotaxis.is_empty() {
+            terms.push(Term::Chemotaxis(
+                sim.chemotaxis
+                    .iter()
+                    .map(|r| terms::Chemotaxis {
+                        field: field(&r.field),
+                        cell_type: ty(&r.cell_type),
+                        lambda: r.lambda,
+                        saturation: r.saturation,
+                        towards: if r.towards.is_empty() {
+                            [true; CellType::MAX]
+                        } else {
+                            mask(&r.towards)
+                        },
+                    })
+                    .collect(),
+            ));
+        }
+        let linked = sim.links.as_ref().map(|l| mask(&l.types));
+        if linked.is_some() {
+            world.links = vec![Vec::new(); cells.len()];
+        }
         let motility = (!sim.temperature_by_type.is_empty())
             .then(|| crate::biology::listed(&sim.temperature_by_type, &types));
         let mut model = Self {
@@ -425,6 +465,7 @@ impl Model {
             steps,
             motility,
             surface_select,
+            linked,
         };
         model.reset_targets(cells);
         Some(model)
@@ -457,6 +498,12 @@ impl Model {
         &self.world
     }
 
+    /// The energy terms, for tests.
+    #[cfg(test)]
+    pub fn terms(&self) -> &[Term] {
+        &self.terms
+    }
+
     /// The shared state, for tests that set it directly.
     #[cfg(test)]
     pub fn world_mut(&mut self) -> &mut World {
@@ -473,7 +520,7 @@ impl Model {
         {
             trackers.surface = Some(SurfaceTracker::selecting(self.surface_select.clone()));
         }
-        if self.steps.iter().any(|s| matches!(s, Step::Behaviour(_))) {
+        if self.linked.is_some() || self.steps.iter().any(|s| matches!(s, Step::Behaviour(_))) {
             let l = &state.lattice;
             let b = self.world.boundary;
             trackers.centre = Some(CentreTracker::new(
@@ -486,9 +533,14 @@ impl Model {
     }
 
     /// Called at t = 0, once cell types and target areas are final: sets the per-cell
-    /// targets and perturbs the reaction–diffusion steady state.
-    pub fn begin(&mut self, cells: &Cells, rng: &mut SimRng) {
+    /// targets, links neighbouring cells and perturbs the reaction–diffusion steady state.
+    pub fn begin(&mut self, state: &State, rng: &mut SimRng) {
+        let cells = &state.cells;
         self.reset_targets(cells);
+        if let Some(linked) = &self.linked {
+            self.world.links = form_links(state, self.world.boundary, linked);
+            self.world.ruptured_links = 0;
+        }
         if let Some(rd) = &mut self.world.rd {
             rd.perturb(rng);
         }
@@ -677,6 +729,11 @@ impl Model {
             m.push("transitions", w.transitions as f64);
             m.push("divisions", w.divisions as f64);
         }
+        if self.linked.is_some() {
+            let n: usize = w.links.iter().map(Vec::len).sum();
+            m.push("links", (n / 2) as f64);
+            m.push("ruptured_links", w.ruptured_links as f64);
+        }
         for f in &w.fields {
             let (mut sum, mut min, mut max) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
             let (mut medium_sum, mut medium_n) = (0.0, 0u64);
@@ -710,6 +767,20 @@ impl Model {
         let w = &self.world;
         if w.growth.len() != cells.len() {
             return Err("growth bookkeeping out of step with the cell list".into());
+        }
+        if self.linked.is_some() {
+            if w.links.len() != cells.len() {
+                return Err("links out of step with the cell list".into());
+            }
+            for (a, list) in w.links.iter().enumerate() {
+                if list.windows(2).any(|p| p[0] >= p[1])
+                    || list
+                        .iter()
+                        .any(|&b| b as usize == a || !w.links[b as usize].contains(&(a as u32)))
+                {
+                    return Err(format!("links of cell {a} are not symmetric and sorted"));
+                }
+            }
         }
         for (name, targets) in [("volume", &w.volume_target), ("surface", &w.surface_target)] {
             if !targets.is_empty() && targets.len() != cells.len() {
@@ -752,6 +823,12 @@ impl Model {
                 write(&x.to_le_bytes());
             }
         }
+        for (a, list) in w.links.iter().enumerate() {
+            for &b in list {
+                write(&(a as u32).to_le_bytes());
+                write(&b.to_le_bytes());
+            }
+        }
         if self.morphogenesis.is_none() {
             return;
         }
@@ -773,6 +850,30 @@ impl Model {
             write(&x.to_le_bytes());
         }
     }
+}
+
+/// Links between every two cells of the linked types that share a face.
+fn form_links(
+    state: &State,
+    boundary: Boundaries,
+    linked: &[bool; CellType::MAX],
+) -> Vec<Vec<u32>> {
+    let (lattice, cells) = (&state.lattice, &state.cells);
+    let mut links: Vec<std::collections::BTreeSet<u32>> = vec![Default::default(); cells.len()];
+    let sites = lattice.sites();
+    let is_linked = |id: CellId| !id.is_medium() && linked[cells.cell_type(id).index()];
+    for (s, &id) in sites.iter().enumerate() {
+        if !is_linked(id) {
+            continue;
+        }
+        steppables::for_each_axial(boundary, lattice, s, |n| {
+            let other = sites[n];
+            if other != id && is_linked(other) {
+                links[id.index()].insert(other.get());
+            }
+        });
+    }
+    links.into_iter().map(|l| l.into_iter().collect()).collect()
 }
 
 /// The model as the Monte Carlo attempt sees it.

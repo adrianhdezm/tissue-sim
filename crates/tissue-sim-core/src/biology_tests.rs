@@ -692,3 +692,229 @@ fn behaviour_validation_and_yaml() {
     no_volume.volume_constraint = None;
     assert!(no_volume.validate().is_err());
 }
+
+// ------------------------------------------------------------- links and chemotaxis
+
+use crate::biology::{ChemotaxisRule, LinksConfig};
+
+fn linked(mut config: SimulationConfig, lambda: f64, max: f64) -> SimulationConfig {
+    config.volume_constraint = Some(VolumeConstraintConfig {
+        lambda: per_type(2.0, 2.0),
+    });
+    config.links = Some(LinksConfig {
+        types: vec!["dark".into(), "light".into()],
+        lambda,
+        target_length: 2.0,
+        max_length: max,
+    });
+    config
+}
+
+fn link_lengths(sim: &Simulation) -> Vec<f64> {
+    let world = sim.model.as_ref().unwrap().world();
+    let centre = sim.state.trackers.centre.as_ref().unwrap();
+    let mut out = Vec::new();
+    for (a, list) in world.links.iter().enumerate() {
+        for &b in list.iter().filter(|&&b| b as usize > a) {
+            let p = centre.centre(CellId::new(a as u32)).unwrap();
+            let q = centre.centre(CellId::new(b)).unwrap();
+            out.push(centre.distance(p, q));
+        }
+    }
+    out
+}
+
+#[test]
+fn links_match_full_recomputation() {
+    for (k, mut config) in [small_config(801), small_config_3d(802, 3)]
+        .into_iter()
+        .enumerate()
+    {
+        config.temperature = 20.0;
+        let mut sim = Simulation::new(linked(config, 0.7, 1e9)).unwrap();
+        assert!(
+            !link_lengths(&sim).is_empty(),
+            "neighbours are linked at t = 0"
+        );
+        let mut rng = SimRng::seed_from_u64(k as u64);
+        sim.run(2);
+        sim.verify_invariants().unwrap();
+        assert!(sim.energy().links > 0.0);
+        check_local_delta(&sim, &mut rng, 300);
+        let start = sim.energy().total();
+        let mut sum = 0.0;
+        for _ in 0..1_500 {
+            let before = sim.clone();
+            if sim.attempt_update() == AttemptOutcome::Accepted {
+                let site = (0..sim.lattice().len())
+                    .find(|&s| before.lattice().get(s) != sim.lattice().get(s))
+                    .unwrap();
+                sum += before.delta_energy(site, sim.lattice().get(site));
+            }
+        }
+        let end = sim.energy().total();
+        assert!((end - start - sum).abs() < 1e-6 * (1.0 + start.abs()));
+        sim.verify_invariants().unwrap();
+    }
+}
+
+#[test]
+fn links_pull_cells_together_and_break_for_good() {
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    let run = |lambda: f64, target: f64| {
+        let mut config = linked(small_config_3d(811, 3), lambda, 1e9);
+        config.links.as_mut().unwrap().target_length = target;
+        config.temperature = 20.0;
+        config.volume_constraint = Some(VolumeConstraintConfig {
+            lambda: per_type(8.0, 8.0),
+        });
+        let mut sim = Simulation::new(config).unwrap();
+        sim.run(30);
+        assert_eq!(sim.biology().unwrap().get("disappeared"), Some(0.0));
+        mean(&link_lengths(&sim))
+    };
+    let free = run(0.0, 0.0);
+    let (short, long) = (run(20.0, 0.0), run(20.0, 8.0));
+    assert!(
+        short < free - 0.1 && long > free + 0.3,
+        "{short} {free} {long}"
+    );
+
+    // A short maximum: every longer link breaks at the end of the first MCS and never
+    // forms again.
+    let mut sim = Simulation::new(linked(small_config(812), 1.0, 4.5)).unwrap();
+    let n0 = link_lengths(&sim).len();
+    sim.run(1);
+    let m = sim.biology().unwrap();
+    let (left, broken) = (m.get("links").unwrap(), m.get("ruptured_links").unwrap());
+    assert!(broken > 0.0);
+    assert_eq!(left + broken, n0 as f64);
+    assert!(link_lengths(&sim).iter().all(|&l| l <= 4.5));
+    sim.run(20);
+    let m = sim.biology().unwrap();
+    assert!(m.get("links").unwrap() <= left);
+    assert_eq!(
+        m.get("links").unwrap() + m.get("ruptured_links").unwrap(),
+        n0 as f64
+    );
+    sim.verify_invariants().unwrap();
+}
+
+/// A static field equal to the x coordinate, and chemotaxis of dark cells.
+fn chemotactic(lambda: f64, towards: Vec<String>, saturation: Option<f64>) -> Simulation {
+    use crate::neighborhood::{Boundaries, BoundaryCondition::NonPeriodic};
+    let mut config = small_config(821);
+    config.boundary_condition = Boundaries {
+        x: NonPeriodic,
+        y: NonPeriodic,
+        z: NonPeriodic,
+    };
+    config.volume_constraint = Some(VolumeConstraintConfig {
+        lambda: per_type(2.0, 2.0),
+    });
+    config.fields = vec![FieldConfig {
+        name: "attractant".into(),
+        solver: FieldSolverConfig::Explicit { steps_per_mcs: 1 },
+        diffusion: 0.0,
+        ..Default::default()
+    }];
+    config.chemotaxis = vec![ChemotaxisRule {
+        field: "attractant".into(),
+        cell_type: "dark".into(),
+        lambda,
+        saturation,
+        towards,
+    }];
+    config.validate().unwrap();
+    let mut sim = Simulation::new(config).unwrap();
+    let w = sim.lattice().width() as usize;
+    let world = sim.model.as_mut().unwrap().world_mut();
+    for (s, v) in world.fields[0].values.iter_mut().enumerate() {
+        *v = (s % w) as f64;
+    }
+    sim
+}
+
+#[test]
+fn chemotaxis_follows_the_merks_rule() {
+    use crate::model::terms::{EnergyTerm, Term};
+    for saturation in [None, Some(3.0)] {
+        let sim = chemotactic(5.0, vec!["medium".into()], saturation);
+        let model = sim.model.as_ref().unwrap();
+        let term = model
+            .terms()
+            .iter()
+            .find(|t| matches!(t, Term::Chemotaxis(_)))
+            .unwrap();
+        let f = |c: f64| saturation.map_or(c, |s| c / (s + c));
+        let lattice = sim.lattice();
+        let w = lattice.width() as usize;
+        let cells = sim.cells();
+        let (mut checked, mut inhibited) = (0, 0);
+        for site in 1..lattice.len() - 1 {
+            for source in [site - 1, site + 1] {
+                let (old, new) = (lattice.get(site), lattice.get(source));
+                let (to, tn) = (cells.cell_type(old).index(), cells.cell_type(new).index());
+                let e = term.delta(model.world(), &sim.state, site, source, &[], old, new);
+                let gain = 5.0 * (f((source % w) as f64) - f((site % w) as f64));
+                let expected = if (tn == 1 && to == 0) || (to == 1 && tn == 0) {
+                    checked += 1;
+                    gain
+                } else {
+                    if (tn == 1 || to == 1) && old != new {
+                        inhibited += 1;
+                    }
+                    0.0
+                };
+                assert_eq!(e, expected, "site {site} from {source}");
+            }
+        }
+        assert!(checked > 0 && inhibited > 0, "{checked} {inhibited}");
+    }
+}
+
+#[test]
+fn chemotaxis_moves_cells_up_the_gradient() {
+    let mean_x = |sim: &Simulation| {
+        let l = sim.lattice();
+        let (mut sum, mut n) = (0.0, 0.0);
+        for (s, id) in l.sites().iter().enumerate() {
+            if !id.is_medium() && sim.cells().cell_type(*id).index() == 1 {
+                sum += (s % l.width() as usize) as f64;
+                n += 1.0;
+            }
+        }
+        sum / n
+    };
+    let drift = |lambda: f64| {
+        let mut sim = chemotactic(lambda, vec![], None);
+        let x0 = mean_x(&sim);
+        sim.run(25);
+        sim.verify_invariants().unwrap();
+        mean_x(&sim) - x0
+    };
+    let (down, none, up) = (drift(-8.0), drift(0.0), drift(8.0));
+    assert!(down < none - 0.5 && none < up - 0.5, "{down} {none} {up}");
+}
+
+#[test]
+fn links_and_chemotaxis_validate_and_round_trip() {
+    let mut config = linked(small_config(1), 400.0, 20.0);
+    config.validate().unwrap();
+    let sim = chemotactic(1.0, vec!["medium".into(), "light".into()], Some(1.0));
+    let mut both = sim.config().clone();
+    both.links = config.links.clone();
+    both.validate().unwrap();
+    let text = serde_yaml_ng::to_string(&both).unwrap();
+    assert!(text.contains("type: dark"), "{text}");
+    let back: SimulationConfig = serde_yaml_ng::from_str(&text).unwrap();
+    assert_eq!(back, both);
+    config.links.as_mut().unwrap().max_length = 0.0;
+    assert!(config.validate().is_err());
+    let mut bad = both.clone();
+    bad.chemotaxis[0].field = "nothing".into();
+    assert!(bad.validate().is_err());
+    let mut bad = both;
+    bad.chemotaxis[0].saturation = Some(0.0);
+    assert!(bad.validate().is_err());
+}

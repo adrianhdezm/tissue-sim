@@ -205,15 +205,22 @@ impl CentreTracker {
         self.count[i] -= 1;
     }
 
+    /// Σ of the site positions (unreduced).
+    #[inline]
+    fn total_unreduced(&self, i: usize) -> [i64; 3] {
+        let c = self.count[i];
+        std::array::from_fn(|a| self.reference[i][a] * c + self.sum[i][a])
+    }
+
     /// Σ of the site positions, reduced into [0, n·count) along periodic axes.
     fn total(&self, i: usize) -> [i64; 3] {
         let c = self.count[i];
+        let t = self.total_unreduced(i);
         std::array::from_fn(|a| {
-            let t = self.reference[i][a] * c + self.sum[i][a];
             if self.periodic[a] {
-                t.rem_euclid(self.dims[a] * c)
+                t[a].rem_euclid(self.dims[a] * c)
             } else {
-                t
+                t[a]
             }
         })
     }
@@ -222,7 +229,58 @@ impl CentreTracker {
     pub fn centre(&self, id: CellId) -> Option<[f64; 3]> {
         let i = id.index();
         let c = self.count.get(i).copied().unwrap_or(0);
-        (c > 0).then(|| self.total(i).map(|t| t as f64 / c as f64))
+        (c > 0).then(|| self.reduce(self.total_unreduced(i), c))
+    }
+
+    /// Reduces an unreduced position sum over `c` sites into the lattice and divides.
+    #[inline]
+    fn reduce(&self, t: [i64; 3], c: i64) -> [f64; 3] {
+        std::array::from_fn(|a| {
+            let t = if self.periodic[a] {
+                t[a].rem_euclid(self.dims[a] * c)
+            } else {
+                t[a]
+            };
+            t as f64 / c as f64
+        })
+    }
+
+    /// Centre of a cell after `site` is added to it (`sign` = 1) or taken from it
+    /// (`sign` = −1); `None` if the cell would have no site.
+    #[inline]
+    pub fn centre_after(&self, id: CellId, site: usize, sign: i64) -> Option<[f64; 3]> {
+        let i = id.index();
+        let c = self.count[i];
+        let after = c + sign;
+        if after <= 0 {
+            return None;
+        }
+        if c == 0 {
+            return Some(self.coords(site).map(|v| v as f64));
+        }
+        let r = self.reference[i];
+        let o = self.offset(i, site);
+        let t: [i64; 3] = std::array::from_fn(|a| r[a] * c + self.sum[i][a] + sign * (r[a] + o[a]));
+        Some(self.reduce(t, after))
+    }
+
+    /// Distance between two positions, by the minimum image along periodic axes.
+    #[inline]
+    pub fn distance(&self, p: [f64; 3], q: [f64; 3]) -> f64 {
+        let mut d2 = 0.0;
+        for a in 0..3 {
+            let mut d = p[a] - q[a];
+            if self.periodic[a] {
+                let n = self.dims[a] as f64;
+                if 2.0 * d > n {
+                    d -= n;
+                } else if 2.0 * d < -n {
+                    d += n;
+                }
+            }
+            d2 += d * d;
+        }
+        d2.sqrt()
     }
 
     /// The site nearest a cell's centre: each coordinate rounded half away from zero,

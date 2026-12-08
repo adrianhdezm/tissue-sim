@@ -164,6 +164,9 @@ pub struct EnergyBreakdown {
     /// Surface-constraint energy λ_s Σ (s − S)² (0 without a surface constraint).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub surface: f64,
+    /// Elastic link energy Σ λ(l − l_t)² (0 without links).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub links: f64,
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -183,6 +186,9 @@ impl EnergyBreakdown {
         if self.surface != 0.0 {
             total += self.surface;
         }
+        if self.links != 0.0 {
+            total += self.links;
+        }
         total
     }
 }
@@ -200,6 +206,7 @@ pub fn total_energy(
         area: area_energy(cells, lambda_area),
         haptotaxis: 0.0,
         surface: 0.0,
+        links: 0.0,
     }
 }
 

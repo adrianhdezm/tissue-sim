@@ -74,6 +74,43 @@ pub(crate) enum Term {
         /// λ_s per cell type.
         lambda: [f64; CellType::MAX],
     },
+    /// Elastic links Σ_links λ·(l − l_t)² between centres of mass, over the links of
+    /// [`World::links`] shorter than `max` (CompuCell3D's `PlasticityEnergy`).
+    Links { lambda: f64, target: f64, max: f64 },
+    /// Chemotaxis by CompuCell3D's `merks` rule (not a potential: no share of the full H).
+    Chemotaxis(Vec<Chemotaxis>),
+}
+
+/// One chemotaxis row, resolved.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Chemotaxis {
+    pub field: usize,
+    pub cell_type: CellType,
+    pub lambda: f64,
+    pub saturation: Option<f64>,
+    /// Types it may replace (all true when the list is empty).
+    pub towards: [bool; CellType::MAX],
+}
+
+impl Chemotaxis {
+    #[inline]
+    fn f(&self, c: f64) -> f64 {
+        match self.saturation {
+            Some(s) => c / (s + c),
+            None => c,
+        }
+    }
+}
+
+/// Energy of one link of length `l` (0 at or beyond `max`).
+#[inline]
+fn link_energy(lambda: f64, target: f64, max: f64, l: f64) -> f64 {
+    if l < max {
+        let d = l - target;
+        lambda * d * d
+    } else {
+        0.0
+    }
 }
 
 impl Term {
@@ -83,6 +120,8 @@ impl Term {
             Term::Haptotaxis { .. } => "haptotaxis",
             Term::Surface { .. } | Term::SurfaceFlex { .. } => "surface",
             Term::Volume { .. } => "area",
+            Term::Links { .. } => "links",
+            Term::Chemotaxis(_) => "chemotaxis",
         }
     }
 }
@@ -94,12 +133,80 @@ impl EnergyTerm for Term {
         world: &World,
         state: &State,
         site: usize,
-        _source: usize,
+        source: usize,
         around: &[u32],
         old: CellId,
         new: CellId,
     ) -> f64 {
         match self {
+            Term::Links {
+                lambda,
+                target,
+                max,
+            } => {
+                // No links before t = 0 (equilibration).
+                let of = |id: CellId| world.links.get(id.index()).map_or(&[][..], Vec::as_slice);
+                let (lo, ln) = (of(old), of(new));
+                if lo.is_empty() && ln.is_empty() {
+                    return 0.0;
+                }
+                let centre = state.trackers.centre.as_ref().expect("centre watcher");
+                let after = |id: CellId| -> Option<[f64; 3]> {
+                    if id == old {
+                        centre.centre_after(id, site, -1)
+                    } else if id == new {
+                        centre.centre_after(id, site, 1)
+                    } else {
+                        centre.centre(id)
+                    }
+                };
+                let mut e = 0.0;
+                // CompuCell3D: ΔH = λ((l′ − l_t)² − (l − l_t)²) for a link shorter than
+                // the maximum (the link vanishes with a cell that loses its last site).
+                let mut link = |a: CellId, b: CellId| {
+                    let (Some(pa), Some(pb)) = (centre.centre(a), centre.centre(b)) else {
+                        return;
+                    };
+                    let l = centre.distance(pa, pb);
+                    if l >= *max {
+                        return;
+                    }
+                    let before = link_energy(*lambda, *target, f64::INFINITY, l);
+                    let now = match (after(a), after(b)) {
+                        (Some(qa), Some(qb)) => {
+                            link_energy(*lambda, *target, f64::INFINITY, centre.distance(qa, qb))
+                        }
+                        _ => 0.0,
+                    };
+                    e += now - before;
+                };
+                for &other in lo.iter() {
+                    link(old, CellId::new(other));
+                }
+                for &other in ln.iter() {
+                    if other != old.get() {
+                        link(new, CellId::new(other));
+                    }
+                }
+                e
+            }
+            Term::Chemotaxis(rows) => {
+                let cells = &state.cells;
+                let (t_old, t_new) = (cells.cell_type(old), cells.cell_type(new));
+                let mut e = 0.0;
+                for row in rows {
+                    let applies =
+                        (!new.is_medium() && t_new == row.cell_type && row.towards[t_old.index()])
+                            || (!old.is_medium()
+                                && t_old == row.cell_type
+                                && row.towards[t_new.index()]);
+                    if applies {
+                        let values = &world.fields[row.field].values;
+                        e += row.lambda * (row.f(values[source]) - row.f(values[site]));
+                    }
+                }
+                e
+            }
             Term::Haptotaxis { mu } => {
                 let cells = &state.cells;
                 let (t_old, t_new) = (cells.cell_type(old), cells.cell_type(new));
@@ -152,6 +259,24 @@ impl EnergyTerm for Term {
     fn total(&self, world: &World, state: &State) -> f64 {
         let cells = &state.cells;
         match self {
+            Term::Links {
+                lambda,
+                target,
+                max,
+            } => {
+                let centre = state.trackers.centre.as_ref().expect("centre watcher");
+                let mut e = 0.0;
+                for (a, list) in world.links.iter().enumerate() {
+                    for &b in list.iter().filter(|&&b| b as usize > a) {
+                        let ids = (CellId::new(a as u32), CellId::new(b));
+                        if let (Some(p), Some(q)) = (centre.centre(ids.0), centre.centre(ids.1)) {
+                            e += link_energy(*lambda, *target, *max, centre.distance(p, q));
+                        }
+                    }
+                }
+                e
+            }
+            Term::Chemotaxis(_) => 0.0,
             Term::Haptotaxis { mu } => {
                 if world.sam.is_empty() {
                     return 0.0;

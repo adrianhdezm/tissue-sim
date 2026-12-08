@@ -62,14 +62,14 @@ impl<'a> CellEditor<'a> {
         self.state.apply_copy_tracked(site, to);
     }
 
+    /// The centre-of-mass watcher (needs it switched on).
+    pub fn centre(&self) -> &super::watchers::CentreTracker {
+        self.state.trackers.centre.as_ref().expect("centre tracker")
+    }
+
     /// The site nearest a cell's centre of mass (needs the centre tracker).
     pub fn nearest_site(&self, id: CellId) -> Option<usize> {
-        self.state
-            .trackers
-            .centre
-            .as_ref()
-            .expect("centre tracker")
-            .nearest_site(id)
+        self.centre().nearest_site(id)
     }
 }
 
@@ -117,6 +117,8 @@ pub(crate) enum Step {
     Behaviour(Box<Behaviour>),
     /// Division of the cells above a volume.
     Division(Box<Divide>),
+    /// Links at least `max` long (or to a cell with no site) break for good.
+    Ruptures { max: f64 },
 }
 
 /// `cell_behaviour` growth and transitions, resolved to type indices.
@@ -255,6 +257,7 @@ impl Steppable for Step {
             }
             Step::Behaviour(b) => behave(b, world, editor),
             Step::Division(d) => divide(d, world, editor, rng),
+            Step::Ruptures { max } => rupture(*max, world, editor),
             Step::Fields => {
                 for field in &mut world.fields {
                     field.step(editor.lattice(), editor.cells());
@@ -622,8 +625,37 @@ fn divide(d: &Divide, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut 
             world.surface_target.push(0.0);
         }
         world.reset_targets_of(child, daughter);
+        if !world.links.is_empty() {
+            world.links.push(Vec::new());
+        }
         world.growth.push(0.0);
         world.divisions += 1;
+    }
+}
+
+/// Removes every link longer than `max` (a rupture) or to a cell with no site left.
+fn rupture(max: f64, world: &mut World, editor: &CellEditor<'_>) {
+    let centre = editor.centre();
+    let mut broken = Vec::new();
+    for (a, list) in world.links.iter().enumerate() {
+        for &b in list.iter().filter(|&&b| b as usize > a) {
+            let ids = (CellId::new(a as u32), CellId::new(b));
+            match (centre.centre(ids.0), centre.centre(ids.1)) {
+                (Some(p), Some(q)) => {
+                    if centre.distance(p, q) > max {
+                        broken.push((a, b as usize, true));
+                    }
+                }
+                _ => broken.push((a, b as usize, false)),
+            }
+        }
+    }
+    for (a, b, ruptured) in broken {
+        world.links[a].retain(|&x| x as usize != b);
+        world.links[b].retain(|&x| x as usize != a);
+        if ruptured {
+            world.ruptured_links += 1;
+        }
     }
 }
 
@@ -677,7 +709,12 @@ fn split(
 
 /// Calls `f` for the face neighbours of `site`: left, right, up, down and, in 3D, front
 /// and back.
-fn for_each_axial(boundary: Boundaries, lattice: &Lattice, site: usize, mut f: impl FnMut(usize)) {
+pub(crate) fn for_each_axial(
+    boundary: Boundaries,
+    lattice: &Lattice,
+    site: usize,
+    mut f: impl FnMut(usize),
+) {
     let (w, h, d) = (
         lattice.width() as i64,
         lattice.height() as i64,

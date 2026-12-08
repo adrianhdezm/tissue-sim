@@ -603,3 +603,106 @@ impl CellBehaviourConfig {
         Ok(())
     }
 }
+
+/// Elastic links between the centres of mass of neighbouring cells (CompuCell3D's
+/// `PlasticityTracker` and `PlasticityEnergy`): H gains Σ_links λ·(l − l_t)² over the
+/// links shorter than `max_length`. Links form at t = 0 between every two cells of the
+/// listed types that share a face, and a link longer than `max_length` at the end of an
+/// MCS is removed for good (a rupture). Cells born later have no links.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LinksConfig {
+    /// The linked types.
+    pub types: Vec<String>,
+    /// λ (≥ 0).
+    pub lambda: f64,
+    /// Target length l_t (sites).
+    pub target_length: f64,
+    /// Links at least this long exert no force; longer ones break (sites).
+    pub max_length: f64,
+}
+
+/// Chemotaxis of one cell type up a field, by CompuCell3D's `merks` rule: a copy from
+/// `source` into `target` adds ΔH = λ·(f(c_source) − f(c_target)), with f(c) = c, or
+/// c/(s + c) with a `saturation` coefficient s. It applies when the copying cell is of
+/// `type` and the cell it replaces is of one of the `towards` types (all types when empty);
+/// otherwise, with the roles swapped, when the replaced cell is of `type` and the copying
+/// cell of a `towards` type. λ > 0 attracts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChemotaxisRule {
+    /// The field followed.
+    pub field: String,
+    /// The chemotactic cell type.
+    #[serde(rename = "type")]
+    pub cell_type: String,
+    /// λ (positive: up the gradient).
+    pub lambda: f64,
+    /// Saturation coefficient s (`None`: linear).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saturation: Option<f64>,
+    /// Types of the cells it may replace (the medium included; empty: all).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub towards: Vec<String>,
+}
+
+impl LinksConfig {
+    pub(crate) fn validate(&self, sim: &crate::config::SimulationConfig) -> Result<()> {
+        let types = sim.types();
+        if self.types.is_empty() {
+            return Err(SimulationError::invalid(
+                "links.types",
+                "must list at least one type",
+            ));
+        }
+        for name in &self.types {
+            if resolve(&types, "links.types", name)? == 0 {
+                return Err(SimulationError::invalid(
+                    "links.types",
+                    "the medium has no links",
+                ));
+            }
+        }
+        finite_non_negative("links.lambda", self.lambda)?;
+        finite_non_negative("links.target_length", self.target_length)?;
+        if !(self.max_length.is_finite() && self.max_length > 0.0) {
+            return Err(SimulationError::invalid("links.max_length", "must be > 0"));
+        }
+        Ok(())
+    }
+}
+
+impl ChemotaxisRule {
+    pub(crate) fn validate(&self, k: usize, sim: &crate::config::SimulationConfig) -> Result<()> {
+        let at = format!("chemotaxis[{k}]");
+        let types = sim.types();
+        if !sim.fields.iter().any(|f| f.name == self.field) {
+            return Err(SimulationError::invalid(
+                format!("{at}.field"),
+                format!("`{}` is not one of the `fields`", self.field),
+            ));
+        }
+        if resolve(&types, &format!("{at}.type"), &self.cell_type)? == 0 {
+            return Err(SimulationError::invalid(
+                format!("{at}.type"),
+                "cannot be the medium",
+            ));
+        }
+        for name in &self.towards {
+            resolve(&types, &format!("{at}.towards"), name)?;
+        }
+        if !self.lambda.is_finite() {
+            return Err(SimulationError::invalid(
+                format!("{at}.lambda"),
+                "must be finite",
+            ));
+        }
+        if self.saturation.is_some_and(|s| !(s.is_finite() && s > 0.0)) {
+            return Err(SimulationError::invalid(
+                format!("{at}.saturation"),
+                "must be > 0",
+            ));
+        }
+        Ok(())
+    }
+}
