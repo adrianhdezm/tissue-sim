@@ -74,6 +74,37 @@ impl Simulation {
         }
     }
 
+    /// The random stream, the counters and the model, for [`Simulation::checkpoint`].
+    pub(crate) fn checkpoint_parts(&self) -> (&SimRng, [u64; 5], Option<&Model>) {
+        let counters = [
+            self.attempts,
+            self.accepted,
+            self.equilibration_attempts,
+            self.annealing_mcs as u64,
+            self.biology as u64,
+        ];
+        (&self.rng, counters, self.model.as_deref())
+    }
+
+    /// Restores what [`Simulation::checkpoint_parts`] gave.
+    pub(crate) fn restore_parts(
+        &mut self,
+        counters: [u64; 5],
+        model: impl FnOnce(&mut Model) -> Result<()>,
+    ) -> Result<()> {
+        self.attempts = counters[0];
+        self.accepted = counters[1];
+        self.equilibration_attempts = counters[2];
+        self.annealing_mcs = counters[3] as u32;
+        self.biology = counters[4] == 1;
+        if let Some(m) = &mut self.model {
+            model(m)?;
+            // The per-cell watchers follow the restored cell list.
+            self.state.trackers = m.trackers(&self.state);
+        }
+        Ok(())
+    }
+
     /// Starts equilibration: uses the equilibration overrides of the initial condition,
     /// if any, in place of the run's temperature, λ and contact energies. Medium
     /// nucleation is a property of the run only: the initial aggregate never nucleates.

@@ -918,3 +918,43 @@ fn links_and_chemotaxis_validate_and_round_trip() {
     bad.chemotaxis[0].saturation = Some(0.0);
     assert!(bad.validate().is_err());
 }
+
+// ------------------------------------------------------------------- checkpoints
+
+#[test]
+fn a_resumed_run_continues_exactly() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/golden_options.json"),
+    )
+    .unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for name in [
+        "biology-death",
+        "biology-fields",
+        "biology-behaviour",
+        "biology-links-chemotaxis",
+    ] {
+        let case = doc["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap();
+        let config: SimulationConfig = serde_json::from_value(case["simulation"].clone()).unwrap();
+        let mut whole = Simulation::new(config).unwrap();
+        whole.run(6);
+        let bytes = whole.checkpoint().unwrap();
+        let mut resumed = Simulation::resume(&bytes).unwrap();
+        assert_eq!(resumed.state_hash(), whole.state_hash(), "{name}");
+        whole.run(8);
+        resumed.run(8);
+        assert_eq!(resumed.state_hash(), whole.state_hash(), "{name}");
+        assert_eq!(resumed.accepted(), whole.accepted(), "{name}");
+        assert_eq!(resumed.completed_mcs(), whole.completed_mcs(), "{name}");
+        assert_eq!(resumed.biology(), whole.biology(), "{name}");
+        assert_eq!(resumed.measurements(), whole.measurements(), "{name}");
+        resumed.verify_invariants().unwrap();
+    }
+    assert!(Simulation::resume(b"TSCKPT01").is_err(), "truncated");
+    assert!(Simulation::resume(b"not a checkpoint").is_err());
+}

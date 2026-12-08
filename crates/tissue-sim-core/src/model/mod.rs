@@ -498,6 +498,79 @@ impl Model {
         &self.world
     }
 
+    /// Writes the evolving part of the model (counters, per-cell targets, fields, links).
+    pub(crate) fn write_checkpoint(&self, w: &mut crate::checkpoint::Writer) {
+        let x = &self.world;
+        for c in [
+            x.steps,
+            x.divisions,
+            x.differentiations,
+            x.deaths,
+            x.apoptoses,
+            x.transitions,
+            x.ruptured_links,
+        ] {
+            w.u64(c);
+        }
+        w.f64s(&x.growth);
+        w.f64s(&x.volume_target);
+        w.f64s(&x.surface_target);
+        w.u64(x.fields.len() as u64);
+        for f in &x.fields {
+            w.f64s(&f.values);
+        }
+        w.u64(x.links.len() as u64);
+        for list in &x.links {
+            w.u64(list.len() as u64);
+            for &b in list {
+                w.u32(b);
+            }
+        }
+    }
+
+    /// Reads what [`Model::write_checkpoint`] wrote.
+    pub(crate) fn read_checkpoint(
+        &mut self,
+        r: &mut crate::checkpoint::Reader<'_>,
+    ) -> crate::error::Result<()> {
+        let bad =
+            || crate::error::SimulationError::invalid("checkpoint", "does not fit the project");
+        let x = &mut self.world;
+        for c in [
+            &mut x.steps,
+            &mut x.divisions,
+            &mut x.differentiations,
+            &mut x.deaths,
+            &mut x.apoptoses,
+            &mut x.transitions,
+            &mut x.ruptured_links,
+        ] {
+            *c = r.u64()?;
+        }
+        let limit = 1 << 32;
+        x.growth = r.f64s(limit)?;
+        x.volume_target = r.f64s(limit)?;
+        x.surface_target = r.f64s(limit)?;
+        if r.len(limit)? != x.fields.len() {
+            return Err(bad());
+        }
+        for f in &mut x.fields {
+            let values = r.f64s(limit)?;
+            if values.len() != f.values.len() {
+                return Err(bad());
+            }
+            f.values = values;
+        }
+        let n = r.len(limit)?;
+        x.links = (0..n)
+            .map(|_| {
+                let k = r.len(limit)?;
+                (0..k).map(|_| r.u32()).collect()
+            })
+            .collect::<crate::error::Result<_>>()?;
+        Ok(())
+    }
+
     /// The energy terms, for tests.
     #[cfg(test)]
     pub fn terms(&self) -> &[Term] {

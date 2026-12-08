@@ -29,6 +29,7 @@
 pub mod analysis;
 pub mod biology;
 pub mod cell;
+mod checkpoint;
 pub mod config;
 pub mod error;
 pub mod hamiltonian;
