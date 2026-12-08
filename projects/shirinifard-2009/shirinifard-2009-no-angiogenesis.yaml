@@ -128,7 +128,10 @@ simulation:
     types: [vascular, inactive_neovascular]
     lambda: 400.0
     target_length: 3.0
-    max_length: 20.0               # [P] links are lost beyond it (vessel rupture)
+    max_length: 20.0               # [P][R] links this long exert no force (vessel rupture)
+    # [S] PlasticityTracker: a cell that loses a site relinks to the linked cells it
+    # touches (whatever its own type), and they to it; long links stay, without force.
+    update: compucell3d
   chemotaxis:                      # [R] Chemotaxis, Algorithm merks, field VEGF1
     - { field: vegf_short, type: active_neovascular, lambda: 85.0, towards: [medium, normal, hypoxic] }
     - { field: vegf_short, type: vascular, lambda: 90.0, towards: [medium, normal, hypoxic] }

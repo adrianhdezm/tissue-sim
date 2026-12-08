@@ -138,9 +138,9 @@ impl Simulation {
             w.u64(c);
         }
         match model {
-            Some(model) => {
+            Some((model, trackers)) => {
                 w.u8(1);
-                model.write_checkpoint(&mut w);
+                model.write_checkpoint(trackers, &mut w);
             }
             None => w.u8(0),
         }

@@ -75,8 +75,15 @@ pub(crate) enum Term {
         lambda: [f64; CellType::MAX],
     },
     /// Elastic links Σ_links λ·(l − l_t)² between centres of mass, over the links of
-    /// [`World::links`] shorter than `max` (CompuCell3D's `PlasticityEnergy`).
-    Links { lambda: f64, target: f64, max: f64 },
+    /// [`World::links`] shorter than `max` (CompuCell3D's `PlasticityEnergy`); with
+    /// `tracked`, over the links of the link watcher, by CompuCell3D's own rule
+    /// ([`LinkUpdate::Compucell3d`](crate::biology::LinkUpdate::Compucell3d)).
+    Links {
+        lambda: f64,
+        target: f64,
+        max: f64,
+        tracked: bool,
+    },
     /// Chemotaxis by CompuCell3D's `merks` rule (not a potential: no share of the full H).
     Chemotaxis(Vec<Chemotaxis>),
 }
@@ -100,6 +107,93 @@ impl Chemotaxis {
             None => c,
         }
     }
+}
+
+/// ΔH of CompuCell3D's `PlasticityEnergy` (3.6.2 to 4.10) for copying `new` into `site`
+/// (currently `old`), over the link lists of both cells:
+///
+/// * for each cell `n` linked from `old`: l from old's centre (or new's when `n` is
+///   `new`) before the copy, Δl to the centres after it;
+/// * for each cell linked from `new` other than `old`: likewise from new's centre; a link
+///   to `old` repeats the (Δl, l) computed just before it (CompuCell3D's loop skips the
+///   computation but not the sum);
+/// * each link adds λ·Δl·(2(l − l_t) + Δl) while l < max, or −λ·(l − l_t)² when its
+///   cell has one site, and nothing at or beyond max. A cell with no site has no centre
+///   (CompuCell3D divides by a zero volume): its links add nothing.
+fn plasticity_delta(
+    links: &[Vec<u32>],
+    state: &State,
+    site: usize,
+    old: CellId,
+    new: CellId,
+    (lambda, target, max): (f64, f64, f64),
+) -> f64 {
+    let lo = if old.is_medium() {
+        &[][..]
+    } else {
+        &links[old.index()][..]
+    };
+    let ln = if new.is_medium() {
+        &[][..]
+    } else {
+        &links[new.index()][..]
+    };
+    if lo.is_empty() && ln.is_empty() {
+        return 0.0;
+    }
+    let centre = state.trackers.centre.as_ref().expect("centre watcher");
+    let area = |id: CellId| state.cells.area(id);
+    let diff = |dl: f64, l: f64, sites: u32| {
+        // A NaN length (a cell with no site) fails the test, as in CompuCell3D.
+        let short = l < max;
+        if !short {
+            0.0
+        } else if sites > 1 {
+            lambda * dl * (2.0 * (l - target) + dl)
+        } else {
+            -lambda * (l - target) * (l - target)
+        }
+    };
+    let nan = [f64::NAN; 3];
+    let at = |id: CellId| centre.centre(id).unwrap_or(nan);
+    let dist = |p: [f64; 3], q: [f64; 3]| centre.distance(p, q);
+    let old_before = at(old);
+    let old_after = if area(old) > 1 {
+        centre.centre_after(old, site, -1).unwrap_or(nan)
+    } else {
+        old_before
+    };
+    let new_before = at(new);
+    let new_after = if new.is_medium() {
+        nan
+    } else {
+        centre.centre_after(new, site, 1).unwrap_or(nan)
+    };
+    let mut e = 0.0;
+    // (Δl, l) of the last link computed; NaN before the first, which adds nothing.
+    let (mut dl, mut l) = (f64::NAN, f64::NAN);
+    for &b in lo {
+        let b = CellId::new(b);
+        if b == new {
+            l = dist(old_before, new_before);
+            dl = dist(old_after, new_after) - l;
+        } else {
+            let p = at(b);
+            l = dist(old_before, p);
+            dl = dist(old_after, p) - l;
+        }
+        e += diff(dl, l, area(old));
+    }
+    for &b in ln {
+        let b = CellId::new(b);
+        if b != old {
+            let p = at(b);
+            l = dist(new_before, p);
+            dl = dist(new_after, p) - l;
+        }
+        e += diff(dl, l, area(new));
+    }
+    e
 }
 
 /// Energy of one link of length `l` (0 at or beyond `max`).
@@ -143,6 +237,25 @@ impl EnergyTerm for Term {
                 lambda,
                 target,
                 max,
+                tracked: true,
+            } => {
+                let Some(links) = &state.trackers.links else {
+                    return 0.0;
+                };
+                plasticity_delta(
+                    &links.links,
+                    state,
+                    site,
+                    old,
+                    new,
+                    (*lambda, *target, *max),
+                )
+            }
+            Term::Links {
+                lambda,
+                target,
+                max,
+                tracked: false,
             } => {
                 // No links before t = 0 (equilibration).
                 let of = |id: CellId| world.links.get(id.index()).map_or(&[][..], Vec::as_slice);
@@ -263,11 +376,19 @@ impl EnergyTerm for Term {
                 lambda,
                 target,
                 max,
+                tracked,
             } => {
                 let centre = state.trackers.centre.as_ref().expect("centre watcher");
+                let links = match (&state.trackers.links, tracked) {
+                    (Some(t), true) => &t.links,
+                    _ => &world.links,
+                };
                 let mut e = 0.0;
-                for (a, list) in world.links.iter().enumerate() {
-                    for &b in list.iter().filter(|&&b| b as usize > a) {
+                // Each linked pair once (tracked lists need not be returned).
+                for (a, list) in links.iter().enumerate() {
+                    for &b in list.iter().filter(|&&b| {
+                        b as usize > a || links[b as usize].binary_search(&(a as u32)).is_err()
+                    }) {
                         let ids = (CellId::new(a as u32), CellId::new(b));
                         if let (Some(p), Some(q)) = (centre.centre(ids.0), centre.centre(ids.1)) {
                             e += link_energy(*lambda, *target, *max, centre.distance(p, q));

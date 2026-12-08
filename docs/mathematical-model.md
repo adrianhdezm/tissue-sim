@@ -623,6 +623,27 @@ links' energy. At the end of every MCS, links longer than l_max break for good
 (`ruptured_links`); cells born later have none. Observables: `links`,
 `ruptured_links`; the energy breakdown's `links`.
 
+`update: compucell3d` follows CompuCell3D's own tracker instead (read in the 3.6.2 and
+4.10 sources, and checked against a CompuCell3D 4.10 run of the same lattice):
+
+* every cell keeps its own, sorted list of linked cells, not necessarily returned. At
+  t = 0 every two face neighbours of the listed types link both ways;
+* whenever a copy takes a site from a cell, its list becomes the cells of the listed
+  types it then shares a face with, **whatever its own type**, and each of them adds it
+  to its list. Nothing else removes a link: a link at least l_max long exerts no force
+  but stays;
+* ΔH of a copy sums, over the list of the cell that loses the site and then over the
+  list of the cell that gains it, λ·Δl·(2(l − l_t) + Δl) for l < l_max, with l before
+  the copy and Δl its change; a cell of one site adds −λ(l − l_t)² instead. A link of
+  the gaining cell to the losing one repeats the term computed just before it, as
+  CompuCell3D's loop does. ΔH is therefore not a difference of the energy breakdown's
+  `links` (each linked pair once).
+
+`links` counts the linked pairs and `ruptured_links` those at least l_max apart. In
+CompuCell3D, and here, this rule links tumour cells to the vessel cells they touch,
+and it holds vessel cells some 13 % smaller and tighter than links formed once
+(the case study of Shirinifard et al., 2009).
+
 ### 16.2 Chemotaxis
 
 `chemotaxis: [{field, type, lambda, saturation, towards}]`, CompuCell3D's `merks`

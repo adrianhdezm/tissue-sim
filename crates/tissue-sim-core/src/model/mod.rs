@@ -40,7 +40,7 @@ use crate::reaction_diffusion::ReactionDiffusion;
 
 use steppables::{CellEditor, Condition, FieldRef, RandomTransition, Step, Steppable, Transition};
 use terms::{Constraint, EnergyTerm, Term};
-use watchers::{CentreTracker, SurfaceTracker, Trackers};
+use watchers::{CentreTracker, LinkTracker, SurfaceTracker, Trackers};
 
 /// State shared by the parts of a model: geometry, domain, fields and per-cell
 /// bookkeeping. Parts communicate only through it.
@@ -148,6 +148,9 @@ pub(crate) struct Model {
     surface_select: Vec<u8>,
     /// The linked types, when the project has `links`.
     linked: Option<[bool; CellType::MAX]>,
+    /// Indices into the bond list of the face neighbours (empty: all bonds), when the
+    /// links follow CompuCell3D's `PlasticityTracker` (`links.update: compucell3d`).
+    link_faces: Option<Vec<u8>>,
 }
 
 impl Model {
@@ -423,15 +426,32 @@ impl Model {
                 method: b.division_method,
             })));
         }
+        let mut link_faces = None;
         if let Some(links) = &sim.links {
+            let tracked = links.update == crate::biology::LinkUpdate::Compucell3d;
             terms.push(Term::Links {
                 lambda: links.lambda,
                 target: links.target_length,
                 max: links.max_length,
+                tracked,
             });
-            steps.push(Step::Ruptures {
-                max: links.max_length,
-            });
+            if tracked {
+                let dim = sim.geometry().dim();
+                let bonds = crate::neighborhood::offsets(dim, sim.bond_order());
+                let faces = crate::neighborhood::offsets(dim, 1);
+                link_faces = Some(if sim.bond_order() == 1 {
+                    Vec::new()
+                } else {
+                    faces
+                        .iter()
+                        .map(|o| bonds.iter().position(|b| b == o).expect("subset") as u8)
+                        .collect()
+                });
+            } else {
+                steps.push(Step::Ruptures {
+                    max: links.max_length,
+                });
+            }
         }
         if !sim.chemotaxis.is_empty() {
             terms.push(Term::Chemotaxis(
@@ -452,7 +472,7 @@ impl Model {
             ));
         }
         let linked = sim.links.as_ref().map(|l| mask(&l.types));
-        if linked.is_some() {
+        if linked.is_some() && link_faces.is_none() {
             world.links = vec![Vec::new(); cells.len()];
         }
         let motility = (!sim.temperature_by_type.is_empty())
@@ -466,6 +486,7 @@ impl Model {
             motility,
             surface_select,
             linked,
+            link_faces,
         };
         model.reset_targets(cells);
         Some(model)
@@ -499,7 +520,7 @@ impl Model {
     }
 
     /// Writes the evolving part of the model (counters, per-cell targets, fields, links).
-    pub(crate) fn write_checkpoint(&self, w: &mut crate::checkpoint::Writer) {
+    pub(crate) fn write_checkpoint(&self, trackers: &Trackers, w: &mut crate::checkpoint::Writer) {
         let x = &self.world;
         for c in [
             x.steps,
@@ -519,8 +540,9 @@ impl Model {
         for f in &x.fields {
             w.f64s(&f.values);
         }
-        w.u64(x.links.len() as u64);
-        for list in &x.links {
+        let links = self.links(trackers);
+        w.u64(links.len() as u64);
+        for list in links {
             w.u64(list.len() as u64);
             for &b in list {
                 w.u32(b);
@@ -593,6 +615,13 @@ impl Model {
         {
             trackers.surface = Some(SurfaceTracker::selecting(self.surface_select.clone()));
         }
+        if let (Some(faces), Some(linked)) = (&self.link_faces, &self.linked) {
+            trackers.links = Some(LinkTracker::new(
+                faces.clone(),
+                *linked,
+                self.world.links.clone(),
+            ));
+        }
         if self.linked.is_some() || self.steps.iter().any(|s| matches!(s, Step::Behaviour(_))) {
             let l = &state.lattice;
             let b = self.world.boundary;
@@ -605,13 +634,33 @@ impl Model {
         trackers
     }
 
+    /// Builds the watchers the parts need into `state`. Links that follow CompuCell3D
+    /// move from the world (a checkpoint's) into their watcher, which keeps them.
+    pub fn install_trackers(&mut self, state: &mut State) {
+        state.trackers = self.trackers(state);
+        if self.link_faces.is_some() {
+            self.world.links = Vec::new();
+        }
+    }
+
+    /// Every cell's linked cells: the watcher's when it keeps them, else the world's.
+    fn links<'a>(&'a self, trackers: &'a Trackers) -> &'a [Vec<u32>] {
+        trackers
+            .links
+            .as_ref()
+            .map_or(&self.world.links, |t| &t.links)
+    }
+
     /// Called at t = 0, once cell types and target areas are final: sets the per-cell
     /// targets, links neighbouring cells and perturbs the reaction–diffusion steady state.
-    pub fn begin(&mut self, state: &State, rng: &mut SimRng) {
-        let cells = &state.cells;
-        self.reset_targets(cells);
+    pub fn begin(&mut self, state: &mut State, rng: &mut SimRng) {
+        self.reset_targets(&state.cells);
         if let Some(linked) = &self.linked {
-            self.world.links = form_links(state, self.world.boundary, linked);
+            let links = form_links(state, self.world.boundary, linked);
+            match &mut state.trackers.links {
+                Some(t) => t.links = links,
+                None => self.world.links = links,
+            }
             self.world.ruptured_links = 0;
         }
         if let Some(rd) = &mut self.world.rd {
@@ -803,9 +852,42 @@ impl Model {
             m.push("divisions", w.divisions as f64);
         }
         if self.linked.is_some() {
-            let n: usize = w.links.iter().map(Vec::len).sum();
-            m.push("links", (n / 2) as f64);
-            m.push("ruptured_links", w.ruptured_links as f64);
+            let links = self.links(&state.trackers);
+            if let Some(max) = self.terms.iter().find_map(|t| match t {
+                Term::Links {
+                    max, tracked: true, ..
+                } => Some(*max),
+                _ => None,
+            }) {
+                // Lists need not be returned: count each linked pair once, and as
+                // ruptured the pairs at least `max` apart (they exert no force).
+                let centre = state.trackers.centre.as_ref().expect("centre watcher");
+                let (mut pairs, mut long) = (0u64, 0u64);
+                for (a, list) in links.iter().enumerate() {
+                    for &b in list {
+                        let back = links[b as usize].binary_search(&(a as u32)).is_ok();
+                        if back && (b as usize) < a {
+                            continue;
+                        }
+                        pairs += 1;
+                        let ends = (
+                            centre.centre(CellId::new(a as u32)),
+                            centre.centre(CellId::new(b)),
+                        );
+                        if let (Some(p), Some(q)) = ends
+                            && centre.distance(p, q) >= max
+                        {
+                            long += 1;
+                        }
+                    }
+                }
+                m.push("links", pairs as f64);
+                m.push("ruptured_links", long as f64);
+            } else {
+                let n: usize = links.iter().map(Vec::len).sum();
+                m.push("links", (n / 2) as f64);
+                m.push("ruptured_links", w.ruptured_links as f64);
+            }
         }
         for f in &w.fields {
             let (mut sum, mut min, mut max) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
@@ -836,12 +918,31 @@ impl Model {
     }
 
     /// Checks the model's invariants.
-    pub fn verify(&self, lattice: &Lattice, cells: &Cells) -> std::result::Result<(), String> {
+    pub fn verify(
+        &self,
+        lattice: &Lattice,
+        cells: &Cells,
+        trackers: &Trackers,
+    ) -> std::result::Result<(), String> {
         let w = &self.world;
         if w.growth.len() != cells.len() {
             return Err("growth bookkeeping out of step with the cell list".into());
         }
-        if self.linked.is_some() {
+        if self.link_faces.is_some() {
+            let links = self.links(trackers);
+            if trackers.links.is_none() || links.len() != cells.len() {
+                return Err("links out of step with the cell list".into());
+            }
+            for (a, list) in links.iter().enumerate() {
+                if list.windows(2).any(|p| p[0] >= p[1])
+                    || list
+                        .iter()
+                        .any(|&b| b as usize == a || b as usize >= cells.len())
+                {
+                    return Err(format!("links of cell {a} are not sorted"));
+                }
+            }
+        } else if self.linked.is_some() {
             if w.links.len() != cells.len() {
                 return Err("links out of step with the cell list".into());
             }
@@ -886,7 +987,7 @@ impl Model {
     /// Feeds every field, the domain and the per-cell targets into a state digest. A
     /// model with none of them (only a surface constraint) adds nothing, so its digest is
     /// the plain one.
-    pub fn hash_into(&self, write: &mut impl FnMut(&[u8])) {
+    pub fn hash_into(&self, trackers: &Trackers, write: &mut impl FnMut(&[u8])) {
         let w = &self.world;
         for x in w.volume_target.iter().chain(&w.surface_target) {
             write(&x.to_le_bytes());
@@ -896,7 +997,7 @@ impl Model {
                 write(&x.to_le_bytes());
             }
         }
-        for (a, list) in w.links.iter().enumerate() {
+        for (a, list) in self.links(trackers).iter().enumerate() {
             for &b in list {
                 write(&(a as u32).to_le_bytes());
                 write(&b.to_le_bytes());

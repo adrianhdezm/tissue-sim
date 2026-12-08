@@ -695,7 +695,7 @@ fn behaviour_validation_and_yaml() {
 
 // ------------------------------------------------------------- links and chemotaxis
 
-use crate::biology::{ChemotaxisRule, LinksConfig};
+use crate::biology::{ChemotaxisRule, LinkUpdate, LinksConfig};
 
 fn linked(mut config: SimulationConfig, lambda: f64, max: f64) -> SimulationConfig {
     config.volume_constraint = Some(VolumeConstraintConfig {
@@ -706,6 +706,7 @@ fn linked(mut config: SimulationConfig, lambda: f64, max: f64) -> SimulationConf
         lambda,
         target_length: 2.0,
         max_length: max,
+        update: LinkUpdate::Fixed,
     });
     config
 }
@@ -756,6 +757,84 @@ fn links_match_full_recomputation() {
         assert!((end - start - sum).abs() < 1e-6 * (1.0 + start.abs()));
         sim.verify_invariants().unwrap();
     }
+}
+
+#[test]
+fn compucell3d_links_follow_the_plasticity_tracker() {
+    // Only dark cells are linked; light cells still gain links to the dark cells they
+    // touch whenever they lose a site, as CompuCell3D's tracker does.
+    let mut config = linked(small_config_3d(821, 3), 5.0, 6.0);
+    config.links.as_mut().unwrap().types = vec!["dark".into()];
+    config.links.as_mut().unwrap().update = LinkUpdate::Compucell3d;
+    config.temperature = 20.0;
+    config.volume_constraint = Some(VolumeConstraintConfig {
+        lambda: per_type(8.0, 8.0),
+    });
+    let mut sim = Simulation::new(config.clone()).unwrap();
+    let boundary = config.boundary_condition;
+    let linked_type = |sim: &Simulation, id: CellId| {
+        !id.is_medium() && sim.config().types().name(sim.cells().cell_type(id)) == "dark"
+    };
+    let lists = |sim: &Simulation| sim.state.trackers.links.as_ref().unwrap().links.clone();
+    assert!(lists(&sim).iter().any(|l| !l.is_empty()), "linked at t = 0");
+    let mut checked = 0;
+    for _ in 0..20_000 {
+        let before = sim.clone();
+        if sim.attempt_update() != AttemptOutcome::Accepted {
+            continue;
+        }
+        let site = (0..sim.lattice().len())
+            .find(|&s| before.lattice().get(s) != sim.lattice().get(s))
+            .unwrap();
+        let old = before.lattice().get(site);
+        if old.is_medium() {
+            continue;
+        }
+        // The old cell's list: the linked cells it now shares a face with.
+        let mut touching = std::collections::BTreeSet::new();
+        let sites = sim.lattice().sites();
+        for (s, &id) in sites.iter().enumerate() {
+            if id != old {
+                continue;
+            }
+            crate::model::steppables::for_each_axial(boundary, sim.lattice(), s, |n| {
+                let other = sites[n];
+                if other != old && linked_type(&sim, other) {
+                    touching.insert(other.get());
+                }
+            });
+        }
+        let now = lists(&sim);
+        assert_eq!(
+            now[old.index()],
+            touching.iter().copied().collect::<Vec<_>>()
+        );
+        for &b in &touching {
+            assert!(now[b as usize].binary_search(&old.get()).is_ok());
+        }
+        checked += 1;
+        if checked % 50 == 0 {
+            sim.verify_invariants().unwrap();
+        }
+    }
+    // ΔH is CompuCell3D's, not a difference of a Hamiltonian (the lists are history and
+    // need not be returned), so it is not compared with a full recomputation.
+    assert!(checked > 100, "{checked}");
+    let m = sim.biology().unwrap();
+    assert_eq!(m.get("disappeared"), Some(0.0));
+    assert!(m.get("links").unwrap() > 0.0);
+    assert!(m.get("ruptured_links").is_some());
+
+    // A checkpoint carries the lists: the resumed run continues bit for bit.
+    sim.run(3);
+    let bytes = sim.checkpoint().unwrap();
+    let mut resumed = Simulation::resume(&bytes).unwrap();
+    assert_eq!(resumed.state_hash(), sim.state_hash());
+    sim.run(4);
+    resumed.run(4);
+    assert_eq!(resumed.state_hash(), sim.state_hash());
+    assert_eq!(resumed.biology(), sim.biology());
+    resumed.verify_invariants().unwrap();
 }
 
 #[test]
@@ -933,6 +1012,7 @@ fn a_resumed_run_continues_exactly() {
         "biology-fields",
         "biology-behaviour",
         "biology-links-chemotaxis",
+        "biology-links-compucell3d",
     ] {
         let case = doc["cases"]
             .as_array()

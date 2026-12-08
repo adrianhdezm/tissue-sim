@@ -607,8 +607,7 @@ impl CellBehaviourConfig {
 /// Elastic links between the centres of mass of neighbouring cells (CompuCell3D's
 /// `PlasticityTracker` and `PlasticityEnergy`): H gains Σ_links λ·(l − l_t)² over the
 /// links shorter than `max_length`. Links form at t = 0 between every two cells of the
-/// listed types that share a face, and a link longer than `max_length` at the end of an
-/// MCS is removed for good (a rupture). Cells born later have no links.
+/// listed types that share a face. What happens next depends on [`LinkUpdate`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LinksConfig {
@@ -620,6 +619,36 @@ pub struct LinksConfig {
     pub target_length: f64,
     /// Links at least this long exert no force; longer ones break (sites).
     pub max_length: f64,
+    /// How links change after t = 0.
+    #[serde(skip_serializing_if = "LinkUpdate::is_fixed")]
+    pub update: LinkUpdate,
+}
+
+/// How elastic links change after t = 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkUpdate {
+    /// Links are symmetric and never form again: a link longer than `max_length` at the
+    /// end of an MCS, or to a cell with no site left, is removed for good (a rupture).
+    /// Cells born later have no links.
+    #[default]
+    Fixed,
+    /// CompuCell3D's `PlasticityTracker` and `PlasticityEnergy` (3.6.2 to 4.10, read in
+    /// the source): every cell keeps its own list of linked cells. Whenever a cell loses a
+    /// site, its list becomes the cells of the listed types it then shares a face with,
+    /// whatever its own type, and each of them adds it to its list; no link is ever
+    /// removed otherwise. A link at least `max_length` long exerts no force but stays.
+    /// ΔH sums, over the lists of the two cells of a copy, λ·Δl·(2(l − l_t) + Δl), or
+    /// −λ·(l − l_t)² for a cell of one site; a link from the copying cell to the cell
+    /// it replaces repeats the term computed just before it, as CompuCell3D's loop does.
+    Compucell3d,
+}
+
+impl LinkUpdate {
+    /// Whether links are fixed at t = 0 (the default).
+    pub fn is_fixed(&self) -> bool {
+        *self == LinkUpdate::Fixed
+    }
 }
 
 /// Chemotaxis of one cell type up a field, by CompuCell3D's `merks` rule: a copy from

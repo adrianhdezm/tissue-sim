@@ -9,7 +9,8 @@
 //! cargo run --release -p tissue-sim-core --example shirinifard_2009 -- \
 //!     calibrate PROJECT.yaml SNAPSHOT.tsnap MCS O_MAX...
 //! # A run: observables.csv (one row per `every` MCS, written as it goes), type
-//! # snapshots (.tsnap) every 5 days and a checkpoint every day, in OUT_DIR. Run again
+//! # snapshots (.tsnap) every 5 days (SNAPSHOT_MCS) and a checkpoint every day
+//! # (CHECKPOINT_MCS), in OUT_DIR. Run again
 //! # with the same arguments, it resumes from the checkpoint:
 //! cargo run --release -p tissue-sim-core --example shirinifard_2009 -- \
 //!     run PROJECT.yaml OUT_DIR [until_mcs] [every_mcs] [seed]
@@ -410,6 +411,10 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(1000);
+    let snapshot_every: u64 = std::env::var("SNAPSHOT_MCS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5000);
     loop {
         let b = sim.biology().ok_or("no biology")?;
         let s = shape(&sim, &tumour, normal, &endothelial);
@@ -446,7 +451,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             std::fs::write(&partial, sim.checkpoint()?)?;
             std::fs::rename(&partial, &checkpoint)?;
         }
-        if t % 5000 == 0 {
+        if t % snapshot_every == 0 {
             std::fs::write(
                 out.join(format!("t{t:06}.tsnap")),
                 sim.snapshot().to_binary(),

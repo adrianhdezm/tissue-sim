@@ -144,7 +144,8 @@ The CompuCell3D plugins of the tumour model of Shirinifard et al. (2009) are blo
 `fields` (diffusing fields with a kernel or explicit solver, secretion, uptake and fixed
 values; [§14](docs/mathematical-model.md#14-diffusing-fields)), `cell_behaviour`
 (growth, type transitions and division read from the fields;
-[§15](docs/mathematical-model.md#15-cell-behaviour-from-the-fields)), and `links` and
+[§15](docs/mathematical-model.md#15-cell-behaviour-from-the-fields)), and `links`
+(formed once, or relinked as CompuCell3D's tracker does with `update: compucell3d`) and
 `chemotaxis` ([§16](docs/mathematical-model.md#16-elastic-links-and-chemotaxis)).
 Their observables (cell counts per type, deaths, divisions, field means, ruptured links)
 go to `biology.csv`.

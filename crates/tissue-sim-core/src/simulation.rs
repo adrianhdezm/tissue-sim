@@ -20,6 +20,7 @@ use crate::initialization::{Initializer, assign_types, assign_types_by_position}
 use crate::lattice::Lattice;
 use crate::measurements::Measurements;
 use crate::model::Model;
+use crate::model::watchers::Trackers;
 use crate::monte_carlo::{AttemptOutcome, Coupling, Parameters, SimRng, State};
 use crate::morphogenesis::MorphogenesisMeasurements;
 use crate::snapshot::SimulationSnapshot;
@@ -55,9 +56,9 @@ impl Simulation {
 
     pub(crate) fn from_parts(config: SimulationConfig, mut state: State, rng: SimRng) -> Self {
         let params = Parameters::from_config(&config);
-        let model = Model::new(&config, &state.cells).map(Box::new);
-        if let Some(model) = &model {
-            state.trackers = model.trackers(&state);
+        let mut model = Model::new(&config, &state.cells).map(Box::new);
+        if let Some(model) = &mut model {
+            model.install_trackers(&mut state);
         }
         Self {
             model,
@@ -75,7 +76,7 @@ impl Simulation {
     }
 
     /// The random stream, the counters and the model, for [`Simulation::checkpoint`].
-    pub(crate) fn checkpoint_parts(&self) -> (&SimRng, [u64; 5], Option<&Model>) {
+    pub(crate) fn checkpoint_parts(&self) -> (&SimRng, [u64; 5], Option<(&Model, &Trackers)>) {
         let counters = [
             self.attempts,
             self.accepted,
@@ -83,7 +84,11 @@ impl Simulation {
             self.annealing_mcs as u64,
             self.biology as u64,
         ];
-        (&self.rng, counters, self.model.as_deref())
+        (
+            &self.rng,
+            counters,
+            self.model.as_deref().map(|m| (m, &self.state.trackers)),
+        )
     }
 
     /// Restores what [`Simulation::checkpoint_parts`] gave.
@@ -100,7 +105,7 @@ impl Simulation {
         if let Some(m) = &mut self.model {
             model(m)?;
             // The per-cell watchers follow the restored cell list.
-            self.state.trackers = m.trackers(&self.state);
+            m.install_trackers(&mut self.state);
         }
         Ok(())
     }
@@ -149,7 +154,7 @@ impl Simulation {
         self.attempts = 0;
         self.accepted = 0;
         if let Some(model) = &mut self.model {
-            model.begin(&self.state, &mut self.rng);
+            model.begin(&mut self.state, &mut self.rng);
             self.biology = true;
         }
     }
@@ -465,7 +470,7 @@ impl Simulation {
         hash.write(&self.attempts.to_le_bytes());
         hash.write(&self.accepted.to_le_bytes());
         if let Some(model) = &self.model {
-            model.hash_into(&mut |bytes| hash.write(bytes));
+            model.hash_into(&self.state.trackers, &mut |bytes| hash.write(bytes));
         }
         hash.finish()
     }
@@ -504,7 +509,7 @@ impl Simulation {
             return Err("more accepted than attempted updates".into());
         }
         if let Some(model) = &self.model {
-            model.verify(&self.state.lattice, cells)?;
+            model.verify(&self.state.lattice, cells, &self.state.trackers)?;
         }
         if let Some(bits) = &self.state.occupancy
             && *bits != State::occupancy_of(&self.state.lattice)

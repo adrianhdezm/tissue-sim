@@ -211,6 +211,7 @@ impl State {
             let mut buf = [0; MAX_NEIGHBORS];
             self.trackers.on_copy(
                 &self.lattice,
+                &self.cells,
                 site,
                 self.neighbors.of(site, &mut buf),
                 old,
@@ -394,7 +395,7 @@ impl State {
         if accept(delta, temperature, rng) {
             if C::ACTIVE && !self.trackers.is_empty() {
                 self.trackers
-                    .on_copy(&self.lattice, target, around, old, new);
+                    .on_copy(&self.lattice, &self.cells, target, around, old, new);
             }
             self.apply_copy(target, new);
             AttemptOutcome::Accepted

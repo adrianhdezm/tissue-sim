@@ -21,7 +21,15 @@ use crate::neighborhood::{MAX_NEIGHBORS, NO_NEIGHBOR, Neighbors};
 pub(crate) trait CellWatcher {
     /// `site` (currently `old`) is about to become `new`. `around` are the bond neighbours
     /// of `site`.
-    fn on_copy(&mut self, lattice: &Lattice, site: usize, around: &[u32], old: CellId, new: CellId);
+    fn on_copy(
+        &mut self,
+        lattice: &Lattice,
+        cells: &Cells,
+        site: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    );
     /// A new, empty cell was appended to the cell list.
     fn on_add_cell(&mut self);
     /// Recomputes the state from the lattice.
@@ -113,7 +121,15 @@ impl SurfaceTracker {
 
 impl CellWatcher for SurfaceTracker {
     #[inline]
-    fn on_copy(&mut self, lattice: &Lattice, _: usize, around: &[u32], old: CellId, new: CellId) {
+    fn on_copy(
+        &mut self,
+        lattice: &Lattice,
+        _: &Cells,
+        _: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) {
         let (d_old, d_new) = self.deltas(lattice, around, old, new);
         let s_old = &mut self.surface[old.index()];
         *s_old = (*s_old as i64 + d_old) as u32;
@@ -333,7 +349,15 @@ impl Eq for CentreTracker {}
 
 impl CellWatcher for CentreTracker {
     #[inline]
-    fn on_copy(&mut self, _: &Lattice, site: usize, _: &[u32], old: CellId, new: CellId) {
+    fn on_copy(
+        &mut self,
+        _: &Lattice,
+        _: &Cells,
+        site: usize,
+        _: &[u32],
+        old: CellId,
+        new: CellId,
+    ) {
         if !old.is_medium() {
             self.remove(old, site);
         }
@@ -361,6 +385,158 @@ impl CellWatcher for CentreTracker {
     }
 }
 
+/// Elastic links as CompuCell3D's `PlasticityTracker` keeps them (3.6.2 to 4.10): each
+/// cell has its own list of linked cells, not necessarily returned. At t = 0 every two
+/// face neighbours of the linked types link both ways. After that, whenever a cell loses
+/// a site, its list becomes the cells of the linked types it then shares a face with
+/// (whatever its own type), and each of them adds it to its list; nothing else ever
+/// removes a link. The face contacts (CompuCell3D's `NeighborTracker`) are kept here,
+/// per cell, as `(neighbour, shared faces)` in ascending neighbour order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LinkTracker {
+    contacts: Vec<Vec<(u32, u32)>>,
+    /// Linked cells of every cell, in ascending order.
+    pub links: Vec<Vec<u32>>,
+    /// Indices into the bond list of the face neighbours (empty: all of them).
+    faces: Arc<[u8]>,
+    linked: [bool; crate::cell::CellType::MAX],
+}
+
+impl LinkTracker {
+    pub fn new(
+        faces: Vec<u8>,
+        linked: [bool; crate::cell::CellType::MAX],
+        links: Vec<Vec<u32>>,
+    ) -> Self {
+        Self {
+            contacts: Vec::new(),
+            links,
+            faces: faces.into(),
+            linked,
+        }
+    }
+
+    #[inline]
+    fn bump(&mut self, a: CellId, b: CellId, up: bool) {
+        let list = &mut self.contacts[a.index()];
+        match list.binary_search_by_key(&b.get(), |e| e.0) {
+            Ok(k) => {
+                if up {
+                    list[k].1 += 1;
+                } else {
+                    list[k].1 -= 1;
+                    if list[k].1 == 0 {
+                        list.remove(k);
+                    }
+                }
+            }
+            Err(k) => {
+                debug_assert!(up, "face count below zero");
+                list.insert(k, (b.get(), 1));
+            }
+        }
+    }
+
+    /// `a` lost a site: it links to the cells of the linked types it touches, and they
+    /// to it.
+    fn relink(&mut self, a: CellId, cells: &Cells) {
+        let mut list = std::mem::take(&mut self.links[a.index()]);
+        list.clear();
+        for &(b, _) in &self.contacts[a.index()] {
+            if self.linked[cells.cell_type(CellId::new(b)).index()] {
+                list.push(b);
+            }
+        }
+        for &b in &list {
+            let back = &mut self.links[b as usize];
+            if let Err(k) = back.binary_search(&a.get()) {
+                back.insert(k, a.get());
+            }
+        }
+        self.links[a.index()] = list;
+    }
+
+    fn for_each_face(&self, around: &[u32], mut f: impl FnMut(u32)) {
+        if self.faces.is_empty() {
+            around.iter().for_each(|&n| f(n));
+        } else {
+            self.faces.iter().for_each(|&k| f(around[k as usize]));
+        }
+    }
+}
+
+impl CellWatcher for LinkTracker {
+    fn on_copy(
+        &mut self,
+        lattice: &Lattice,
+        cells: &Cells,
+        _: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) {
+        let sites = lattice.sites();
+        let mut touched = [CellId::MEDIUM; MAX_NEIGHBORS];
+        let mut n = 0;
+        self.for_each_face(around, |s| {
+            if s != NO_NEIGHBOR {
+                touched[n] = sites[s as usize];
+                n += 1;
+            }
+        });
+        for &c in &touched[..n] {
+            if c.is_medium() {
+                continue;
+            }
+            if c != old && !old.is_medium() {
+                self.bump(old, c, false);
+                self.bump(c, old, false);
+            }
+            if c != new && !new.is_medium() {
+                self.bump(new, c, true);
+                self.bump(c, new, true);
+            }
+        }
+        if !old.is_medium() {
+            self.relink(old, cells);
+        }
+    }
+
+    fn on_add_cell(&mut self) {
+        self.contacts.push(Vec::new());
+        self.links.push(Vec::new());
+    }
+
+    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
+        let sites = lattice.sites();
+        let mut contacts: Vec<Vec<(u32, u32)>> = vec![Vec::new(); cells.len()];
+        let mut buf = [0; MAX_NEIGHBORS];
+        for (s, &id) in sites.iter().enumerate() {
+            if id.is_medium() {
+                continue;
+            }
+            let around = neighbors.of(s, &mut buf);
+            let list = &mut contacts[id.index()];
+            self.for_each_face(around, |t| {
+                if t == NO_NEIGHBOR {
+                    return;
+                }
+                let c = sites[t as usize];
+                if c.is_medium() || c == id {
+                    return;
+                }
+                match list.binary_search_by_key(&c.get(), |e| e.0) {
+                    Ok(k) => list[k].1 += 1,
+                    Err(k) => list.insert(k, (c.get(), 1)),
+                }
+            });
+        }
+        self.contacts = contacts;
+        // The links are history, not a function of the lattice: kept as they are.
+        self.links.resize(cells.len(), Vec::new());
+    }
+}
+
 /// Every watcher a configuration needs. Each one is optional and absent unless an energy
 /// term, a constraint or a steppable reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -369,13 +545,15 @@ pub(crate) struct Trackers {
     pub surface: Option<SurfaceTracker>,
     /// Centres of mass.
     pub centre: Option<CentreTracker>,
+    /// Face contacts and CompuCell3D's elastic links.
+    pub links: Option<LinkTracker>,
 }
 
 impl Trackers {
     /// Whether no watcher is active.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.surface.is_none() && self.centre.is_none()
+        self.surface.is_none() && self.centre.is_none() && self.links.is_none()
     }
 
     /// Recomputes every watcher (used whenever a state is built or verified).
@@ -384,6 +562,9 @@ impl Trackers {
             t.rebuild(lattice, cells, neighbors);
         }
         if let Some(t) = &mut self.centre {
+            t.rebuild(lattice, cells, neighbors);
+        }
+        if let Some(t) = &mut self.links {
             t.rebuild(lattice, cells, neighbors);
         }
     }
@@ -409,16 +590,20 @@ impl CellWatcher for Trackers {
     fn on_copy(
         &mut self,
         lattice: &Lattice,
+        cells: &Cells,
         site: usize,
         around: &[u32],
         old: CellId,
         new: CellId,
     ) {
         if let Some(t) = &mut self.surface {
-            t.on_copy(lattice, site, around, old, new);
+            t.on_copy(lattice, cells, site, around, old, new);
         }
         if let Some(t) = &mut self.centre {
-            t.on_copy(lattice, site, around, old, new);
+            t.on_copy(lattice, cells, site, around, old, new);
+        }
+        if let Some(t) = &mut self.links {
+            t.on_copy(lattice, cells, site, around, old, new);
         }
     }
 
@@ -427,6 +612,9 @@ impl CellWatcher for Trackers {
             t.on_add_cell();
         }
         if let Some(t) = &mut self.centre {
+            t.on_add_cell();
+        }
+        if let Some(t) = &mut self.links {
             t.on_add_cell();
         }
     }
