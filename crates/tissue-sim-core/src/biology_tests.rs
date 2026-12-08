@@ -294,3 +294,24 @@ fn biology_round_trips_through_yaml() {
         assert!(!plain.contains(key), "{key}");
     }
 }
+
+#[test]
+fn the_occupancy_bitmap_changes_no_trajectory() {
+    // Large lattices use the bitmap; forcing it on small ones must give the same run.
+    for mut config in [
+        small_config(651),
+        small_config_3d(652, 5),
+        flexible(small_config(653)),
+    ] {
+        config.medium_nucleation_probability = 0.01;
+        let mut plain = Simulation::new(config).unwrap();
+        let mut fast = plain.clone();
+        let bits = crate::monte_carlo::State::occupancy_of(fast.lattice());
+        fast.state.occupancy = Some(bits);
+        plain.run(5);
+        fast.run(5);
+        assert_eq!(plain.state_hash(), fast.state_hash());
+        assert_eq!(plain.accepted(), fast.accepted());
+        fast.verify_invariants().unwrap();
+    }
+}

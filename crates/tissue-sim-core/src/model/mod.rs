@@ -23,6 +23,7 @@
 //! * At every whole MCS of the run (never during equilibration or the annealing of a
 //!   measured copy): the step counter, then the steppables in list order.
 
+pub(crate) mod fields;
 pub(crate) mod steppables;
 pub(crate) mod terms;
 pub(crate) mod watchers;
@@ -80,6 +81,8 @@ pub(crate) struct World {
     pub deaths: u64,
     /// Type changes made by `apoptosis`.
     pub apoptoses: u64,
+    /// Diffusing fields (empty without `fields`).
+    pub fields: Vec<fields::Field>,
 }
 
 impl World {
@@ -162,6 +165,7 @@ impl Model {
             surface_target: Vec::new(),
             deaths: 0,
             apoptoses: 0,
+            fields: Vec::new(),
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -305,6 +309,14 @@ impl Model {
                 lambda: volume.lambda.by_type(&types),
             });
         }
+        if !sim.fields.is_empty() {
+            world.fields = sim
+                .fields
+                .iter()
+                .map(|f| fields::Field::new(f, sim, &types))
+                .collect();
+            steps.insert(0, Step::Fields);
+        }
         let ty = |name: &str| types.id(name).expect("validated type");
         if !sim.apoptosis.is_empty() {
             steps.push(Step::Apoptosis(
@@ -441,11 +453,15 @@ impl Model {
             names.push("sam".into());
         }
         names.extend(self.world.gradients.iter().map(|g| g.name.clone()));
+        names.extend(self.world.fields.iter().map(|f| f.name.clone()));
         names
     }
 
     /// A field sampled at every lattice site (row-major), or `None` if absent.
     pub fn field(&self, name: &str) -> Option<Vec<f64>> {
+        if let Some(f) = self.world.fields.iter().find(|f| f.name == name) {
+            return Some(f.values.clone());
+        }
         self.field_at(name, 0..self.world.distal.len())
     }
 
@@ -463,6 +479,10 @@ impl Model {
                 Some(sites.map(|s| w.sample(rd, values, s)).collect())
             }
             "sam" if !w.sam.is_empty() => Some(sites.map(|s| w.sam[s]).collect()),
+            name if w.fields.iter().any(|f| f.name == name) => {
+                let f = w.fields.iter().find(|f| f.name == name)?;
+                Some(sites.map(|s| f.values[s]).collect())
+            }
             name => {
                 let g = w.gradients.iter().position(|g| g.name == name)?;
                 Some(sites.map(|s| w.gradient_at(g, s)).collect())
@@ -563,6 +583,31 @@ impl Model {
         m.push("deaths", w.deaths as f64);
         m.push("apoptoses", w.apoptoses as f64);
         m.push("disappeared", disappeared as f64);
+        for f in &w.fields {
+            let (mut sum, mut min, mut max) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
+            let (mut medium_sum, mut medium_n) = (0.0, 0u64);
+            for (v, id) in f.values.iter().zip(state.lattice.sites()) {
+                sum += v;
+                min = min.min(*v);
+                max = max.max(*v);
+                if id.is_medium() {
+                    medium_sum += v;
+                    medium_n += 1;
+                }
+            }
+            let n = f.values.len().max(1) as f64;
+            m.push(format!("{}_mean", f.name), sum / n);
+            m.push(format!("{}_min", f.name), min);
+            m.push(format!("{}_max", f.name), max);
+            m.push(
+                format!("{}_mean_medium", f.name),
+                if medium_n > 0 {
+                    medium_sum / medium_n as f64
+                } else {
+                    0.0
+                },
+            );
+        }
         Some(m)
     }
 
@@ -589,7 +634,12 @@ impl Model {
         {
             return Err(format!("site {s} outside the domain is occupied by a cell"));
         }
-        if w.rd.as_ref().is_some_and(|rd| !rd.is_finite()) || w.sam.iter().any(|x| !x.is_finite()) {
+        if w.rd.as_ref().is_some_and(|rd| !rd.is_finite())
+            || w.sam.iter().any(|x| !x.is_finite())
+            || w.fields
+                .iter()
+                .any(|f| f.values.iter().any(|x| !x.is_finite()))
+        {
             return Err("non-finite field value".into());
         }
         Ok(())
@@ -602,6 +652,11 @@ impl Model {
         let w = &self.world;
         for x in w.volume_target.iter().chain(&w.surface_target) {
             write(&x.to_le_bytes());
+        }
+        for f in &w.fields {
+            for x in &f.values {
+                write(&x.to_le_bytes());
+            }
         }
         if self.morphogenesis.is_none() {
             return;

@@ -101,6 +101,8 @@ pub(crate) enum Step {
     Apoptosis(Vec<RandomTransition>),
     /// Cells of a dying type lose target volume every MCS.
     Death(Box<Death>),
+    /// Every diffusing field, in list order.
+    Fields,
 }
 
 /// Cells of a dying type lose `shrink` of target volume per MCS, down to `floor`.
@@ -192,6 +194,11 @@ impl Steppable for Step {
                             }
                         }
                     }
+                }
+            }
+            Step::Fields => {
+                for field in &mut world.fields {
+                    field.step(editor.lattice(), editor.cells());
                 }
             }
             Step::Death(death) => {

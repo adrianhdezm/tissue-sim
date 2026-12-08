@@ -198,6 +198,7 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
     let times = protocol.sample_times();
     let (mut raw, mut annealed) = (Vec::new(), Vec::new());
     let mut morphogenesis = Vec::new();
+    let mut biology = Vec::new();
     let mut field_snapshots: Vec<FieldSnapshot> = Vec::new();
     let mut snapshots: Vec<(u64, SimulationSnapshot, SimulationSnapshot)> = Vec::new();
     let (mut sorting_seconds, mut measurement_seconds) = (0.0, 0.0);
@@ -213,6 +214,9 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         annealed.push(copy.measurements());
         if let Some(m) = sim.morphogenesis() {
             morphogenesis.push(m);
+        }
+        if let Some(b) = sim.biology() {
+            biology.push(b);
         }
         if protocol.snapshot_mcs.contains(&t) && !sim.field_names().is_empty() {
             let fields = sim
@@ -261,6 +265,10 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         .map_err(io_at(dir))?;
     export::write_measurements_csv(&dir.join("measurements_annealed.csv"), &types, &annealed)
         .map_err(io_at(dir))?;
+    if !biology.is_empty() {
+        let path = dir.join("biology.csv");
+        export::write_biology_csv(&path, &biology).map_err(io_at(&path))?;
+    }
     if !morphogenesis.is_empty() {
         let path = dir.join("morphogenesis.csv");
         export::write_morphogenesis_csv(&path, &morphogenesis).map_err(io_at(&path))?;

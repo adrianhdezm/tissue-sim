@@ -529,3 +529,43 @@ Order within an MCS (after the copy attempts): apoptosis, then death.
 
 Observables (`Simulation::biology`, one CSV column each): `mcs`, `cells_<type>` and
 `volume_<type>` (live cells and their sites), `deaths`, `apoptoses`, `disappeared`.
+
+## 14. Diffusing fields
+
+`fields: [...]` declares chemical fields c(x) on the cell lattice, one real value per
+site. Each MCS, after the copy attempts and before every other biological rule, every
+field first applies its sources and then diffuses (CompuCell3D's order: secretion,
+then the solver).
+
+### 14.1 Sources
+
+At each site x of type τ (medium is a type here):
+
+1. `fixed: {τ: c₀}` sets c(x) = c₀ (blood vessels hold the oxygen pressure);
+2. `secretion: {τ: s}` adds s;
+3. `uptake: {τ: {max, relative}}` removes min(max, relative · c(x)), with c(x) taken
+   before the secretion of step 2 (CompuCell3D's `SecretionPlugin` order).
+
+### 14.2 Solvers
+
+**Explicit** (`solver: { explicit: { steps_per_mcs: n } }`): n forward-Euler steps of
+∂c/∂t = D∇²c − k c with the face-neighbour Laplacian, each step
+
+  c′(x) = c(x) + D Σ_faces (c(y) − c(x)) − k c(x),
+
+where a face across a no-flux edge is left out and k is skipped in the types of
+`no_decay_in`. Stability needs D · 2·dim ≤ 1 and k < 1 (checked at load).
+
+**Kernel** (`solver: { kernel: { order: K, coarse_grain: g } }`): CompuCell3D's
+`KernelDiffusionSolver`. The field is sampled on a coarse grid (one site in g per axis,
+the lower corner of each g-block) and convolved with the discrete Gaussian
+
+  w(d) ∝ exp(−g² d² / (4D)),  d² over the first K neighbour shells,
+
+normalised to sum 1 and multiplied by exp(−k) when there is decay. The result is
+written back to every site of the block. One application is the Green's function of
+the diffusion equation over one MCS, truncated to K shells, so D can far exceed the
+explicit stability bound. It needs periodic axes and g dividing every dimension.
+
+Observables: `<field>_mean`, `_min`, `_max` over the lattice and `<field>_mean_medium`
+over the medium sites.

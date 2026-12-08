@@ -10,7 +10,8 @@
 //! (row 0 is the top row in TissueSim's images) and `z` 0 on a 2D lattice.
 //!
 //! * **Reading** ([`parse`]): types are matched to the declared cell types by name,
-//!   ignoring case (`Condensing` matches `condensing`); lines of type `Medium` are
+//!   ignoring case and underscores (`Condensing` matches `condensing`,
+//!   `InactiveNeovascular` matches `inactive_neovascular`); lines of type `Medium` are
 //!   accepted and change nothing. Cells are numbered 1, 2, … in the order their ids first
 //!   appear. Blank lines and lines starting with `#` are skipped. A box outside the
 //!   lattice, a site claimed by two cells, or a cell id listed with two types is an error.
@@ -97,6 +98,17 @@ pub fn parse(text: &str, geometry: &Geometry, types: &CellTypes) -> Result<Layou
         let cell_type = types
             .id(&name.to_ascii_lowercase())
             .or_else(|| types.id(name))
+            .or_else(|| {
+                // CompuCell3D's CamelCase names match snake_case ones
+                // (`InactiveNeovascular` matches `inactive_neovascular`).
+                let squash = |s: &str| s.replace('_', "").to_ascii_lowercase();
+                let wanted = squash(name);
+                types
+                    .names()
+                    .iter()
+                    .find(|n| squash(n) == wanted)
+                    .and_then(|n| types.id(n))
+            })
             .ok_or_else(|| {
                 error(
                     line,

@@ -145,6 +145,7 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
         cells,
         neighbors,
         trackers: Default::default(),
+        occupancy: None,
     }
 }
 
@@ -331,6 +332,7 @@ impl Initializer {
             cells,
             neighbors,
             trackers: Default::default(),
+            occupancy: None,
         };
         let mut simulation = Simulation::from_parts(config, state, rng);
         simulation.begin_sorting();

@@ -882,6 +882,100 @@
         },
         "width": 60
       }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 54695,
+        "hash_after_init": "5e6b75491270a7d8",
+        "hash_after_run": "bd46a0dd1e17bbda",
+        "measurements": "8feb6701107f072e"
+      },
+      "name": "biology-fields",
+      "run_mcs": 15,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "fields": [
+          {
+            "decay": 0.01,
+            "diffusion": 8.0,
+            "fixed": {
+              "light": 5.0
+            },
+            "name": "oxygen",
+            "solver": {
+              "kernel": {
+                "coarse_grain": 2,
+                "order": 6
+              }
+            },
+            "uptake": {
+              "dark": {
+                "max": 1.0,
+                "relative": 0.9
+              },
+              "medium": {
+                "max": 0.2,
+                "relative": 0.5
+              }
+            }
+          },
+          {
+            "decay": 0.05,
+            "diffusion": 0.2,
+            "initial": 0.1,
+            "name": "signal",
+            "no_decay_in": [
+              "dark"
+            ],
+            "secretion": {
+              "dark": 0.3
+            },
+            "solver": {
+              "explicit": {
+                "steps_per_mcs": 2
+              }
+            }
+          }
+        ],
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 20261209,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "volume_constraint": {
+          "lambda": {
+            "dark": 1.0,
+            "light": 1.0
+          }
+        },
+        "width": 60
+      }
     }
   ]
 }

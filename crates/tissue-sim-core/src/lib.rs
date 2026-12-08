@@ -48,7 +48,10 @@ pub mod snapshot;
 pub mod type_map;
 pub mod vtk;
 
-pub use biology::{ApoptosisRule, DeathRule, VolumeConstraintConfig};
+pub use biology::{
+    ApoptosisRule, BiologyMeasurements, DeathRule, FieldConfig, FieldSolverConfig, UptakeConfig,
+    VolumeConstraintConfig,
+};
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{
     CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,

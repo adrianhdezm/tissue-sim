@@ -148,3 +148,242 @@ impl BiologyMeasurements {
         self.values.push((name.into(), value));
     }
 }
+
+/// Uptake of a field by a cell type, per site per MCS: `relative · c`, at most `max`
+/// (CompuCell3D's `Uptake` with `MaxUptake` and `RelativeUptakeRate`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UptakeConfig {
+    /// Largest uptake per site per MCS (≥ 0).
+    pub max: f64,
+    /// Fraction of the value taken up per MCS, below `max` (in [0, 1]).
+    pub relative: f64,
+}
+
+/// How a field diffuses. Written as a map with one key, `kernel` or `explicit`
+/// (`{kernel: {order: 35, coarse_grain: 3}}`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "SolverRepr", into = "SolverRepr")]
+pub enum FieldSolverConfig {
+    /// CompuCell3D's `KernelDiffusionSolver`: one convolution per MCS on blocks of
+    /// `coarse_grain` sites per axis, over the first `order` distance shells. Every axis
+    /// must be periodic and divisible by `coarse_grain`.
+    Kernel {
+        /// Number of distance shells of the kernel (CompuCell3D's `Kernel`).
+        order: u32,
+        /// Block size per axis (CompuCell3D's `CoarseGrainFactor`).
+        coarse_grain: u32,
+    },
+    /// CompuCell3D's `FlexibleDiffusionSolverFE`: forward-Euler steps with the face
+    /// neighbours, `steps_per_mcs` per MCS (each with its own secretion).
+    Explicit {
+        /// Steps per MCS (CompuCell3D's `ExtraTimesPerMC` + 1).
+        steps_per_mcs: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KernelRepr {
+    order: u32,
+    coarse_grain: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExplicitRepr {
+    steps_per_mcs: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SolverRepr {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kernel: Option<KernelRepr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    explicit: Option<ExplicitRepr>,
+}
+
+impl TryFrom<SolverRepr> for FieldSolverConfig {
+    type Error = String;
+    fn try_from(r: SolverRepr) -> std::result::Result<Self, String> {
+        match (r.kernel, r.explicit) {
+            (Some(k), None) => Ok(Self::Kernel {
+                order: k.order,
+                coarse_grain: k.coarse_grain,
+            }),
+            (None, Some(e)) => Ok(Self::Explicit {
+                steps_per_mcs: e.steps_per_mcs,
+            }),
+            _ => Err("a solver is either `kernel` or `explicit`".into()),
+        }
+    }
+}
+
+impl From<FieldSolverConfig> for SolverRepr {
+    fn from(s: FieldSolverConfig) -> Self {
+        match s {
+            FieldSolverConfig::Kernel {
+                order,
+                coarse_grain,
+            } => Self {
+                kernel: Some(KernelRepr {
+                    order,
+                    coarse_grain,
+                }),
+                explicit: None,
+            },
+            FieldSolverConfig::Explicit { steps_per_mcs } => Self {
+                kernel: None,
+                explicit: Some(ExplicitRepr { steps_per_mcs }),
+            },
+        }
+    }
+}
+
+impl Default for FieldSolverConfig {
+    fn default() -> Self {
+        Self::Explicit { steps_per_mcs: 1 }
+    }
+}
+
+/// A diffusing field (see `model/fields.rs` for the order of operations).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FieldConfig {
+    /// Name, used by the behaviour rules, chemotaxis and the outputs.
+    pub name: String,
+    /// Solver.
+    pub solver: FieldSolverConfig,
+    /// Diffusion constant D (sites² per MCS).
+    pub diffusion: f64,
+    /// Decay per MCS (explicit: fraction lost per step; kernel: factor exp(−decay)).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub decay: f64,
+    /// Value of every site at t = 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub initial: f64,
+    /// Sites of these types (the medium included) are held at the value (CompuCell3D's
+    /// `ConstantConcentration`).
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub fixed: TypeValues,
+    /// Added per site per MCS (or per explicit step) by type.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub secretion: TypeValues,
+    /// Uptake by type.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub uptake: TypeMap<UptakeConfig>,
+    /// Types in which the field does not decay (explicit solver).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub no_decay_in: Vec<String>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// Names that the morphogenesis fields use.
+const RESERVED_FIELD_NAMES: [&str; 3] = ["activator", "inhibitor", "sam"];
+
+impl FieldConfig {
+    pub(crate) fn validate(&self, k: usize, sim: &crate::config::SimulationConfig) -> Result<()> {
+        let field = format!("fields[{k}]");
+        let types = sim.types();
+        if self.name.is_empty() || RESERVED_FIELD_NAMES.contains(&self.name.as_str()) {
+            return Err(SimulationError::invalid(
+                format!("{field}.name"),
+                "must be non-empty and not activator, inhibitor or sam",
+            ));
+        }
+        finite_non_negative(&format!("{field}.diffusion"), self.diffusion)?;
+        finite_non_negative(&format!("{field}.decay"), self.decay)?;
+        if !self.initial.is_finite() {
+            return Err(SimulationError::invalid(
+                format!("{field}.initial"),
+                "must be finite",
+            ));
+        }
+        for (name, v) in self.fixed.entries().iter().chain(self.secretion.entries()) {
+            resolve(&types, &field, name)?;
+            if !v.is_finite() {
+                return Err(SimulationError::invalid(field, "values must be finite"));
+            }
+        }
+        for (name, u) in self.uptake.entries() {
+            resolve(&types, &format!("{field}.uptake"), name)?;
+            finite_non_negative(&format!("{field}.uptake.{name}.max"), u.max)?;
+            if !(0.0..=1.0).contains(&u.relative) {
+                return Err(SimulationError::invalid(
+                    format!("{field}.uptake.{name}.relative"),
+                    "must lie in [0, 1]",
+                ));
+            }
+        }
+        for name in &self.no_decay_in {
+            resolve(&types, &format!("{field}.no_decay_in"), name)?;
+        }
+        let dim = if sim.is_3d() { 3.0 } else { 2.0 };
+        match self.solver {
+            FieldSolverConfig::Explicit { steps_per_mcs } => {
+                if steps_per_mcs == 0 {
+                    return Err(SimulationError::invalid(
+                        format!("{field}.solver.explicit.steps_per_mcs"),
+                        "must be at least 1",
+                    ));
+                }
+                if self.diffusion * 2.0 * dim > 1.0 {
+                    return Err(SimulationError::invalid(
+                        format!("{field}.diffusion"),
+                        format!(
+                            "the explicit solver is unstable above D = 1/{} per step",
+                            2.0 * dim
+                        ),
+                    ));
+                }
+                if self.decay >= 1.0 {
+                    return Err(SimulationError::invalid(
+                        format!("{field}.decay"),
+                        "the explicit solver needs decay < 1 per step",
+                    ));
+                }
+            }
+            FieldSolverConfig::Kernel {
+                order,
+                coarse_grain,
+            } => {
+                if !(1..=200).contains(&order) {
+                    return Err(SimulationError::invalid(
+                        format!("{field}.solver.kernel.order"),
+                        "must lie in [1, 200]",
+                    ));
+                }
+                if self.diffusion <= 0.0 {
+                    return Err(SimulationError::invalid(
+                        format!("{field}.diffusion"),
+                        "the kernel solver needs D > 0",
+                    ));
+                }
+                let b = sim.boundary_condition;
+                let dims = [(sim.width, b.x), (sim.height, b.y), (sim.depth, b.z)];
+                for (n, condition) in dims {
+                    if n == 1 {
+                        continue;
+                    }
+                    if condition != crate::neighborhood::BoundaryCondition::Periodic {
+                        return Err(SimulationError::invalid(
+                            format!("{field}.solver"),
+                            "the kernel solver needs periodic boundaries on every axis",
+                        ));
+                    }
+                    if coarse_grain == 0 || n % coarse_grain != 0 {
+                        return Err(SimulationError::invalid(
+                            format!("{field}.solver.kernel.coarse_grain"),
+                            "must divide every lattice dimension",
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}

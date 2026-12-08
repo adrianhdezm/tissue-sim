@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::biology::{
-    ApoptosisRule, DeathRule, VolumeConstraintConfig, finite_non_negative, resolve,
+    ApoptosisRule, DeathRule, FieldConfig, VolumeConstraintConfig, finite_non_negative, resolve,
 };
 use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
@@ -128,6 +128,9 @@ pub struct SimulationConfig {
     /// Random death (or any random type change), per cell per MCS.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apoptosis: Vec<ApoptosisRule>,
+    /// Diffusing fields (oxygen, growth factors), solved once per MCS in list order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FieldConfig>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -342,6 +345,7 @@ impl Default for SimulationConfig {
             volume_constraint: None,
             death: TypeMap::new(),
             apoptosis: Vec::new(),
+            fields: Vec::new(),
         }
     }
 }
@@ -655,6 +659,7 @@ impl SimulationConfig {
             || self.volume_constraint.is_some()
             || !self.death.is_empty()
             || !self.apoptosis.is_empty()
+            || !self.fields.is_empty()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.
@@ -671,12 +676,21 @@ impl SimulationConfig {
         if self.has_biology() && self.morphogenesis.is_some() {
             return Err(SimulationError::invalid(
                 "morphogenesis",
-                "cannot be combined with temperature_by_type, volume_constraint, death or \
-                 apoptosis",
+                "cannot be combined with temperature_by_type, volume_constraint, death, \
+                 apoptosis or fields",
             ));
         }
         self.temperature_by_type
             .validate("temperature_by_type", true, &types)?;
+        for (k, field) in self.fields.iter().enumerate() {
+            field.validate(k, self)?;
+            if self.fields[..k].iter().any(|f| f.name == field.name) {
+                return Err(SimulationError::invalid(
+                    format!("fields[{k}].name"),
+                    format!("`{}` is used twice", field.name),
+                ));
+            }
+        }
         if let Some(v) = &self.volume_constraint {
             v.lambda
                 .validate("volume_constraint.lambda", true, &types)?;
@@ -830,7 +844,7 @@ impl SimulationConfig {
             ));
         }
         if init.type_fractions.is_empty() {
-            if types.len() > 2 {
+            if types.len() > 2 && init.pif.is_none() {
                 return Err(SimulationError::invalid(
                     "initialization.type_fractions",
                     "is required with more than two cell types",

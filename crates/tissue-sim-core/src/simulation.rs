@@ -473,6 +473,11 @@ impl Simulation {
         if let Some(model) = &self.model {
             model.verify(&self.state.lattice, cells)?;
         }
+        if let Some(bits) = &self.state.occupancy
+            && *bits != State::occupancy_of(&self.state.lattice)
+        {
+            return Err("occupancy bitmap out of step with the lattice".into());
+        }
         let state = &self.state;
         state
             .trackers
