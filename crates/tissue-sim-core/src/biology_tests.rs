@@ -954,6 +954,14 @@ fn a_resumed_run_continues_exactly() {
         assert_eq!(resumed.biology(), whole.biology(), "{name}");
         assert_eq!(resumed.measurements(), whole.measurements(), "{name}");
         resumed.verify_invariants().unwrap();
+        // Every truncation is an error, never a panic or a huge allocation.
+        let step = (bytes.len() / 97).max(1);
+        for end in (0..bytes.len()).step_by(step) {
+            assert!(
+                Simulation::resume(&bytes[..end]).is_err(),
+                "{name} at {end}"
+            );
+        }
     }
     assert!(Simulation::resume(b"TSCKPT01").is_err(), "truncated");
     assert!(Simulation::resume(b"not a checkpoint").is_err());

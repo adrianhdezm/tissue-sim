@@ -161,6 +161,8 @@ centre of mass [P][R].
     volume 60 and target surface 150 [R].
   In the code, an inactive cell becomes active only through division. The paper says
   inactive cells "switch irreversibly" above V₀ [P]. This is a discrepancy to document.
+  As built: with the code's rule alone no cell activated in the first 14 days, so
+  stage B adds the paper's switch as a field transition [P] (see the case study).
   Active neovascular neighbours do not count in the code's contact sum (only types
   5, 6 and a non-existent type 7) [R].
 * **Elastic links** (`Plasticity`) between neighbouring vascular and inactive

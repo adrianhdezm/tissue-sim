@@ -462,11 +462,80 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Per-cell numbers of one type from a checkpoint: area, a field's mean and maximum over
+/// the cell's sites, and the faces it shares with endothelial cells.
+fn probe(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let sim = Simulation::resume(&std::fs::read(&args[0])?)?;
+    let field = sim.field(&args[1]).ok_or("no such field")?;
+    let types = sim.config().types();
+    let wanted = types.id(&args[2]).ok_or("no such type")?;
+    let endothelial: Vec<_> = ["vascular", "active_neovascular", "inactive_neovascular"]
+        .iter()
+        .filter_map(|n| types.id(n))
+        .collect();
+    let (w, h, d) = (
+        sim.config().width as usize,
+        sim.config().height as usize,
+        sim.config().depth as usize,
+    );
+    let ids: Vec<u32> = sim.lattice().sites().iter().map(|c| c.get()).collect();
+    let cells = sim.cells();
+    let n = cells.len();
+    let (mut sum, mut max, mut faces) = (vec![0.0; n], vec![f64::MIN; n], vec![0u32; n]);
+    for (s, &id) in ids.iter().enumerate() {
+        let id = id as usize;
+        if id == 0 || cells.cell_type(tissue_sim_core::CellId::new(id as u32)) != wanted {
+            continue;
+        }
+        sum[id] += field[s];
+        max[id] = max[id].max(field[s]);
+        let (x, y, z) = (s % w, (s / w) % h, s / (w * h));
+        for (dx, dy, dz) in [
+            (1, 0, 0),
+            (w - 1, 0, 0),
+            (0, 1, 0),
+            (0, h - 1, 0),
+            (0, 0, 1),
+            (0, 0, d - 1),
+        ] {
+            let t = (x + dx) % w + w * ((y + dy) % h + h * ((z + dz) % d));
+            let other = ids[t] as usize;
+            if other != id
+                && other != 0
+                && endothelial
+                    .contains(&cells.cell_type(tissue_sim_core::CellId::new(other as u32)))
+            {
+                faces[id] += 1;
+            }
+        }
+    }
+    println!("mcs {}", sim.mcs());
+    println!(
+        "| cell | area | {f} mean | {f} max | endothelial faces |",
+        f = args[1]
+    );
+    for id in cells.ids() {
+        if cells.cell_type(id) == wanted && cells.area(id) > 0 {
+            let i = id.index();
+            println!(
+                "| {} | {} | {:.3} | {:.3} | {} |",
+                i,
+                cells.area(id),
+                sum[i] / cells.area(id) as f64,
+                max[i],
+                faces[i]
+            );
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("calibrate") if args.len() >= 5 => calibrate(&args[1..]),
         Some("run") if args.len() >= 3 => run(&args[1..]),
+        Some("probe") if args.len() >= 4 => probe(&args[1..]),
         _ => Err(
             "usage: shirinifard_2009 calibrate PROJECT.yaml SNAPSHOT.tsnap MCS O_MAX... | \
                   run PROJECT.yaml OUT_DIR [until_mcs] [every_mcs] [seed]"

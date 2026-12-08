@@ -4,7 +4,7 @@
 # B. L. Zaitlen, N. J. Popławski, M. Swat & J. A. Glazier, "3D multi-cell simulation of
 # tumor growth and angiogenesis", PLoS ONE 4(10), e7190 (2009), and its CompuCell3D
 # files (Code S1, CC BY 4.0): stage B of docs/case-studies/shirinifard-2009/, the full
-# model of Code S1.
+# model of Code S1 plus the paper's activation of inactive neovascular cells.
 #
 # Provenance of every value:  [P] published   [R] Code S1   [S] the CompuCell3D source
 # (docs/plans/cell-death-and-tumour-growth.md §2.7)   [C] chosen here.
@@ -14,8 +14,8 @@ name: shirinifard-2009-angiogenesis
 description: >-
   One tumour cell grows in a host tissue fed with oxygen by a pre-existing capillary
   network. Hypoxic tumour cells secrete the long-diffusing VEGF-A isoform; above its
-  threshold, neovascular cells in the vessel walls grow, divide into active neovascular
-  cells and chemotax towards the tumour, forming new vessels that supply oxygen.
+  threshold, inactive neovascular cells in the vessel walls turn active; active cells
+  grow, divide and chemotax towards the tumour, forming new vessels that supply oxygen.
 reference: A. Shirinifard et al., PLoS ONE 4, e7190 (2009)
 simulation:
   width: 180                       # [P][R] 0.9 mm on a side
@@ -140,6 +140,12 @@ simulation:
       - { from: [normal, hypoxic], to: necrotic, field: oxygen, below: 1.0, after_mcs: 100 }
       - { from: [normal], to: hypoxic, field: oxygen, below: 5.0, after_mcs: 100 }
       - { from: [hypoxic], to: normal, field: oxygen, above: 5.0 }
+      # [P] "above a threshold value V0 of V inactive neovascular cells switch
+      # irreversibly into active neovascular cells", V0 = 0.5. Code S1 has no such
+      # switch (an inactive cell turns active only by dividing, at volume 80); with it
+      # alone no cell activates in the first 15 days, against the paper's "a few hours"
+      # after hypoxia. See the case study.
+      - { from: [inactive_neovascular], to: active_neovascular, field: vegf_long, above: 0.5 }
     division:                      # [R] doublingVolumeDict {1: 54, 2: 54, 4: 80, 6: 80}
       - { types: [normal, hypoxic], above_volume: 54, daughter: normal }
       - { types: [inactive_neovascular, active_neovascular], above_volume: 80, daughter: active_neovascular }

@@ -84,15 +84,20 @@ impl<'a> Reader<'a> {
     pub fn f64(&mut self) -> Result<f64> {
         Ok(f64::from_le_bytes(self.take(8)?.try_into().unwrap()))
     }
+    /// A length of at most `limit` items, each taking at least one of the remaining
+    /// bytes (so a corrupt length cannot request a huge allocation).
     pub fn len(&mut self, limit: usize) -> Result<usize> {
-        let n = self.u64()? as usize;
-        if n > limit {
+        let n = self.u64()?;
+        if n > limit as u64 || n > self.bytes.len() as u64 {
             return Err(truncated());
         }
-        Ok(n)
+        Ok(n as usize)
     }
     pub fn f64s(&mut self, limit: usize) -> Result<Vec<f64>> {
         let n = self.len(limit)?;
+        if n.saturating_mul(8) > self.bytes.len() {
+            return Err(truncated());
+        }
         (0..n).map(|_| self.f64()).collect()
     }
     pub fn bytes(&mut self) -> Result<&'a [u8]> {

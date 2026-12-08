@@ -547,7 +547,7 @@ impl Model {
         ] {
             *c = r.u64()?;
         }
-        let limit = 1 << 32;
+        let limit = u32::MAX as usize;
         x.growth = r.f64s(limit)?;
         x.volume_target = r.f64s(limit)?;
         x.surface_target = r.f64s(limit)?;
