@@ -254,8 +254,8 @@ then predictions. Three seeds, seed 1 to day 75:
 | Hypoxic cells (Fig. 3C): 300–350 from day 20 to 25 | 289–384 | ✓ |
 | Slow growth from day 18 to 25, then faster than without angiogenesis | 1047–1404 live cells on day 30 and 1168–1748 on day 40, against 870–1110 in stage A | ✓ (qualitatively) |
 | ≈ 100 neovascular and 2300 live cells on day 40 | 44–72 and 1168–1748 | ✗ (0.5–0.75 of the paper) |
-| ≈ 320 neovascular and 4200 live cells on day 60; 600 and 8000 on day 75 | Seed 1: 98 and 1569 on day 60; D75N and D75L on day 75 | ✗ (a third to a quarter) |
-| A sphere of ≈ 300 µm on day 18; a cylinder of 350 × 300 µm on day 30 and 800 × 300 µm on day 60 (Fig. 4) | 229–254 × 188–200 µm on day 20; 254–302 × 187–203 µm on day 30; seed 1 324 × 192 µm on day 60 and D75X on day 75 | ≈ to day 30, then too small |
+| ≈ 320 neovascular and 4200 live cells on day 60; 600 and 8000 on day 75 | Seed 1: 98 and 1569 on day 60; 157 and 2081 on day 75 | ✗ (a third to a quarter) |
+| A sphere of ≈ 300 µm on day 18; a cylinder of 350 × 300 µm on day 30 and 800 × 300 µm on day 60 (Fig. 4) | 229–254 × 188–200 µm on day 20; 254–302 × 187–203 µm on day 30; seed 1 324 × 192 µm on day 60 and 392 × 199 µm on day 75 | ≈ to day 30, then too small |
 | Sprouts reach the tumour and form a network around it | Active cells grow within the existing vessels; few sprouts leave them, and the first reach the tumour around day 40 ([slices](figures/slices_Bp-seed1.png)) | ✗ |
 | Vessels rupture | First links break on day 36 (seed 3) and day 51 (seed 1); none by day 40 in seed 2 | ≈ |
 
