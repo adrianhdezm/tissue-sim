@@ -93,14 +93,14 @@ simulation:
       initial: 20.0                # [R] the XML's commented-out oxygen_180x180x180_20.txt
       fixed: { vascular: 90.0, active_neovascular: 50.0 }   # [R][P] P_blood
       # Uptake min(relative·P, max) [R]. Code S1 has max 0.8 in the medium and 24 in
-      # tumour cells; with it the host tissue settles far below 20 mmHg. Methods: "we set
+      # tumour cells; with it the host tissue settles at about 10 mmHg. Methods: "we set
       # O_max^tissue so the average P of the tissue reaches an asymptotic value of
       # 20 mmHg" and O_max^tumour = 30 O_max^tissue [P]. On this lattice that rule gives
-      # 0.62 (20–21 mmHg over the first days; see the case study) [P-calibrated].
+      # 0.7 (19.5 mmHg; see the case study) [P-calibrated].
       uptake:
-        medium: { max: 0.62, relative: 0.99 }
-        normal: { max: 18.6, relative: 0.99 }
-        hypoxic: { max: 18.6, relative: 0.99 }
+        medium: { max: 0.7, relative: 0.99 }
+        normal: { max: 21.0, relative: 0.99 }
+        hypoxic: { max: 21.0, relative: 0.99 }
         necrotic: { max: 0.0001, relative: 0.99 }
     - name: vegf_short             # [R] VEGF1: the short, binding VEGF-A isoform
       solver: { explicit: { steps_per_mcs: 2 } }   # [R] ExtraTimesPerMC 1
@@ -128,10 +128,11 @@ simulation:
     types: [vascular, inactive_neovascular]
     lambda: 400.0
     target_length: 3.0
-    max_length: 20.0               # [P][R] links this long exert no force (vessel rupture)
-    # [S] PlasticityTracker: a cell that loses a site relinks to the linked cells it
-    # touches (whatever its own type), and they to it; long links stay, without force.
-    update: compucell3d
+    max_length: 20.0               # [P] links are lost beyond it (vessel rupture)
+    # Links formed once (update: fixed) [C], as the paper describes them. CompuCell3D
+    # 4.10's tracker relinks cells to whatever they touch (update: compucell3d); run on
+    # Code S1 it breaks the vessel network into pieces within a day, while the paper's
+    # vessels stay whole (docs/case-studies/shirinifard-2009/compucell3d-check/).
   chemotaxis:                      # [R] Chemotaxis, Algorithm merks, field VEGF1
     - { field: vegf_short, type: active_neovascular, lambda: 85.0, towards: [medium, normal, hypoxic] }
     - { field: vegf_short, type: vascular, lambda: 90.0, towards: [medium, normal, hypoxic] }
