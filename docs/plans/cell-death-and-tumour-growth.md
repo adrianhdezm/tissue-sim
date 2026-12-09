@@ -504,13 +504,26 @@ What differs from the phases above:
   study's runner writes one every 1000 MCS and resumes from it automatically.
 * **Thresholds after an MCS.** Growth and transitions take `after_mcs` (CompuCell3D's
   `mcs > 100`) instead of a `from_mcs` in the cell-type map.
-* **Stage B variants.** Two more stage B runs live in the case study's `variants/`:
-  Code S1 exactly as written (no activation in 30 days) and a sensitivity run with
-  the contact limits of neovascular growth scaled by 1.85 [C], after the vessel walls
-  were measured to compact from 47 to 87 shared faces in the first day. The case study
-  reports both.
-* **Runs.** Stage A for 30 days with seeds 1–3 and 75 days with seed 1; stage B for 75
-  days; the scaled variant for 40 and 30 days, where its network fills the lattice.
+* **Link tracking** (new). `links.update` takes `fixed` (the default: links formed
+  once at the start and lost for good beyond `max_length`, as the paper describes
+  them) or `compucell3d` (CompuCell3D 3.6.2–4.10's `PlasticityTracker`, which relinks
+  a cell to the linked cells it touches each time it loses a site). Code S1 run in
+  CompuCell3D 4.10 and here with `compucell3d` breaks the vessel network into about 130
+  pieces within 250 MCS, so the projects keep `fixed` (the case study's
+  `compucell3d-check/`).
+* **Stage B variants.** Two more stage B projects live in the case study's
+  `variants/`: Code S1 exactly as written (no activation in 30 days), and the paper's
+  contact rule for neovascular growth (all endothelial neighbours count; Code S1's
+  sum names a type 7 that does not exist) with the limit for active cells fitted to
+  the paper's Fig. 3D: 100 faces [C]. The limit moved by percentile from the PIF to
+  the compacted walls (90 faces) stops at 15 active cells; 110 and 120 faces
+  overshoot Fig. 3D by 2 and 6 times by day 30. An earlier variant that scaled Code
+  S1's limits by 1.85 without counting active neighbours overgrew and was dropped.
+* **Runs.** Stage A for 30 days with seeds 1–3 and 75 days with seed 1; stage B with
+  Code S1's limits for 75 days; the fitted variant for 75 days (seed 1) and 40 days
+  (seeds 2, 3); the limits 90, 110 and 120 for 20–40 days. The fitted variant
+  reproduces Fig. 3 to day 30 and grows at half the paper's rate or less after it;
+  stage A does not grow after day 25, where the paper's tumour does.
 * **Not done:**
   - the web-sized 100³ crop and the apoptosis demo;
   - a view of the new fields and observables in the web app. The web app runs projects

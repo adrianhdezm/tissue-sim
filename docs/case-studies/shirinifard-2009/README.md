@@ -20,7 +20,8 @@ vendored in [`source/`](source/) (CC BY), and both projects convert it value by 
 
 Two variants of stage B, in [`variants/`](variants/), support the discussion below:
 Code S1 exactly as written (`B-code`), and stage B with the contact inhibition of
-neovascular growth as the paper's Methods state it (`Bp`). A run of Code S1 in
+neovascular growth as the paper's Methods state it, with its one unstated threshold
+fitted to the paper's Fig. 3D (`Bp`): the run that reproduces stage B to day 30. A run of Code S1 in
 CompuCell3D 4.10 itself, in [`compucell3d-check/`](compucell3d-check/), checks the vessel
 walls.
 
@@ -207,83 +208,97 @@ The host tissue's mean pO₂ falls from 20 to 17 mmHg as the tumour consumes oxy
 
 ## Stage B: with angiogenesis
 
-Three runs, all from the same start as stage A:
+All runs start from the same state as stage A:
 
-| Run | Project | Neovascular activation | Contact limits of neovascular growth |
-|---|---|---|---|
-| `B-code` | [`variants/shirinifard-2009-angiogenesis-code-s1.yaml`](variants/shirinifard-2009-angiogenesis-code-s1.yaml): stage B without the switch, Code S1 as written | only by division at volume 80 | 70 / 50 faces [R] |
-| `B` | [`shirinifard-2009-angiogenesis.yaml`](../../../projects/shirinifard-2009/shirinifard-2009-angiogenesis.yaml) | the paper's switch above V = 0.5 [P] | 70 / 50 faces [R] |
-| `Bs` | [`variants/shirinifard-2009-angiogenesis-contact-scaled.yaml`](variants/shirinifard-2009-angiogenesis-contact-scaled.yaml) | the paper's switch [P] | 130 / 92 faces [C] |
+| Run | Project | Neovascular activation | Contact limit of neovascular growth (active / inactive cells) | Days |
+|---|---|---|---|---|
+| `B-code` | [`variants/…-code-s1.yaml`](variants/shirinifard-2009-angiogenesis-code-s1.yaml): Code S1 as written | only by division at volume 80 | 50 / 70 faces with vascular and inactive cells [R] | 30 |
+| `B` | [`shirinifard-2009-angiogenesis.yaml`](../../../projects/shirinifard-2009/shirinifard-2009-angiogenesis.yaml) | the paper's switch above V = 0.5 [P] | 50 / 70 faces with vascular and inactive cells [R] | 75 |
+| `Bp90` | [`variants/…-paper-contact.yaml`](variants/shirinifard-2009-angiogenesis-paper-contact.yaml) with 90 / 107 | the paper's switch [P] | faces with all endothelial cells [P]; the PIF's shares moved to the compacted walls [C] | 33, 20, 20 |
+| `Bp` | [`variants/…-paper-contact.yaml`](variants/shirinifard-2009-angiogenesis-paper-contact.yaml) | the paper's switch [P] | faces with all endothelial cells [P]; **100 / 117, fitted to Fig. 3D** [C] | 75, 40, 40 |
+| `Bp110`, `Bp120` | the same with 110 / 127 and 120 / 137 | the paper's switch [P] | as `Bp` [C] | 40, 30 |
 
-**`B-code` and `B` do not reproduce the angiogenesis.** Without the switch, no cell
-activates in 30 days. With it, the first inactive neovascular cell activates on day 9.9,
-0.6 days after the first hypoxic cell (the paper: "a few hours later"); 7 cells are
-active by day 15 and 12 by day 67. But they hardly grow: Code S1 lets an active
-neovascular cell grow only while it shares fewer than 50 faces with vascular and inactive neovascular cells (70 for inactive
-cells), and here they share 52–87 (probed on days 17 and 67). The cause is the vessel
-walls: in the PIF of Code S1 an endothelial cell shares a median of 47 faces with other endothelial cells
-(62 % below 50, 96 % below 70), and within the first simulated day the walls compact to
-a median of 86–88 (5 % below 70, none below 50). They compact as much without links
-(85 after 1000 MCS), so the drive is the energy at T = 0: endothelial–endothelial
-contact (J = 3) is cheaper than endothelial–medium contact (13), and the surface target
-(150) lies above the cells' surface. Volume stays at 37–38 sites against a target of
-60. No difference with the CompuCell3D 3.6.2 source was found in the terms involved
-(contact, volume, surface and its face neighbourhood, links, the temperature rule, the
-neighbour tracker); whether 3.3.1 differed cannot be checked. Stage B with Code S1's
-limits therefore stays a stage-A tumour: 960 live cells and 192 × 241 µm on day 60,
-against 870 cells and 198 × 219 µm in stage A seed 1.
+![Cells against time, all runs, with the paper's Fig. 3A and 3D](figures/cells.png)
 
-**`Bs` scales both limits by 1.85**, the measured compaction (47 → 87), so that about
-the same share of cells passes them as in the PIF. This is a choice made here [C], to
-see what Code S1's growth rules do once they are not blocked; it is not a value from the
-paper or the code. Two seeds, to day 40 and day 30:
+**With Code S1's limits there is no angiogenesis.** Without the switch (`B-code`), no
+cell activates in 30 days. With it (`B`), the first inactive neovascular cell
+activates on day 9.9, 0.6 days after the first hypoxic cell (the paper: "a few hours
+later"); 7 cells are active by day 15 and 12 by day 67, and they hardly grow: they
+share 52–87 faces with vascular and inactive cells (probed on days 17 and 67), above
+the limit of 50. The vessel walls compact from a median of 46–47 shared faces in the
+PIF to 86–88 within the first day, with or without links, and Code S1 run in
+CompuCell3D 4.10 compacts them the same way ([`compucell3d-check/`](compucell3d-check/)).
+The drive is the energy at T = 0: endothelial–endothelial contact (J = 3) is cheaper
+than endothelial–medium contact (13), and the surface target (150) lies above the
+cells' surface. Stage B with Code S1's limits stays a stage-A tumour: 960 live cells
+and 192 × 241 µm on day 60, against 870 cells and 198 × 219 µm in stage A seed 1.
 
-| Paper (§2.6 of the plan) | `Bs` (seeds 1, 2) | |
+**The paper's rule with the limit moved by percentile (`Bp90`) stops at 14–15 active
+cells.** On day 5 the share of endothelial cells below 90 faces is that below 50 in
+the PIF (62.7 %). Activation starts on day 9.9, the active cells grow and divide to
+13–14 by day 16–20 in all three seeds, and then stop: on day 20 each of them shares
+93–121 faces with other endothelial cells. Seed 1 still has 15 on day 33.
+
+**The paper's rule with the limit fitted to Fig. 3D (`Bp`).** The paper gives no
+threshold. The limit for active cells is the one free value, chosen so that the
+count of active neovascular cells follows Fig. 3D to day 30 (seed 1: 17, 26 and 35 on
+days 18, 25 and 30 against about 20, 30 and 40); 110 faces gives 2 times and 120 faces
+6 times the paper's count by day 30, and 90 faces stops at 15. The other curves are
+then predictions. Three seeds, seed 1 to day 75:
+
+| Paper (Fig. 3, the text) | `Bp` (seeds 1–3) | |
 |---|---|---|
-| Hypoxia secretes VEGF-A and activates the nearest inactive neovascular cells a few hours later | First activation on day 9.9, 0.6 days after the first hypoxic cell | ✓ |
-| Same as stage A until day 15 | 1026 and 989 live cells on day 15, against 891–966 in stage A | ✓ |
-| Sprouts appear on day 14; a connected peri-tumour network about 12 days after activation | Sprouts from day 14–15; vessels wrap the tumour by day 20 and form a network around it by day 25–30 ([slices](figures/slices_Bs-seed2.png)) | ✓ |
-| Sphere of ≈ 300 µm by day 18 | 297–308 × 208–220 µm on day 20 | ≈ (already elongated) |
-| Slow growth from day 18 to 25, then linear growth as a cylinder | No slow phase: live cells grow steadily from 1500 (day 20) to 2500–2700 (day 25), 3100–5200 (day 30) and 7000 (day 40, seed 1); the tumour is a cylinder of 218–228 × 510–537 µm on day 30 | partial |
-| Cylinder of ≈ 300 µm × 800 µm on day 60; a sheet from day 60 | Seed 1 on day 40: a flattened cylinder ([slices](figures/slices_Bs-seed1.png)) | not reached |
-| Neovascular cells: cycle ≈ 4 days while attached, 1–2 days as daughters | Active neovascular cells double about every 2 days from day 15 to 30 (36 → 3771 and 39 → 7974), then keep growing: 33,700 by day 40 (seed 1), when the network fills the lattice | ✗ (overgrowth) |
-| Vessels rupture (stage A, day 31) | First links break on day 20.4 and 25.5 | — |
-
-Freed from the contact limit, Code S1's growth rules give the paper's sequence up to
-about day 25: activation hours after hypoxia, sprouts towards the tumour, a
-peri-tumour network, a tumour that outgrows stage A and elongates into a cylinder.
-Past that, nothing stops the neovascular cells: the active cells are oxygen sources at
-50 mmHg, the hypoxic cells that drive them never disappear (they grow back with the
-tumour: 250–760 on day 30, 1050 on day 40), and each daughter grows while it touches
-fewer than 92 faces of vascular or inactive cells, which daughters in a sprout of active cells always
-do. The host tissue's mean pO₂ rises from 17 to 36–41 mmHg by day 30 and 48 mmHg by
-day 40. A limit of 92 faces is therefore too loose where 50 was too tight; the paper's balance lies between,
-and the paper does not give the number that would set it. These runs slow down as the
-network grows (about 2 s per MCS at day 40), so `Bs` stops at day 40 and day 30.
-
-![Cells against time, all runs](figures/cells.png)
+| Hypoxia activates the nearest inactive neovascular cells a few hours later | First activation on day 9.9–10.0, 0.6 days after the first hypoxic cell (day 9.3–9.4) | ✓ |
+| Neovascular cells (Fig. 3D): ≈ 20 on day 18, 30 on day 25, 40 on day 30 | 16–23 on day 18–20, 22–28 on day 25, 30–41 on day 30 | ✓ (fitted with seed 1) |
+| Live tumour cells (Fig. 3A): ≈ 1100 on day 18, 1200 on day 25 | 911–1081 on day 20, 980–1149 on day 25 | ✓ |
+| Hypoxic cells (Fig. 3C): 300–350 from day 20 to 25 | 289–384 | ✓ |
+| Slow growth from day 18 to 25, then faster than without angiogenesis | 1047–1404 live cells on day 30 and 1168–1748 on day 40, against 870–1110 in stage A | ✓ (qualitatively) |
+| ≈ 100 neovascular and 2300 live cells on day 40 | 44–72 and 1168–1748 | ✗ (0.5–0.75 of the paper) |
+| ≈ 320 neovascular and 4200 live cells on day 60; 600 and 8000 on day 75 | Seed 1: 98 and 1569 on day 60; D75N and D75L on day 75 | ✗ (a third to a quarter) |
+| A sphere of ≈ 300 µm on day 18; a cylinder of 350 × 300 µm on day 30 and 800 × 300 µm on day 60 (Fig. 4) | 229–254 × 188–200 µm on day 20; 254–302 × 187–203 µm on day 30; seed 1 324 × 192 µm on day 60 and D75X on day 75 | ≈ to day 30, then too small |
+| Sprouts reach the tumour and form a network around it | Active cells grow within the existing vessels; few sprouts leave them, and the first reach the tumour around day 40 ([slices](figures/slices_Bp-seed1.png)) | ✗ |
+| Vessels rupture | First links break on day 36 (seed 3) and day 51 (seed 1); none by day 40 in seed 2 | ≈ |
 
 ![Shape against time, all runs](figures/shape.png)
+
+The fitted limit gives the paper's sequence to day 30, and the paper's counts of
+neovascular, live and hypoxic cells within the spread of three seeds. After day 30
+both the neovascular cells and the tumour grow, but at half the paper's rate or
+less, and the new vessels stay in the walls of the old ones instead of sprouting into
+a peri-tumour network. Stage A has the same shortfall after day 25 (the paper's
+avascular tumour reaches 1900 live cells on day 40, ours stays at 900), so part of it
+lies in the tumour, not in the angiogenesis. One candidate was tested and set aside:
+vessels that cannot yield (Code S1 gives endothelial cells motility 0, so a copy
+between a tumour and a vessel cell runs at T = 0). Stage A seed 1 continued from day 75
+with endothelial motility 20 broke 29 links at once and did not grow in the next 5
+days (897 → 904 live cells).
 
 ## Runtime
 
 Every run is one thread on a 4-core machine with four runs at a time. Stage A takes
 about 0.6 s per MCS: 75 days in 12.3 h (the paper: 75 days "in 7 days on a single-core
-processor", in 2009). Stage B with Code S1's limits costs the same; the `Bs` runs slow
-from 0.6 to about 2 s per MCS as their network grows. A checkpoint (lattice, fields,
-links and every accumulator) takes 120 MB (stage A) to 165 MB (stage B) and is
-written every 1000 MCS; a resumed run is bit-identical to one that never stopped (`a_resumed_run_continues_exactly`).
+processor", in 2009). Stage B costs the same, 0.5–0.65 s per MCS, in every variant
+above. A checkpoint (lattice, fields, links and every accumulator) takes 120 MB
+(stage A) to 165 MB (stage B) and is written every 1000 MCS; a resumed run is
+bit-identical to one that never stopped (`a_resumed_run_continues_exactly`).
 
 ## Summary
 
 | | Reproduced | Not reproduced |
 |---|---|---|
-| Stage A | Exponential growth to day 10, the plateau, a hypoxic core with necrotic cells, a viable rim towards the vessels, a tumour ≈ 200 µm across | Onsets a day later than the paper; a weaker elongation; no vessel rupture in 75 days |
+| Stage A | Exponential growth to day 10; the plateau of 900–1000 live cells to day 25, with the paper's normal and hypoxic counts; a hypoxic core with necrotic cells; a viable rim towards the vessels; a tumour ≈ 200 µm across | Onsets a day later than the paper; the growth after day 25 (≈ 3000 live cells on day 75 in the paper, 900 here); a weaker elongation; no vessel rupture in 75 days |
 | Stage B, Code S1's limits (`B`, `B-code`) | Activation after hypoxia (with the paper's switch) | Any angiogenesis: the compacted vessel walls hold nearly every neovascular cell above Code S1's contact limits |
-| Stage B, scaled limits (`Bs`) | The sequence to day 25–30: sprouts, a peri-tumour network, a larger tumour that becomes a cylinder | The slow phase from day 18 to 25, the bounded network and the day-60 shapes; neovascular cells overgrow |
+| Stage B, the paper's contact rule fitted to Fig. 3D (`Bp`) | Activation hours after hypoxia; the counts of Fig. 3 to day 30 (neovascular, live and hypoxic cells); a tumour that outgrows stage A and elongates; vessel rupture | The growth after day 30, at half the paper's rate or less; sprouts that leave the vessels and form a peri-tumour network; the day-60 shapes |
 
-The models and the code reproduce Code S1 term by term; the open question is why
-endothelial walls compact here and, apparently, not in the authors' CompuCell3D 3.3.1.
-That version is not public, so the case study documents the measurement (47 → 87
-shared faces in the first day, with or without links) instead of tuning it away in the
-projects.
+The models reproduce Code S1 term by term, and the engine follows CompuCell3D where
+Code S1 relies on it, checked against CompuCell3D 4.10 itself for the vessel walls. Two
+things in Code S1 do not match the paper and are set aside in the variant `Bp`: active
+neighbours are left out of the contact limit (type 7 does not exist), and the limits
+were set on the PIF's loose walls, which compact within a day. The paper gives no
+threshold, so `Bp`'s is fitted to one curve (Fig. 3D to day 30) and the rest is
+compared. What remains open is the late growth, in both stages: after day 25 the
+paper's tumours keep growing, ours grow slowly (stage B) or not at all (stage A).
+Vessels that yield do not restore it (tested on stage A, at the end of stage B above), and the vessel tracker of
+CompuCell3D 3.6.2–4.10 breaks the network instead
+([`compucell3d-check/`](compucell3d-check/)); the paper's CompuCell3D 3.3.1 is not
+public, so the difference cannot be traced to its source.
