@@ -628,7 +628,7 @@ fn division_splits_cells_above_the_volume_and_resets_targets() {
                     2,
                     "the daughter's type"
                 );
-                assert_eq!(world.volume_target[i], 20.0);
+                assert_eq!(world.volume_target[child.index()], 20.0);
                 assert!(sim.cells().area(child) > 0);
             }
             for id in dark {
