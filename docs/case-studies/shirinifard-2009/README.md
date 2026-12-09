@@ -19,8 +19,10 @@ vendored in [`source/`](source/) (CC BY), and both projects convert it value by 
 | [`shirinifard-2009-angiogenesis.yaml`](../../../projects/shirinifard-2009/shirinifard-2009-angiogenesis.yaml) | B: angiogenesis | oxygen, short and long VEGF-A | 75 days |
 
 Two variants of stage B, in [`variants/`](variants/), support the discussion below:
-Code S1 exactly as written (`B-code`), and stage B with the contact limits of
-neovascular growth scaled (`Bs`, a sensitivity run, not a reproduction).
+Code S1 exactly as written (`B-code`), and stage B with the contact inhibition of
+neovascular growth as the paper's Methods state it (`Bp`). A run of Code S1 in
+CompuCell3D 4.10 itself, in [`compucell3d-check/`](compucell3d-check/), checks the vessel
+walls.
 
 Both start from the PIF of Code S1 on a 180³ lattice (5.8 M sites of 125 µm³):
 one normal tumour cell of 26 sites at the centre, 1620 vascular cells and 54 inactive
@@ -55,15 +57,16 @@ $E run $P/shirinifard-2009-no-angiogenesis.yaml runs/A-seed2 30000 100 2
 $E run $P/shirinifard-2009-no-angiogenesis.yaml runs/A-seed3 30000 100 3
 $E run $V/shirinifard-2009-angiogenesis-code-s1.yaml runs/B-code 30000 100 1
 $E run $P/shirinifard-2009-angiogenesis.yaml runs/B 75000 100 1
-$E run $V/shirinifard-2009-angiogenesis-contact-scaled.yaml runs/Bs-seed1 40000 100 1
-$E run $V/shirinifard-2009-angiogenesis-contact-scaled.yaml runs/Bs-seed2 30000 100 2
+$E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed1 75000 100 1
+$E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed2 40000 100 2
+$E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed3 30000 100 3
 ```
 
 ```bash
 # The figures and figures/summary.md of this page
 python3 docs/case-studies/shirinifard-2009/plot.py docs/case-studies/shirinifard-2009/figures \
     A-seed1=runs/A-seed1 A-seed2=runs/A-seed2 A-seed3=runs/A-seed3 B-code=runs/B-code \
-    B=runs/B Bs-seed1=runs/Bs-seed1 Bs-seed2=runs/Bs-seed2
+    B=runs/B Bp-seed1=runs/Bp-seed1 Bp-seed2=runs/Bp-seed2 Bp-seed3=runs/Bp-seed3
 ```
 
 Other subcommands: `calibrate PROJECT SNAPSHOT.tsnap MCS O_MAX...` runs the oxygen
@@ -86,7 +89,7 @@ is not in the public history) and the engine follows it:
 | `CellMotility`: the smaller of the two cells' motilities, the cell's own against the medium | `temperature_by_type` |
 | `SurfaceTracker`, `NeighborTracker`: face neighbours | `surface_constraint.neighbor_order: 1`; the contact limit of growth counts shared faces |
 | `Chemotaxis`, algorithm `merks`, `ChemotactTowards`, `SaturationCoef` | `chemotaxis`, with the same choice of which of the two cells' rule applies |
-| `PlasticityTracker` and `PlasticityEnergy` | `links`, formed between face neighbours at t = 0 and lost for good beyond `max_length` |
+| `PlasticityTracker` and `PlasticityEnergy` | `links`, formed between face neighbours at t = 0 and lost for good beyond `max_length`, as the paper describes them (`update: fixed`); the 3.6.2–4.10 tracker relinks a cell to the cells it touches each time it loses a site (`update: compucell3d`, not used: item 7) |
 | `MitosisPlugin`: a breadth-first search from the site that crossed the doubling volume | `division_method: breadth_first`, from a random boundary site, at the end of the MCS |
 | Necrotic cells: target volume −0.5 per MCS with no floor, λ_S = 0 | `death: {necrotic: {shrink_per_mcs: 0.5}}`, `lambda_by_type.necrotic: 0` |
 
@@ -136,9 +139,25 @@ is not in the public history) and the engine follows it:
    diffusion is far below the nominal D = 3440 sites²/MCS and the field takes about
    3000 MCS (3 days) to settle. This is why the start-up matters (item 1).
 6. **Necrotic motility** reads `` `100 `` in the XML (a stray backtick) and is read as 100.
-7. **Contact limits of neovascular growth** are Code S1's in both projects. The
-   vessel walls compact here far beyond the PIF's state, so these limits block
-   growth; the sensitivity variant `Bs` scales them (stage B below).
+7. **Links formed once.** CompuCell3D's `PlasticityTracker` (3.6.2 and 4.10; 3.3.1 is
+   not public) clears a cell's links each time it loses a site and relinks it to the
+   linked cells it touches then. The paper describes springs between vascular cells that
+   are lost when stretched beyond l_max, and the projects form them once
+   (`links.update: fixed`). Code S1's XML, run in CompuCell3D 4.10
+   ([`compucell3d-check/`](compucell3d-check/)), shows why: with the tracker the vessel
+   network of the PIF breaks into about 130 pieces within 250 MCS, in CompuCell3D and in
+   TissueSim with `update: compucell3d` alike, while the paper's vessels stay whole for
+   75 days. Without links, or with links formed once, the network stays whole.
+8. **Contact limits of neovascular growth** are Code S1's in both projects (70 faces
+   for inactive, 50 for active cells, counting vascular and inactive neovascular
+   neighbours). Two things set them apart from the paper's Methods, which count
+   "vascular, inactive neovascular and active neovascular" neighbours and give no
+   threshold: Code S1 sums types 5, 6 and 7, and there is no type 7 (active neovascular
+   cells are type 4), so active neighbours never count; and the limits were set on the
+   PIF, whose endothelial cells share a median of 46 faces, while the walls compact to
+   86–88 within the first days, here and in CompuCell3D (to 100 there with the
+   tracker). The variant `Bp` counts active neighbours and moves the limits to the same
+   share of cells below them (stage B below).
 
 ## Stage A: without angiogenesis
 
@@ -152,8 +171,10 @@ Three seeds for 30 days, seed 1 continued to 75 days. Figures:
 
 | Paper (§2.6 of the plan) | Here (seeds 1–3) | |
 |---|---|---|
-| Growth exponential for the first 10 days, then slow | Exponential, doubling every 0.97 days, until day 10.5; then a plateau of 870–1110 live cells to day 75 | ✓ |
+| Growth exponential for the first 10 days, then slow | Exponential, doubling every 0.97 days, until day 10.5; then a plateau of 870–1110 live cells | ✓ |
 | Hypoxic domains on day 8 | First hypoxic cells on day 9.3–9.4 | ≈ (1.3 days late) |
+| Live cells (Fig. 3A): ≈ 850 on day 10, 900–1000 to day 25, then a linear rise to ≈ 1900 on day 40 and ≈ 3000 on day 75 | 540–585 on day 10, 890–990 from day 15 to day 25; 900–1110 on day 30 and 870–900 to day 75 (seed 1) | ✓ to day 25, ✗ after |
+| Normal and hypoxic cells (Fig. 3B, C): ≈ 500 normal; ≈ 400 hypoxic on day 10, 300–350 to day 25 | 500–690 normal and 300–440 hypoxic from day 15 to day 30 | ✓ |
 | Necrosis 12 h after hypoxia | Day 10.6–10.8, 1.3–1.4 days after hypoxia | ≈ (later) |
 | Maximum diameter ≈ 200 µm from day 10 to day 25 (Fig. 1B) | Extent along the longest axis 190–250 µm and along the shortest 170–205 µm from day 10 to day 25 | ✓ |
 | Normal cells in a layer at most 75 µm thick near the vessels, none far from them | Normal cells form the rim on the vessels' side (slices); 95 % of normal-cell sites lie within 80–140 µm of an endothelial site | ≈ (thicker) |
