@@ -51,7 +51,8 @@ impl RunDigest {
 }
 
 /// Digest of the measurement rows of a simulation's current state: the raw row, the row
-/// of a copy annealed for [`DIGEST_ANNEALING_MCS`] and, with morphogenesis, its row.
+/// of a copy annealed for [`DIGEST_ANNEALING_MCS`] and, with morphogenesis or the
+/// biology blocks, their rows.
 pub fn measurement_digest(sim: &Simulation) -> u64 {
     let mut hash = Fnv1a::new();
     let mut line = |text: &str| {
@@ -65,6 +66,10 @@ pub fn measurement_digest(sim: &Simulation) -> u64 {
     if let Some(m) = sim.morphogenesis() {
         line(&MorphogenesisMeasurements::csv_header());
         line(&m.csv_row());
+    }
+    if let Some(b) = sim.biology() {
+        line(&b.csv_header());
+        line(&b.csv_row());
     }
     hash.finish()
 }

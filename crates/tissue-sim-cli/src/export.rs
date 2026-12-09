@@ -253,6 +253,23 @@ pub fn write_morphogenesis_csv(
     fs::write(path, out)
 }
 
+/// Writes the biology rows (one per sample) as CSV.
+pub fn write_biology_csv(
+    path: &Path,
+    rows: &[tissue_sim_core::BiologyMeasurements],
+) -> io::Result<()> {
+    let mut out = String::new();
+    if let Some(first) = rows.first() {
+        out.push_str(&first.csv_header());
+        out.push('\n');
+    }
+    for row in rows {
+        out.push_str(&row.csv_row());
+        out.push('\n');
+    }
+    fs::write(path, out)
+}
+
 /// Encodes RGB pixels as PNG.
 pub fn encode_png(width: u32, height: u32, rgb: &[u8]) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();

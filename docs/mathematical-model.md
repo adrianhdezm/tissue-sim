@@ -479,3 +479,182 @@ The projects in `projects/cickovski-2005/` use all of these; the
    surface is below its roughening transition and keeps lattice facets, while at
    J_cm = 1.5 thermal roughness keeps the measured area high. Only the J_cm = 3 aggregate
    ends near a ball (0.995 at 200 MCS).
+
+## 13. Per-type physics and cell death
+
+These blocks follow the CompuCell3D plugins used by Shirinifard et al. (2009); the
+CompuCell3D semantics are those of the source, listed in
+[`plans/cell-death-and-tumour-growth.md`](plans/cell-death-and-tumour-growth.md) §2.7.
+They cannot be combined with `morphogenesis`.
+
+### 13.1 Volume constraint with a λ per type
+
+`volume_constraint: { lambda: {τ: λ_τ} }` replaces the core area term with
+
+  H_volume = Σ_{σ ≠ medium} λ(τ_σ) (a_σ − A_σ)²,
+
+where A_σ is a **real** target per cell. It starts at the cell's integer target area
+(`target_cell_areas`) and then changes with death (§13.3) and growth. The core λ_area
+then acts as 0, and the breakdown reports this term as `area`.
+
+### 13.2 Surface constraint with a λ per type and its own neighbourhood
+
+`surface_constraint.lambda_by_type` gives λ_s per type (unlisted types use `lambda`), and
+`surface_constraint.neighbor_order` counts the surface over a lower neighbour order than
+the bonds of the Hamiltonian (CompuCell3D counts it over the 6 face neighbours, order 1).
+With either, each cell has a real target surface that starts at its type's `target`.
+
+### 13.3 Temperature per type
+
+`temperature_by_type: {τ: T_τ}` (CompuCell3D's `CellMotility`). A copy between two cells
+uses min(T_τ, T_τ′); a copy between a cell and the medium uses the cell's T_τ. Unlisted
+types use `temperature`. At a run temperature of 0 (the annealing of measured copies),
+every copy uses T = 0.
+
+### 13.4 Death
+
+`death: {τ: {shrink_per_mcs: k, floor: f}}` declares dying types. Every MCS, the target
+volume of each live cell of a dying type falls by k, down to `floor` if given. Without
+a floor (CompuCell3D's behaviour) the target keeps falling below zero, so the pressure
+on the cell keeps growing until the dynamics take its last site. The cell has then
+disappeared: its id never returns, and `disappeared` counts it. No site is ever
+rewritten outside a Metropolis copy. A dying type is terminal: no rule may change it.
+
+`apoptosis: [{from, to, probability}]`: every MCS, each live cell of type `from` (in id
+order) draws one uniform number per row and turns into `to` below the probability.
+`deaths` counts the cells that turned into a dying type this way or through the
+cell-type map.
+
+Order within an MCS (after the copy attempts): apoptosis, then death.
+
+Observables (`Simulation::biology`, one CSV column each): `mcs`, `cells_<type>` and
+`volume_<type>` (live cells and their sites), `deaths`, `apoptoses`, `disappeared`.
+
+## 14. Diffusing fields
+
+`fields: [...]` declares chemical fields c(x) on the cell lattice, one real value per
+site. Each MCS, after the copy attempts and before every other biological rule, every
+field first applies its sources and then diffuses (CompuCell3D's order: secretion,
+then the solver).
+
+### 14.1 Sources
+
+At each site x of type τ (medium is a type here):
+
+1. `fixed: {τ: c₀}` sets c(x) = c₀ (blood vessels hold the oxygen pressure);
+2. `secretion: {τ: s}` adds s;
+3. `uptake: {τ: {max, relative}}` removes min(max, relative · c(x)), with c(x) taken
+   before the secretion of step 2 (CompuCell3D's `SecretionPlugin` order).
+
+### 14.2 Solvers
+
+**Explicit** (`solver: { explicit: { steps_per_mcs: n } }`): n forward-Euler steps of
+∂c/∂t = D∇²c − k c with the face-neighbour Laplacian, each step
+
+  c′(x) = c(x) + D Σ_faces (c(y) − c(x)) − k c(x),
+
+where a face across a no-flux edge is left out and k is skipped in the types of
+`no_decay_in`. Stability needs D · 2·dim ≤ 1 and k < 1 (checked at load).
+
+**Kernel** (`solver: { kernel: { order: K, coarse_grain: g } }`): CompuCell3D's
+`KernelDiffusionSolver`. The field is sampled on a coarse grid (one site in g per axis,
+the lower corner of each g-block) and convolved with the discrete Gaussian
+
+  w(d) ∝ exp(−g² d² / (4D)),  d² over the first K neighbour shells,
+
+normalised to sum 1 and multiplied by exp(−k) when there is decay. The result is
+written back to every site of the block. One application is the Green's function of
+the diffusion equation over one MCS, truncated to K shells, so D can far exceed the
+explicit stability bound. It needs periodic axes and g dividing every dimension.
+
+Observables: `<field>_mean`, `_min`, `_max` over the lattice and `<field>_mean_medium`
+over the medium sites.
+
+## 15. Cell behaviour from the fields
+
+`cell_behaviour` reads the fields of §14 once per MCS, after they are solved. A cell
+reads a field at the site nearest its centre of mass: the centre, unwrapped across
+periodic edges, rounded half away from zero per axis (CompuCell3D's
+`int(round(xCM/volume))`). Centres are kept exactly, in integers, by a watcher that
+every accepted copy updates. MCS are counted from 0 here, as in CompuCell3D, so
+`after_mcs: 100` means "in MCS 101 and later".
+
+Cells are visited in id order. For each cell, with the type it has at the start of the
+step:
+
+1. **Growth** (`growth: [{types, field, volume_rate, surface_rate, k, above,
+   after_mcs, contact}]`): with c the field's value,
+
+     A_σ += volume_rate · c/(k + c),  S_σ += surface_rate · c/(k + c)
+
+   (eqs. 4–5 of Shirinifard et al. 2009), only where c > `above` if given, and only
+   while the cell's common surface with cells of the `contact.with` types, counted over
+   face bonds, is below `contact.below` (CompuCell3D's `commonSurfaceArea`).
+2. **Type change** (`transitions: [{from, to, field, below | above, after_mcs}]`): the
+   first rule whose `from` holds the cell's type and whose threshold holds changes its
+   type. Targets are kept. A change into a dying type counts as a death.
+
+Then apoptosis and death (§13), and last **division** (`division: [{types,
+above_volume, daughter}]`): every cell whose volume exceeds `above_volume` divides. The
+mother keeps its type; the daughter takes `daughter`; both restart from the base
+targets of their types (`target_cell_areas` and the surface `target`). The cut is
+`division_method`: by default a breadth-first search from a random boundary site
+(CompuCell3D's `Mitosis` searches breadth-first from the site whose copy crossed the
+volume), or a plane (`long_axis`, `random_plane`). CompuCell3D divides during the MCS,
+right after that copy; here every structural change happens between MCS.
+
+Observables: `transitions` and `divisions`.
+
+## 16. Elastic links and chemotaxis
+
+### 16.1 Links
+
+`links: {types, lambda, target_length, max_length}` (CompuCell3D's `PlasticityTracker`
+and `PlasticityEnergy`). At t = 0, every two cells of the listed types that share a face
+are linked. A link of length l, the minimum-image distance between the two centres of
+mass, adds
+
+  H_link = λ (l − l_t)²  for l < l_max, and 0 beyond.
+
+The ΔH of a copy is computed from the centres after the copy, exactly (the centres are
+kept in integers): for every link of the two cells involved and shorter than l_max
+before the copy, λ((l′ − l_t)² − (l − l_t)²). A cell that loses its last site loses its
+links' energy. At the end of every MCS, links longer than l_max break for good
+(`ruptured_links`); cells born later have none. Observables: `links`,
+`ruptured_links`; the energy breakdown's `links`.
+
+`update: compucell3d` follows CompuCell3D's own tracker instead (read in the 3.6.2 and
+4.10 sources, and checked against a CompuCell3D 4.10 run of the same lattice):
+
+* every cell keeps its own, sorted list of linked cells, not necessarily returned. At
+  t = 0 every two face neighbours of the listed types link both ways;
+* whenever a copy takes a site from a cell, its list becomes the cells of the listed
+  types it then shares a face with, **whatever its own type**, and each of them adds it
+  to its list. Nothing else removes a link: a link at least l_max long exerts no force
+  but stays;
+* ΔH of a copy sums, over the list of the cell that loses the site and then over the
+  list of the cell that gains it, λ·Δl·(2(l − l_t) + Δl) for l < l_max, with l before
+  the copy and Δl its change; a cell of one site adds −λ(l − l_t)² instead. A link of
+  the gaining cell to the losing one repeats the term computed just before it, as
+  CompuCell3D's loop does. ΔH is therefore not a difference of the energy breakdown's
+  `links` (each linked pair once).
+
+`links` counts the linked pairs and `ruptured_links` those at least l_max apart. In
+CompuCell3D, and here, this rule links tumour cells to the vessel cells they touch,
+and it holds vessel cells some 13 % smaller and tighter than links formed once
+(the case study of Shirinifard et al., 2009).
+
+### 16.2 Chemotaxis
+
+`chemotaxis: [{field, type, lambda, saturation, towards}]`, CompuCell3D's `merks`
+algorithm. A copy from the source site s into the target site t adds, for each row,
+
+  ΔH = λ (f(c_s) − f(c_t)),  f(c) = c, or c/(saturation + c),
+
+when the copying cell is of `type` and the replaced cell (the medium included) is of a
+`towards` type; otherwise, with the same formula, when the replaced cell is of `type`
+and the copying cell of a `towards` type. An empty `towards` list allows every type.
+λ > 0 drives the cell up the field. A restricted `towards` list is the contact
+inhibition of Shirinifard et al. (2009): endothelial cells extend only into medium and
+tumour cells. The rule is not the gradient of a potential, so it has no share in the
+full Hamiltonian.

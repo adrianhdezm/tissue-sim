@@ -52,6 +52,9 @@ pub type SimRng = ChaCha8Rng;
 /// |ΔH| at or below this value is treated as zero by the T = 0 rule.
 pub const ZERO_ENERGY_TOLERANCE: f64 = 1e-9;
 
+/// Lattices of at least this many sites keep an occupancy bitmap (see [`State`]).
+pub(crate) const OCCUPANCY_MIN_SITES: usize = 1 << 22;
+
 /// Uniform integer in `0..n` (Lemire's nearly-divisionless method; exact, no bias).
 #[inline]
 pub fn uniform_below(rng: &mut impl Rng, n: u32) -> u32 {
@@ -119,7 +122,7 @@ impl Parameters {
     pub fn from_config(config: &crate::config::SimulationConfig) -> Self {
         Self {
             temperature: config.temperature,
-            lambda_area: config.lambda_area,
+            lambda_area: config.core_lambda_area(),
             contact: config.adhesion_matrix.table(),
             medium_nucleation_probability: config.medium_nucleation_probability,
         }
@@ -136,6 +139,11 @@ pub(crate) struct State {
     /// Per-cell quantities beyond the area, kept up to date by every accepted copy (empty
     /// unless an extension needs them).
     pub trackers: Trackers,
+    /// One bit per site, set where a cell (not the medium) sits; built on the first run
+    /// of a lattice of at least [`OCCUPANCY_MIN_SITES`] sites. It fits in cache where the
+    /// lattice does not, so an attempt between two medium sites ends without reading the
+    /// lattice. It never changes an outcome or a random number.
+    pub occupancy: Option<Vec<u64>>,
 }
 
 /// Result of one copy attempt.
@@ -174,6 +182,25 @@ impl State {
         let old = self.lattice.get(site);
         self.lattice.set(site, new);
         self.cells.transfer_site(old, new);
+        if let Some(bits) = &mut self.occupancy {
+            let (word, bit) = (site / 64, 1u64 << (site % 64));
+            if new.is_medium() {
+                bits[word] &= !bit;
+            } else {
+                bits[word] |= bit;
+            }
+        }
+    }
+
+    /// The occupancy bitmap of the current lattice.
+    pub fn occupancy_of(lattice: &Lattice) -> Vec<u64> {
+        let mut bits = vec![0u64; lattice.len().div_ceil(64)];
+        for (s, id) in lattice.sites().iter().enumerate() {
+            if !id.is_medium() {
+                bits[s / 64] |= 1 << (s % 64);
+            }
+        }
+        bits
     }
 
     /// Writes `new` into `site` and updates every watcher as well (used outside the hot
@@ -182,10 +209,23 @@ impl State {
         if !self.trackers.is_empty() {
             let old = self.lattice.get(site);
             let mut buf = [0; MAX_NEIGHBORS];
-            self.trackers
-                .on_copy(&self.lattice, self.neighbors.of(site, &mut buf), old, new);
+            self.trackers.on_copy(
+                &self.lattice,
+                &self.cells,
+                site,
+                self.neighbors.of(site, &mut buf),
+                old,
+                new,
+            );
         }
         self.apply_copy(site, new);
+    }
+
+    /// Whether a cell sits on `site` (requires the occupancy bitmap).
+    #[inline(always)]
+    fn occupied(&self, site: usize) -> bool {
+        let bits = self.occupancy.as_ref().expect("occupancy bitmap");
+        bits[site / 64] >> (site % 64) & 1 == 1
     }
 
     /// One Metropolis copy attempt.
@@ -235,24 +275,41 @@ impl State {
         let bonds = self.neighbors.bonds().clone();
         let map = self.neighbors.proposal_map().clone();
         let count = self.neighbors.proposal_count() as u32;
+        if self.occupancy.is_some() || self.lattice.len() >= OCCUPANCY_MIN_SITES {
+            if self.occupancy.is_none() {
+                self.occupancy = Some(Self::occupancy_of(&self.lattice));
+            }
+            return match (&bonds, map.is_empty()) {
+                (Bonds::Table(t), true) => self
+                    .run_in::<C, _, false, true>(t, &map, count, params, coupling, rng, attempts),
+                (Bonds::Table(t), false) => {
+                    self.run_in::<C, _, true, true>(t, &map, count, params, coupling, rng, attempts)
+                }
+                (Bonds::Offsets(t), true) => self
+                    .run_in::<C, _, false, true>(t, &map, count, params, coupling, rng, attempts),
+                (Bonds::Offsets(t), false) => {
+                    self.run_in::<C, _, true, true>(t, &map, count, params, coupling, rng, attempts)
+                }
+            };
+        }
         match (&bonds, map.is_empty()) {
             (Bonds::Table(t), true) => {
-                self.run_in::<C, _, false>(t, &map, count, params, coupling, rng, attempts)
+                self.run_in::<C, _, false, false>(t, &map, count, params, coupling, rng, attempts)
             }
             (Bonds::Table(t), false) => {
-                self.run_in::<C, _, true>(t, &map, count, params, coupling, rng, attempts)
+                self.run_in::<C, _, true, false>(t, &map, count, params, coupling, rng, attempts)
             }
             (Bonds::Offsets(t), true) => {
-                self.run_in::<C, _, false>(t, &map, count, params, coupling, rng, attempts)
+                self.run_in::<C, _, false, false>(t, &map, count, params, coupling, rng, attempts)
             }
             (Bonds::Offsets(t), false) => {
-                self.run_in::<C, _, true>(t, &map, count, params, coupling, rng, attempts)
+                self.run_in::<C, _, true, false>(t, &map, count, params, coupling, rng, attempts)
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn run_in<C: Coupling, L: Lookup, const MAPPED: bool>(
+    fn run_in<C: Coupling, L: Lookup, const MAPPED: bool, const OCCUPANCY: bool>(
         &mut self,
         lookup: &L,
         map: &[u8],
@@ -266,7 +323,7 @@ impl State {
         let mut accepted = 0;
         let mut last = AttemptOutcome::SameCell;
         for _ in 0..attempts {
-            last = self.attempt_in::<C, L, MAPPED>(
+            last = self.attempt_in::<C, L, MAPPED, OCCUPANCY>(
                 lookup, map, proposals, &mut buf, params, coupling, rng,
             );
             if last == AttemptOutcome::Accepted {
@@ -279,7 +336,7 @@ impl State {
     /// One attempt (see the module documentation).
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn attempt_in<C: Coupling, L: Lookup, const MAPPED: bool>(
+    fn attempt_in<C: Coupling, L: Lookup, const MAPPED: bool, const OCCUPANCY: bool>(
         &mut self,
         lookup: &L,
         map: &[u8],
@@ -290,22 +347,28 @@ impl State {
         rng: &mut SimRng,
     ) -> AttemptOutcome {
         let target = uniform_below(rng, self.lattice.len() as u32) as usize;
-        let around = lookup.around(target, buf);
         let nucleate = params.medium_nucleation_probability > 0.0
             && uniform_unit(rng) < params.medium_nucleation_probability;
-        let new = if nucleate {
-            CellId::MEDIUM
+        // A nucleated medium spin has no source site: the target stands in for it.
+        let (new, source) = if nucleate {
+            (CellId::MEDIUM, target)
         } else {
             let direction = uniform_below(rng, proposals) as usize;
-            let source = if MAPPED {
-                around[map[direction] as usize]
+            // Only the source neighbour is needed until the copy is known to change
+            // something: most attempts inside a cell or the medium stop below.
+            let k = if MAPPED {
+                map[direction] as usize
             } else {
-                around[direction]
+                direction
             };
+            let source = lookup.one(target, k);
             if source == NO_NEIGHBOR {
                 return AttemptOutcome::NoNeighbor;
             }
-            self.lattice.get(source as usize)
+            if OCCUPANCY && !self.occupied(target) && !self.occupied(source as usize) {
+                return AttemptOutcome::SameCell;
+            }
+            (self.lattice.get(source as usize), source as usize)
         };
         let old = self.lattice.get(target);
         if old == new {
@@ -314,6 +377,7 @@ impl State {
         if C::ACTIVE && !coupling.allows(target) {
             return AttemptOutcome::OutsideDomain;
         }
+        let around = lookup.around(target, buf);
         let mut delta = adhesion_delta_over(
             &self.lattice,
             &self.cells,
@@ -322,12 +386,16 @@ impl State {
             old,
             new,
         ) + area_delta(&self.cells, params.lambda_area, old, new);
-        if C::ACTIVE {
-            delta += coupling.delta(self, target, around, old, new);
-        }
-        if accept(delta, params.temperature, rng) {
+        let temperature = if C::ACTIVE {
+            delta += coupling.delta(self, target, source, around, old, new);
+            coupling.temperature(self, old, new, params.temperature)
+        } else {
+            params.temperature
+        };
+        if accept(delta, temperature, rng) {
             if C::ACTIVE && !self.trackers.is_empty() {
-                self.trackers.on_copy(&self.lattice, around, old, new);
+                self.trackers
+                    .on_copy(&self.lattice, &self.cells, target, around, old, new);
             }
             self.apply_copy(target, new);
             AttemptOutcome::Accepted
@@ -345,9 +413,21 @@ pub(crate) trait Coupling {
     const ACTIVE: bool;
     /// Whether a copy into `site` is allowed.
     fn allows(&self, site: usize) -> bool;
-    /// Energy change, beyond the core Hamiltonian, of copying `new` into `site`
-    /// (currently `old`); `around` are the bond neighbours of `site`.
-    fn delta(&self, state: &State, site: usize, around: &[u32], old: CellId, new: CellId) -> f64;
+    /// Energy change, beyond the core Hamiltonian, of copying `new` from `source` into
+    /// `site` (currently `old`); `around` are the bond neighbours of `site`. `source` is
+    /// `site` itself when the medium spin is nucleated.
+    fn delta(
+        &self,
+        state: &State,
+        site: usize,
+        source: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) -> f64;
+    /// Temperature of a copy of `new` into a site of `old`; `base` is the run's
+    /// temperature.
+    fn temperature(&self, state: &State, old: CellId, new: CellId, base: f64) -> f64;
 }
 
 /// No coupling: the plain Cellular Potts dynamics.
@@ -361,8 +441,12 @@ impl Coupling for Uncoupled {
         true
     }
     #[inline(always)]
-    fn delta(&self, _: &State, _: usize, _: &[u32], _: CellId, _: CellId) -> f64 {
+    fn delta(&self, _: &State, _: usize, _: usize, _: &[u32], _: CellId, _: CellId) -> f64 {
         0.0
+    }
+    #[inline(always)]
+    fn temperature(&self, _: &State, _: CellId, _: CellId, base: f64) -> f64 {
+        base
     }
 }
 

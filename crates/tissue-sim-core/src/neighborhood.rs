@@ -276,6 +276,8 @@ fn neighbor_of(geometry: &Geometry, c: [i64; 3], o: &[i32; 3]) -> u32 {
 pub(crate) trait Lookup {
     /// Neighbour list of `site` ([`NO_NEIGHBOR`] marks a missing neighbour).
     fn around<'a>(&'a self, site: usize, buf: &'a mut [u32; MAX_NEIGHBORS]) -> &'a [u32];
+    /// Entry `k` of the neighbour list of `site`, without building the list.
+    fn one(&self, site: usize, k: usize) -> u32;
 }
 
 /// Strategy A: precomputed neighbour indices, `size` entries per site, laid out
@@ -347,6 +349,11 @@ impl Lookup for NeighborTable {
     fn around<'a>(&'a self, site: usize, _buf: &'a mut [u32; MAX_NEIGHBORS]) -> &'a [u32] {
         self.of(site)
     }
+
+    #[inline(always)]
+    fn one(&self, site: usize, k: usize) -> u32 {
+        self.get(site, k)
+    }
 }
 
 /// Slot of an interior site in [`OffsetTable`].
@@ -361,6 +368,9 @@ pub struct OffsetTable {
     /// Per site: [`INTERIOR`], or the index of its list in `shell`.
     slot: Arc<[u32]>,
     shell: Arc<[u32]>,
+    /// One bit per site, set for interior sites: a lookup of an interior site then
+    /// touches no per-site array (the bitmap is 32 times smaller than `slot`).
+    interior: Arc<[u64]>,
 }
 
 impl OffsetTable {
@@ -396,33 +406,53 @@ impl OffsetTable {
                 }
             }
         }
+        let mut interior = vec![0u64; slot.len().div_ceil(64)];
+        for (s, &v) in slot.iter().enumerate() {
+            if v == INTERIOR {
+                interior[s / 64] |= 1 << (s % 64);
+            }
+        }
         Self {
             size: offsets.len(),
             linear: linear.into(),
             slot: slot.into(),
             shell: shell.into(),
+            interior: interior.into(),
         }
     }
 
     /// Bytes held.
     pub fn memory(&self) -> usize {
-        self.linear.len() * 8 + self.slot.len() * 4 + self.shell.len() * 4
+        self.linear.len() * 8 + self.slot.len() * 4 + self.shell.len() * 4 + self.interior.len() * 8
+    }
+
+    #[inline(always)]
+    fn is_interior(&self, site: usize) -> bool {
+        self.interior[site / 64] >> (site % 64) & 1 == 1
     }
 }
 
 impl Lookup for OffsetTable {
     #[inline(always)]
     fn around<'a>(&'a self, site: usize, buf: &'a mut [u32; MAX_NEIGHBORS]) -> &'a [u32] {
-        let slot = self.slot[site];
-        if slot == INTERIOR {
+        if self.is_interior(site) {
             let base = site as i64;
             for (b, &o) in buf.iter_mut().zip(self.linear.iter()) {
                 *b = (base + o) as u32;
             }
             &buf[..self.size]
         } else {
-            let start = slot as usize * self.size;
+            let start = self.slot[site] as usize * self.size;
             &self.shell[start..start + self.size]
+        }
+    }
+
+    #[inline(always)]
+    fn one(&self, site: usize, k: usize) -> u32 {
+        if self.is_interior(site) {
+            (site as i64 + self.linear[k]) as u32
+        } else {
+            self.shell[self.slot[site] as usize * self.size + k]
         }
     }
 }

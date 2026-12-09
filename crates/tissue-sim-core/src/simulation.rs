@@ -20,6 +20,7 @@ use crate::initialization::{Initializer, assign_types, assign_types_by_position}
 use crate::lattice::Lattice;
 use crate::measurements::Measurements;
 use crate::model::Model;
+use crate::model::watchers::Trackers;
 use crate::monte_carlo::{AttemptOutcome, Coupling, Parameters, SimRng, State};
 use crate::morphogenesis::MorphogenesisMeasurements;
 use crate::snapshot::SimulationSnapshot;
@@ -55,9 +56,9 @@ impl Simulation {
 
     pub(crate) fn from_parts(config: SimulationConfig, mut state: State, rng: SimRng) -> Self {
         let params = Parameters::from_config(&config);
-        let model = Model::new(&config, &state.cells).map(Box::new);
-        if let Some(model) = &model {
-            state.trackers = model.trackers(&state);
+        let mut model = Model::new(&config, &state.cells).map(Box::new);
+        if let Some(model) = &mut model {
+            model.install_trackers(&mut state);
         }
         Self {
             model,
@@ -74,6 +75,41 @@ impl Simulation {
         }
     }
 
+    /// The random stream, the counters and the model, for [`Simulation::checkpoint`].
+    pub(crate) fn checkpoint_parts(&self) -> (&SimRng, [u64; 5], Option<(&Model, &Trackers)>) {
+        let counters = [
+            self.attempts,
+            self.accepted,
+            self.equilibration_attempts,
+            self.annealing_mcs as u64,
+            self.biology as u64,
+        ];
+        (
+            &self.rng,
+            counters,
+            self.model.as_deref().map(|m| (m, &self.state.trackers)),
+        )
+    }
+
+    /// Restores what [`Simulation::checkpoint_parts`] gave.
+    pub(crate) fn restore_parts(
+        &mut self,
+        counters: [u64; 5],
+        model: impl FnOnce(&mut Model) -> Result<()>,
+    ) -> Result<()> {
+        self.attempts = counters[0];
+        self.accepted = counters[1];
+        self.equilibration_attempts = counters[2];
+        self.annealing_mcs = counters[3] as u32;
+        self.biology = counters[4] == 1;
+        if let Some(m) = &mut self.model {
+            model(m)?;
+            // The per-cell watchers follow the restored cell list.
+            m.install_trackers(&mut self.state);
+        }
+        Ok(())
+    }
+
     /// Starts equilibration: uses the equilibration overrides of the initial condition,
     /// if any, in place of the run's temperature, λ and contact energies. Medium
     /// nucleation is a property of the run only: the initial aggregate never nucleates.
@@ -83,7 +119,9 @@ impl Simulation {
         if let Some(t) = init.equilibration_temperature {
             self.params.temperature = t;
         }
-        if let Some(l) = init.equilibration_lambda_area {
+        if let Some(l) = init.equilibration_lambda_area
+            && self.config.volume_constraint.is_none()
+        {
             self.params.lambda_area = l;
         }
         if let Some(m) = &init.equilibration_adhesion_matrix {
@@ -116,7 +154,7 @@ impl Simulation {
         self.attempts = 0;
         self.accepted = 0;
         if let Some(model) = &mut self.model {
-            model.begin(&mut self.rng);
+            model.begin(&mut self.state, &mut self.rng);
             self.biology = true;
         }
     }
@@ -214,8 +252,8 @@ impl Simulation {
     /// Changes the area-constraint strength λ of the running simulation.
     pub fn set_lambda_area(&mut self, lambda: f64) -> Result<()> {
         validate_lambda(lambda)?;
-        self.params.lambda_area = lambda;
         self.config.lambda_area = lambda;
+        self.params.lambda_area = self.config.core_lambda_area();
         Ok(())
     }
 
@@ -264,6 +302,9 @@ impl Simulation {
                 match name {
                     "haptotaxis" => energy.haptotaxis = value,
                     "surface" => energy.surface = value,
+                    "area" => energy.area = value,
+                    "links" => energy.links = value,
+                    "chemotaxis" => {}
                     _ => unreachable!("every term has a breakdown field"),
                 }
             }
@@ -284,7 +325,10 @@ impl Simulation {
             Some(model) => {
                 let mut buf = [0; crate::neighborhood::MAX_NEIGHBORS];
                 let around = self.state.neighbors.of(site, &mut buf);
-                plain + model.coupling().delta(&self.state, site, around, old, new)
+                plain
+                    + model
+                        .coupling()
+                        .delta(&self.state, site, site, around, old, new)
             }
         }
     }
@@ -294,8 +338,19 @@ impl Simulation {
         self.model.as_ref()?.measurements(&self.state)
     }
 
-    /// Names of the continuous fields of the morphogenesis extension (`activator`,
-    /// `inhibitor`, `sam`), empty without it.
+    /// Observables of the biology blocks (death, fields, behaviour, links; `None`
+    /// without them).
+    pub fn biology(&self) -> Option<crate::biology::BiologyMeasurements> {
+        self.model.as_ref()?.biology_measurements(
+            &self.state,
+            &self.config.types(),
+            self.config.has_biology(),
+        )
+    }
+
+    /// Names of the fields of the model, in a fixed order: those of the morphogenesis
+    /// extension (`activator`, `inhibitor`, `sam`), the prescribed gradients and the
+    /// diffusing fields; empty without them.
     pub fn field_names(&self) -> Vec<String> {
         self.model.as_ref().map_or(Vec::new(), |m| m.field_names())
     }
@@ -416,7 +471,7 @@ impl Simulation {
         hash.write(&self.attempts.to_le_bytes());
         hash.write(&self.accepted.to_le_bytes());
         if let Some(model) = &self.model {
-            model.hash_into(&mut |bytes| hash.write(bytes));
+            model.hash_into(&self.state.trackers, &mut |bytes| hash.write(bytes));
         }
         hash.finish()
     }
@@ -455,7 +510,12 @@ impl Simulation {
             return Err("more accepted than attempted updates".into());
         }
         if let Some(model) = &self.model {
-            model.verify(&self.state.lattice, cells)?;
+            model.verify(&self.state.lattice, cells, &self.state.trackers)?;
+        }
+        if let Some(bits) = &self.state.occupancy
+            && *bits != State::occupancy_of(&self.state.lattice)
+        {
+            return Err("occupancy bitmap out of step with the lattice".into());
         }
         let state = &self.state;
         state
@@ -519,7 +579,7 @@ mod tests {
         c
     }
 
-    fn assert_local_matches_global(sim: &Simulation, site: usize, new: CellId) {
+    pub(crate) fn assert_local_matches_global(sim: &Simulation, site: usize, new: CellId) {
         let local = sim.delta_energy(site, new);
         let before = sim.energy().total();
         let mut copy = sim.clone();
@@ -628,6 +688,7 @@ mod tests {
                         config.surface_constraint = Some(SurfaceConstraintConfig {
                             lambda: 0.3,
                             target: TypeValues::from_pairs([("dark", 40.0), ("light", 55.0)]),
+                            ..Default::default()
                         });
                     }
                     config.validate().unwrap();
@@ -757,6 +818,7 @@ mod tests {
         let surface = || SurfaceConstraintConfig {
             lambda: 0.35,
             target: TypeValues::from_pairs([("dark", 21.5), ("light", 30.0)]),
+            ..Default::default()
         };
         let haptotaxis = || MorphogenesisConfig {
             sam: Some(SamConfig {
@@ -831,7 +893,7 @@ mod tests {
             let mut sim = Simulation::new(config).unwrap();
             sim.run(20);
             sim.verify_invariants().unwrap();
-            let s = crate::model::watchers::SurfaceTracker::recount(
+            let s = crate::model::watchers::SurfaceTracker::default().recount(
                 sim.lattice(),
                 sim.cells(),
                 &sim.state.neighbors,
@@ -842,6 +904,7 @@ mod tests {
         let constrained = run(Some(SurfaceConstraintConfig {
             lambda: 2.0,
             target: TypeValues::from_pairs([("dark", 10.0), ("light", 10.0)]),
+            ..Default::default()
         }));
         assert!(constrained < free, "{constrained} vs {free}");
     }
@@ -1009,3 +1072,7 @@ mod tests {
         sim.verify_invariants().unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "biology_tests.rs"]
+mod biology_tests;

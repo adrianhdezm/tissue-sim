@@ -137,6 +137,18 @@ and adds `growth.division: long_axis | random_plane` and a density-triggered
 aliases. `initialization.pif: start.pif` starts from a CompuCell3D PIF file (path
 relative to the project) instead of the tiled aggregate; `tissue-sim export` writes PIF
 and VTK ImageData (`.vti`) from any snapshot.
+The CompuCell3D plugins of the tumour model of Shirinifard et al. (2009) are blocks of
+`simulation`, each optional, and they cannot be combined with `morphogenesis`:
+`volume_constraint` and `temperature_by_type` (per-type λ and T), `death` and
+`apoptosis` ([§13](docs/mathematical-model.md#13-per-type-physics-and-cell-death)),
+`fields` (diffusing fields with a kernel or explicit solver, secretion, uptake and fixed
+values; [§14](docs/mathematical-model.md#14-diffusing-fields)), `cell_behaviour`
+(growth, type transitions and division read from the fields;
+[§15](docs/mathematical-model.md#15-cell-behaviour-from-the-fields)), and `links`
+(formed once, or relinked as CompuCell3D's tracker does with `update: compucell3d`) and
+`chemotaxis` ([§16](docs/mathematical-model.md#16-elastic-links-and-chemotaxis)).
+Their observables (cell counts per type, deaths, divisions, field means, ruptured links)
+go to `biology.csv`.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -151,6 +163,7 @@ The examples in [`projects/`](projects):
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
 | [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
+| [`shirinifard-2009/`](projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. CLI only (larger than the web app's limit) |
 
 ## Web application
 
@@ -318,6 +331,23 @@ the paper says. In 2D without the apical zone the condensations split the growin
 connected. The 4,250 MCS 3D run takes 216 s on one core; the paper reports 7 h on 2005
 hardware.
 
+## Case study: Shirinifard et al. (2009)
+
+[`projects/shirinifard-2009/`](projects/shirinifard-2009/) converts the CompuCell3D
+model published with the paper (Code S1) value by value, with the CompuCell3D semantics
+read in its source. The [case study](docs/case-studies/shirinifard-2009/) reproduces
+stage A, the tumour without angiogenesis: exponential growth for 10 days, then a
+plateau at about 900 live cells and 200 µm across, with a hypoxic core, necrosis and a
+viable rim towards the vessels; the onsets come a day later than in the paper, and the
+vessels do not rupture. The host tissue's oxygen uptake is set by the paper's rule
+(20 mmHg on average), not Code S1's value. In stage B the paper's switch activates
+neovascular cells hours after hypoxia, but Code S1's contact limits stop them from
+growing: the vessel walls compact here to twice the shared surface of the initial
+state, for reasons not found. With the limits scaled by that factor (a documented
+sensitivity run), sprouts, a peri-tumour network and a cylindrical tumour follow as in
+the paper up to day 25–30, after which the neovascular cells overgrow. A 75-day run
+takes 12 h on one core; the paper reports 7 days.
+
 ## Known limitations
 
 * At most 15 cell types plus medium.
@@ -337,15 +367,17 @@ hardware.
 
 These are possible future extensions:
 
-* cell death
-* motility and chemotaxis to a diffusing field
+* motility independent of the fields (a persistent random walk)
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
 * side-by-side comparison of runs
 
 Proliferation, differentiation, haptotaxis on a secreted extracellular matrix and
-reaction–diffusion fields are available through the morphogenesis block.
+reaction–diffusion fields are available through the morphogenesis block. Cell death,
+diffusing fields with secretion and uptake, growth and division read from the fields,
+elastic links and chemotaxis are available through the blocks of §13–16 of the model
+([plan](docs/plans/cell-death-and-tumour-growth.md)).
 
 ## Documentation
 
@@ -359,6 +391,7 @@ reaction–diffusion fields are available through the morphogenesis block.
 * [CompuCell (Izaguirre et al. 2004) and TissueSim](docs/compucell-comparison.md)
 * [Case study: Izaguirre et al. (2004)](docs/case-studies/izaguirre-2004/)
 * [Case study: Cickovski et al. (2005), the 3D limb](docs/case-studies/cickovski-2005/)
+* [Case study: Shirinifard et al. (2009), a vascular tumour](docs/case-studies/shirinifard-2009/)
 
 ## License
 

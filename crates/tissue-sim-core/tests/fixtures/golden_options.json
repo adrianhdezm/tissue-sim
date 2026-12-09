@@ -804,6 +804,654 @@
         "temperature": 30.0,
         "width": 16
       }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 49350,
+        "hash_after_init": "396a8da233b45fab",
+        "hash_after_run": "d09e9dbb8c73a525",
+        "measurements": "ebf6f20de3eb3da5"
+      },
+      "name": "biology-death",
+      "run_mcs": 20,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "apoptosis": [
+          {
+            "from": "light",
+            "probability": 0.01,
+            "to": "dark"
+          }
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "death": {
+          "dark": {
+            "shrink_per_mcs": 1.5
+          }
+        },
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 20261208,
+        "surface_constraint": {
+          "lambda": 0.3,
+          "lambda_by_type": {
+            "dark": 0.0
+          },
+          "neighbor_order": 1,
+          "target": {
+            "dark": 24.0,
+            "light": 28.0
+          }
+        },
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "temperature_by_type": {
+          "dark": 6.0,
+          "light": 14.0
+        },
+        "volume_constraint": {
+          "lambda": {
+            "dark": 2.0,
+            "light": 1.5
+          }
+        },
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 54695,
+        "hash_after_init": "5e6b75491270a7d8",
+        "hash_after_run": "bd46a0dd1e17bbda",
+        "measurements": "8feb6701107f072e"
+      },
+      "name": "biology-fields",
+      "run_mcs": 15,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            16.0,
+            16.0
+          ],
+          [
+            16.0,
+            2.0,
+            11.0
+          ],
+          [
+            16.0,
+            11.0,
+            14.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 16,
+        "boundary_condition": "periodic",
+        "fields": [
+          {
+            "decay": 0.01,
+            "diffusion": 8.0,
+            "fixed": {
+              "light": 5.0
+            },
+            "name": "oxygen",
+            "solver": {
+              "kernel": {
+                "coarse_grain": 2,
+                "order": 6
+              }
+            },
+            "uptake": {
+              "dark": {
+                "max": 1.0,
+                "relative": 0.9
+              },
+              "medium": {
+                "max": 0.2,
+                "relative": 0.5
+              }
+            }
+          },
+          {
+            "decay": 0.05,
+            "diffusion": 0.2,
+            "initial": 0.1,
+            "name": "signal",
+            "no_decay_in": [
+              "dark"
+            ],
+            "secretion": {
+              "dark": 0.3
+            },
+            "solver": {
+              "explicit": {
+                "steps_per_mcs": 2
+              }
+            }
+          }
+        ],
+        "height": 60,
+        "initialization": {
+          "cell_count": 49,
+          "dark_fraction": 0.5,
+          "equilibration_cell_type": "dark",
+          "equilibration_mcs": 10,
+          "size_jitter": 0.25
+        },
+        "lambda_area": 1.0,
+        "neighborhood": "moore",
+        "seed": 20261209,
+        "target_cell_area": 40,
+        "temperature": 10.0,
+        "volume_constraint": {
+          "lambda": {
+            "dark": 1.0,
+            "light": 1.0
+          }
+        },
+        "width": 60
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1463,
+        "hash_after_init": "688ff76356519671",
+        "hash_after_run": "fcf70830a53f549c",
+        "measurements": "5fc8a02560537d7b"
+      },
+      "name": "biology-behaviour",
+      "run_mcs": 12,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            8.0,
+            13.0
+          ],
+          [
+            8.0,
+            6.0,
+            25.0
+          ],
+          [
+            13.0,
+            25.0,
+            3.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 2,
+        "boundary_condition": "periodic",
+        "cell_behaviour": {
+          "division": [
+            {
+              "above_volume": 21,
+              "daughter": "dark",
+              "types": [
+                "dark"
+              ]
+            }
+          ],
+          "growth": [
+            {
+              "after_mcs": 2,
+              "contact": {
+                "below": 60.0,
+                "with": [
+                  "dark"
+                ]
+              },
+              "field": "oxygen",
+              "k": 2.0,
+              "surface_rate": 2.0,
+              "types": [
+                "dark"
+              ],
+              "volume_rate": 1.5
+            }
+          ],
+          "transitions": [
+            {
+              "after_mcs": 4,
+              "below": 1.0,
+              "field": "oxygen",
+              "from": [
+                "dark"
+              ],
+              "to": "light"
+            }
+          ]
+        },
+        "depth": 24,
+        "fields": [
+          {
+            "diffusion": 6.0,
+            "fixed": {
+              "light": 9.0
+            },
+            "name": "oxygen",
+            "solver": {
+              "kernel": {
+                "coarse_grain": 2,
+                "order": 5
+              }
+            },
+            "uptake": {
+              "dark": {
+                "max": 2.0,
+                "relative": 0.9
+              },
+              "medium": {
+                "max": 0.3,
+                "relative": 0.5
+              }
+            }
+          }
+        ],
+        "height": 24,
+        "initialization": {
+          "cell_count": 20,
+          "dark_fraction": 0.6,
+          "equilibration_mcs": 3
+        },
+        "lambda_area": 1.0,
+        "neighbor_order": 3,
+        "proposal_neighbor_order": 2,
+        "seed": 20261210,
+        "surface_constraint": {
+          "lambda": 0.5,
+          "neighbor_order": 1,
+          "target": {
+            "dark": 60.0,
+            "light": 80.0
+          }
+        },
+        "target_cell_area": 27,
+        "target_cell_areas": {
+          "dark": 27,
+          "light": 40
+        },
+        "temperature": 12.0,
+        "temperature_by_type": {
+          "light": 0.0
+        },
+        "volume_constraint": {
+          "lambda": {
+            "dark": 3.0,
+            "light": 4.0
+          }
+        },
+        "width": 24
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1759,
+        "hash_after_init": "e49fe83e29bbddee",
+        "hash_after_run": "35cc1e9045c7985a",
+        "measurements": "66aa8e746091f6c1"
+      },
+      "name": "biology-links-chemotaxis",
+      "run_mcs": 12,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            8.0,
+            13.0
+          ],
+          [
+            8.0,
+            6.0,
+            25.0
+          ],
+          [
+            13.0,
+            25.0,
+            3.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 2,
+        "boundary_condition": "periodic",
+        "cell_behaviour": {
+          "division": [
+            {
+              "above_volume": 21,
+              "daughter": "dark",
+              "types": [
+                "dark"
+              ]
+            }
+          ],
+          "growth": [
+            {
+              "after_mcs": 2,
+              "contact": {
+                "below": 60.0,
+                "with": [
+                  "dark"
+                ]
+              },
+              "field": "oxygen",
+              "k": 2.0,
+              "surface_rate": 2.0,
+              "types": [
+                "dark"
+              ],
+              "volume_rate": 1.5
+            }
+          ],
+          "transitions": [
+            {
+              "after_mcs": 4,
+              "below": 1.0,
+              "field": "oxygen",
+              "from": [
+                "dark"
+              ],
+              "to": "light"
+            }
+          ]
+        },
+        "chemotaxis": [
+          {
+            "field": "signal",
+            "lambda": 30.0,
+            "towards": [
+              "medium",
+              "dark"
+            ],
+            "type": "light"
+          },
+          {
+            "field": "oxygen",
+            "lambda": 20.0,
+            "saturation": 1.0,
+            "type": "dark"
+          }
+        ],
+        "depth": 24,
+        "fields": [
+          {
+            "diffusion": 6.0,
+            "fixed": {
+              "light": 9.0
+            },
+            "name": "oxygen",
+            "solver": {
+              "kernel": {
+                "coarse_grain": 2,
+                "order": 5
+              }
+            },
+            "uptake": {
+              "dark": {
+                "max": 2.0,
+                "relative": 0.9
+              },
+              "medium": {
+                "max": 0.3,
+                "relative": 0.5
+              }
+            }
+          },
+          {
+            "decay": 0.05,
+            "diffusion": 0.12,
+            "name": "signal",
+            "no_decay_in": [
+              "light"
+            ],
+            "secretion": {
+              "light": 1.0
+            },
+            "solver": {
+              "explicit": {
+                "steps_per_mcs": 2
+              }
+            }
+          }
+        ],
+        "height": 24,
+        "initialization": {
+          "cell_count": 20,
+          "dark_fraction": 0.6,
+          "equilibration_mcs": 3
+        },
+        "lambda_area": 1.0,
+        "links": {
+          "lambda": 40.0,
+          "max_length": 3.6,
+          "target_length": 3.0,
+          "types": [
+            "light"
+          ]
+        },
+        "neighbor_order": 3,
+        "proposal_neighbor_order": 2,
+        "seed": 20261211,
+        "surface_constraint": {
+          "lambda": 0.5,
+          "neighbor_order": 1,
+          "target": {
+            "dark": 60.0,
+            "light": 80.0
+          }
+        },
+        "target_cell_area": 27,
+        "target_cell_areas": {
+          "dark": 27,
+          "light": 40
+        },
+        "temperature": 12.0,
+        "temperature_by_type": {
+          "light": 4.0
+        },
+        "volume_constraint": {
+          "lambda": {
+            "dark": 3.0,
+            "light": 4.0
+          }
+        },
+        "width": 24
+      }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 1613,
+        "hash_after_init": "e49fe83e29bbddee",
+        "hash_after_run": "0e5b83420645ed07",
+        "measurements": "453992565974df01"
+      },
+      "name": "biology-links-compucell3d",
+      "run_mcs": 12,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            8.0,
+            13.0
+          ],
+          [
+            8.0,
+            6.0,
+            25.0
+          ],
+          [
+            13.0,
+            25.0,
+            3.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 2,
+        "boundary_condition": "periodic",
+        "cell_behaviour": {
+          "division": [
+            {
+              "above_volume": 21,
+              "daughter": "dark",
+              "types": [
+                "dark"
+              ]
+            }
+          ],
+          "growth": [
+            {
+              "after_mcs": 2,
+              "contact": {
+                "below": 60.0,
+                "with": [
+                  "dark"
+                ]
+              },
+              "field": "oxygen",
+              "k": 2.0,
+              "surface_rate": 2.0,
+              "types": [
+                "dark"
+              ],
+              "volume_rate": 1.5
+            }
+          ],
+          "transitions": [
+            {
+              "after_mcs": 4,
+              "below": 1.0,
+              "field": "oxygen",
+              "from": [
+                "dark"
+              ],
+              "to": "light"
+            }
+          ]
+        },
+        "chemotaxis": [
+          {
+            "field": "signal",
+            "lambda": 30.0,
+            "towards": [
+              "medium",
+              "dark"
+            ],
+            "type": "light"
+          },
+          {
+            "field": "oxygen",
+            "lambda": 20.0,
+            "saturation": 1.0,
+            "type": "dark"
+          }
+        ],
+        "depth": 24,
+        "fields": [
+          {
+            "diffusion": 6.0,
+            "fixed": {
+              "light": 9.0
+            },
+            "name": "oxygen",
+            "solver": {
+              "kernel": {
+                "coarse_grain": 2,
+                "order": 5
+              }
+            },
+            "uptake": {
+              "dark": {
+                "max": 2.0,
+                "relative": 0.9
+              },
+              "medium": {
+                "max": 0.3,
+                "relative": 0.5
+              }
+            }
+          },
+          {
+            "decay": 0.05,
+            "diffusion": 0.12,
+            "name": "signal",
+            "no_decay_in": [
+              "light"
+            ],
+            "secretion": {
+              "light": 1.0
+            },
+            "solver": {
+              "explicit": {
+                "steps_per_mcs": 2
+              }
+            }
+          }
+        ],
+        "height": 24,
+        "initialization": {
+          "cell_count": 20,
+          "dark_fraction": 0.6,
+          "equilibration_mcs": 3
+        },
+        "lambda_area": 1.0,
+        "links": {
+          "lambda": 40.0,
+          "max_length": 3.6,
+          "target_length": 3.0,
+          "types": [
+            "light"
+          ],
+          "update": "compucell3d"
+        },
+        "neighbor_order": 3,
+        "proposal_neighbor_order": 2,
+        "seed": 20261211,
+        "surface_constraint": {
+          "lambda": 0.5,
+          "neighbor_order": 1,
+          "target": {
+            "dark": 60.0,
+            "light": 80.0
+          }
+        },
+        "target_cell_area": 27,
+        "target_cell_areas": {
+          "dark": 27,
+          "light": 40
+        },
+        "temperature": 12.0,
+        "temperature_by_type": {
+          "light": 4.0
+        },
+        "volume_constraint": {
+          "lambda": {
+            "dark": 3.0,
+            "light": 4.0
+          }
+        },
+        "width": 24
+      }
     }
   ]
 }

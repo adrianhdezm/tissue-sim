@@ -1,0 +1,52 @@
+diff --git a/CompuCell3D/core/CompuCell3D/CMakeLists.txt b/CompuCell3D/core/CompuCell3D/CMakeLists.txt
+index 380e0659..b2e90251 100755
+--- a/CompuCell3D/core/CompuCell3D/CMakeLists.txt
++++ b/CompuCell3D/core/CompuCell3D/CMakeLists.txt
+@@ -62,9 +62,9 @@ if(${CMAKE_SYSTEM_NAME} STREQUAL Windows)
+ else(${CMAKE_SYSTEM_NAME} STREQUAL Windows)
+   
+   if(BUILD_CPP_ONLY_EXECUTABLE)
+-    ADD_EXECUTABLE(CompuCell3DCML main.cpp ../PublicUtilities/WindowsGlob.cpp ../PublicUtilities/WindowsGlob.h Boundary/Boundary.cpp)
++    ADD_EXECUTABLE(CompuCell3DCML main.cpp Boundary/Boundary.cpp)
+     TARGET_INCLUDE_DIRECTORIES(CompuCell3DCML PUBLIC ${INCLUDE_DIRS})
+-    TARGET_LINK_LIBRARIES(CompuCell3DCML cc3d::CompuCellLib ${LIBS})
++    TARGET_LINK_LIBRARIES(CompuCell3DCML cc3d::CompuCellLib cc3d::XMLParserExpatLib ${LIBS})
+     INSTALL_TARGETS(/bin CompuCell3DCML)
+ 
+   endif(BUILD_CPP_ONLY_EXECUTABLE)
+diff --git a/CompuCell3D/core/CompuCell3D/PluginInfo.cpp b/CompuCell3D/core/CompuCell3D/PluginInfo.cpp
+index b814bece..1195ab85 100644
+--- a/CompuCell3D/core/CompuCell3D/PluginInfo.cpp
++++ b/CompuCell3D/core/CompuCell3D/PluginInfo.cpp
+@@ -24,7 +24,7 @@ bool PluginInfo::dependsOn(const std::string &pluginName) {
+     return false;
+ }
+ 
+-std::ostream &operator<<(std::ostream &_os, PluginInfo &_info) {
++std::ostream &CompuCell3D::operator<<(std::ostream &_os, PluginInfo &_info) {
+ 
+     _os << _info.getName() << std::string(": ") << _info.getDescription() << std::endl;
+     return _os;
+diff --git a/CompuCell3D/core/XMLUtils/XMLParserExpat.cpp b/CompuCell3D/core/XMLUtils/XMLParserExpat.cpp
+index e008963a..7f2b9f3f 100755
+--- a/CompuCell3D/core/XMLUtils/XMLParserExpat.cpp
++++ b/CompuCell3D/core/XMLUtils/XMLParserExpat.cpp
+@@ -6,7 +6,8 @@
+ #include <XMLUtils/XMLParserExpat.h>
+ #include <Logger/CC3DLogger.h>
+ 
+-using namespace std;
++using namespace std;
++using namespace CompuCell3D;
+ 
+ XMLParserExpat::XMLParserExpat():
+ level(0),rootElement(0)
+@@ -48,7 +49,7 @@ int XMLParserExpat::parse(){
+   }
+ 
+   XML_ParserFree(parser);
+-
++  return 0;
+ }
+ 
+ 

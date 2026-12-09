@@ -27,7 +27,9 @@
 #![warn(missing_docs)]
 
 pub mod analysis;
+pub mod biology;
 pub mod cell;
+mod checkpoint;
 pub mod config;
 pub mod error;
 pub mod hamiltonian;
@@ -47,6 +49,11 @@ pub mod snapshot;
 pub mod type_map;
 pub mod vtk;
 
+pub use biology::{
+    ApoptosisRule, BiologyMeasurements, CellBehaviourConfig, ContactLimit, DeathRule, DivisionRule,
+    FieldConfig, FieldSolverConfig, FieldTransition, GrowthRule, UptakeConfig,
+    VolumeConstraintConfig,
+};
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{
     CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,
