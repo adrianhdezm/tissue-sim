@@ -240,11 +240,13 @@ chemotaxis to C, and never grow: they behave "exactly like vascular cells" [P].
   (`PlasticityTracker`, the same in 3.6.2 and 4.10) forms the links at the first copy
   between face neighbours of the listed types and, each time a cell loses a site,
   clears its links and rebuilds them from the linked cells it touches then, each of
-  which adds a link back. First built here as links formed at t = 0 that break for good
-  beyond l_max [C]; a run of Code S1's XML in CompuCell3D 4.10 showed that the
-  relinking shrinks the endothelial cells and packs the walls tighter, so the projects
-  use `links.update: compucell3d`, which follows the tracker (see the case study's
-  `compucell3d-check/`).
+  which adds a link back. Here: links form at t = 0 between face neighbours of the
+  listed types and break for good beyond l_max [C], as the paper describes them;
+  `links.update: compucell3d` follows the tracker instead. A run of Code S1's XML in
+  CompuCell3D 4.10 showed that the tracker breaks the vessel network into pieces
+  within a day (and TissueSim does the same with `update: compucell3d`), while the
+  paper's vessels stay whole, so the projects keep the links formed once (the case
+  study's `compucell3d-check/`).
 * **Surface** (`SurfaceTracker`): first-order (face) neighbours by default.
 * **Mitosis** (`MitosisPlugin`): not a plane. A breadth-first search from the site
   whose copy reached the doubling volume takes half the volume. Here: division at
