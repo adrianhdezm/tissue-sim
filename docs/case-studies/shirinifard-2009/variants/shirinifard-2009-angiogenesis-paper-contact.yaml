@@ -14,9 +14,14 @@
 # active neighbours count [P]. The paper gives no threshold; Code S1's (70 and 50 faces)
 # were set on vessel walls whose endothelial cells share a median of 46 faces (the PIF);
 # the walls compact to a median of 86–88 within the first days, here as in CompuCell3D.
-# The limits are moved to the same share of cells below them: 62.7 % of the PIF's cells
-# share fewer than 50 faces and 95.7 % fewer than 70; on day 5 those shares lie below
-# 90 and 107 faces [C].
+# Moved to the same share of cells below them (62.7 % of the PIF's cells share fewer
+# than 50 faces, which on day 5 means fewer than 90), the limit stops the active cells
+# at 14-15 for 33 days. The limit for active cells is therefore fitted to the paper's
+# Fig. 3D instead: with 100 faces there are 17, 26 and 35 active cells on days 18, 25
+# and 30 (the paper: about 20, 30 and 40); 110 and 120 faces give 2 and 6 times as
+# many by day 30 [C]. The limit for inactive cells keeps the same distance above it
+# (117); it hardly matters, since inactive cells turn active at the VEGF level where
+# they start to grow.
 # See docs/case-studies/shirinifard-2009/README.md.
 #
 # Provenance of every value:  [P] published   [R] Code S1   [S] the CompuCell3D source
@@ -141,14 +146,14 @@ simulation:
         surface_rate: 0.15
         k: 0.5
         above: 0.5
-        contact: { with: [vascular, inactive_neovascular, active_neovascular], below: 107.0 }   # [P] who counts; [C] the limit
+        contact: { with: [vascular, inactive_neovascular, active_neovascular], below: 117.0 }   # [P] who counts; [C] the limit, 17 above the active one
       - types: [active_neovascular]
         field: vegf_long
         volume_rate: 0.06
         surface_rate: 0.15
         k: 0.5
         above: 0.5
-        contact: { with: [vascular, inactive_neovascular, active_neovascular], below: 90.0 }   # [P] who counts; [C] the limit
+        contact: { with: [vascular, inactive_neovascular, active_neovascular], below: 100.0 }   # [P] who counts; [C] the limit, fitted to Fig. 3D
     transitions:                   # [R] nutrientThresh 5, necroticThresh 1 (mmHg)
       - { from: [normal, hypoxic], to: necrotic, field: oxygen, below: 1.0, after_mcs: 100 }
       - { from: [normal], to: hypoxic, field: oxygen, below: 5.0, after_mcs: 100 }
