@@ -348,8 +348,9 @@ impl Simulation {
         )
     }
 
-    /// Names of the continuous fields of the morphogenesis extension (`activator`,
-    /// `inhibitor`, `sam`), empty without it.
+    /// Names of the fields of the model, in a fixed order: those of the morphogenesis
+    /// extension (`activator`, `inhibitor`, `sam`), the prescribed gradients and the
+    /// diffusing fields; empty without them.
     pub fn field_names(&self) -> Vec<String> {
         self.model.as_ref().map_or(Vec::new(), |m| m.field_names())
     }

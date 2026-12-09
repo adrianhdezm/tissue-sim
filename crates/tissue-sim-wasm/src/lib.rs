@@ -275,8 +275,9 @@ impl TissueSimulation {
         to_js(&self.current().measurements())
     }
 
-    /// Names of the continuous fields of the morphogenesis extension (`activator`,
-    /// `inhibitor`, `sam`, then the gradients); empty for a plain project.
+    /// Names of the fields of the project: those of the morphogenesis extension
+    /// (`activator`, `inhibitor`, `sam`), then the gradients and the diffusing fields;
+    /// empty for a plain project.
     #[wasm_bindgen(js_name = fieldNames)]
     pub fn field_names(&self) -> Vec<String> {
         self.current().field_names()

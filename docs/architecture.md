@@ -1,9 +1,11 @@
 # Architecture
 
 ```
-tissue-sim-core  ──►  tissue-sim-cli   (native: runs, sweeps, figures)
+tissue-sim-core  ──►  tissue-sim-cli   (native: runs, sweeps, figures, export)
       │
-      └────────────►  tissue-sim-wasm  ──►  web/ (Web Worker → main thread UI)
+      ├────────────►  tissue-sim-wasm  ──►  web/ (Web Worker → React UI)
+      │
+      └────────────►  examples/  (case-study runners with checkpoints, digest tools)
 ```
 
 All of the physics lives in `tissue-sim-core`. The CLI, the WASM bindings and the web
@@ -24,16 +26,27 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `hamiltonian` | `AdhesionMatrix` ((n + 1)², symmetry is validated) and the flat 16 × 16 `ContactTable` the hot loop reads without bounds checks; full H and the local ΔH |
 | `monte_carlo` | RNG helpers, the acceptance rule, a single attempt (`State::attempt`, and `attempt_with` over a `Coupling`) |
 | `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |
-| `simulation` | The public `Simulation`: running, time, annealed copies, invariants, state hash |
+| `simulation` | The public `Simulation`: running, time, annealed copies, invariants, state hash; read access to the model's fields (`field_names`, `field`, `field_at`) and measurements (`morphogenesis`, `biology`) |
+| `checkpoint` | (private) `Simulation::checkpoint` and `Simulation::resume`: the full state (lattice, cells, random stream, counters, per-cell targets, fields, links) as `TSCKPT01`, a u64 length, the configuration YAML, then the state. A resumed run ends in the state of the run that never stopped (`a_resumed_run_continues_exactly`). Projects with `morphogenesis` cannot be checkpointed, and the format is not stable across engine versions |
 | `measurements` | Observables, the Crofton boundary estimator, CSV columns (generated from the type names) |
-| `snapshot` | A serialisable lattice state, its binary encoding (3D) and orthogonal slices |
+| `snapshot` | A serialisable lattice state (`.tsnap`), its binary encoding (3D) and orthogonal slices |
 | `pif` | CompuCell3D PIF files: parse into a `Layout` (for `Initializer::from_layout`) and write from a snapshot. Takes text, never touches the file system |
 | `vtk` | VTK ImageData (`.vti`, raw appended arrays): cell ids, types and optional fields |
 | `analysis` | Logarithmic fits and statistics across seeds |
+| `regression` | `RunDigest`: the state and measurement digests of the golden tests |
 | `config` | `SimulationConfig`, `InitializationConfig`, `ProtocolConfig`: defaults and validation |
 | `project` | `Project` (name, description, reference, simulation, protocol, `analysis`): the YAML/JSON project format |
 | `morphogenesis` | The optional CompuCell sub-models (Izaguirre et al. 2004): configuration and validation, the growing domain, SAM, haptotaxis, differentiation, growth and division, and their measurements |
+| `biology` | The configuration of the optional blocks after CompuCell3D's plugins and steppables as Shirinifard et al. (2009) use them: per-type volume constraint and temperature, death and apoptosis, diffusing fields, cell behaviour read from the fields (growth with an optional contact limit, type changes, division), elastic links and chemotaxis; and `BiologyMeasurements` |
 | `reaction_diffusion` | (private) The Schnakenberg solver on a coarse grid: integrated rows, forward Euler, bilinear sampling |
+| `model` | (crate-private) The extension points: `terms`, `watchers`, `steppables` and `fields` (below) |
+
+The examples in `crates/tissue-sim-core/examples/` are runners and tools built on the
+public API: `cickovski_2005` and `shirinifard_2009` (the case-study runners; the latter
+resumes from checkpoints, calibrates the oxygen uptake, probes a checkpoint and
+computes the tumour observables: extents, radii of gyration, distance of the normal
+cells to the vessels), `golden` and `fixture_digest` (regression digests),
+`physics_3d` and `neighbor_lookup` (measurements of the engine itself).
 
 ### Invariants and encapsulation
 
@@ -53,8 +66,12 @@ sim.attempt_update();                            // one attempt → AttemptOutco
 sim.run_attempts(n); sim.step(); sim.run(mcs); sim.run_until_mcs(t);
 sim.set_temperature(t)?; sim.set_lambda_area(l)?; sim.reset(config)?;
 let m: Measurements = sim.measurements();
+let b: Option<BiologyMeasurements> = sim.biology(); // with biology blocks
+let o2: Option<Vec<f64>> = sim.field("oxygen");  // one value per site
 let s: SimulationSnapshot = sim.snapshot();
 let annealed = sim.annealed(2);                  // isolated T = 0 copy
+let bytes = sim.checkpoint()?;                   // full state …
+let sim = Simulation::resume(&bytes)?;           // … continued bit for bit
 let mut init = Initializer::new(config)?;        // incremental equilibration
 while !init.advance(batch) {}  let sim = init.finish();
 ```
@@ -77,8 +94,10 @@ let yaml = project.to_yaml();                    // commented header, readable l
 * Options added after the first release (per-type target areas, `medium_nucleation_probability`,
   the equilibration overrides, `typing` and `light_side`, `initialization.region` and the
   `morphogenesis` block, `surface_constraint`, `cell_types`, `target_cell_areas`,
-  `type_fractions`, `gradients` and `type_transitions`) are omitted from the YAML while
-  unset, so older projects are written, and run, exactly as before.
+  `type_fractions`, `gradients`, `type_transitions` and the biology blocks
+  `temperature_by_type`, `volume_constraint`, `death`, `apoptosis`, `fields`,
+  `cell_behaviour`, `links` and `chemotaxis`) are omitted from the YAML while unset, so
+  older projects are written, and run, exactly as before.
 * Per-type maps are normalised when a project is read (`SimulationConfig::normalize`):
   they list every declared type, in declaration order. For the default types this is the
   layout of the former `{dark, light}` structs, so saved files are byte-identical.
@@ -94,37 +113,68 @@ let yaml = project.to_yaml();                    // commented header, readable l
 
 ### The coupling of the dynamics to other models
 
-`State::attempt_with<C: Coupling>` runs one Monte Carlo attempt with two hooks: an
-admissibility test of the target site (`allows`) and an extra term of ΔH (`delta`).
-`Coupling::ACTIVE` is a compile-time constant. Plain projects use `Uncoupled`
-(`ACTIVE = false`), for which the compiler removes both hooks, so their attempts are the
-code of 0.1.0 and their trajectories are bitwise unchanged (the determinism fixture
-checks it). `Morphogenesis::coupling()` returns a `DomainCoupling`: refused copies beyond
-the domain tip, and the haptotaxis term −(μ_new − μ_old)·SAM.
+`State::attempt_with<C: Coupling>` runs one Monte Carlo attempt with three hooks: an
+admissibility test of the target site (`allows`), an extra term of ΔH (`delta`) and
+the temperature of the copy (`temperature`). `Coupling::ACTIVE` is a compile-time
+constant. Plain projects use `Uncoupled` (`ACTIVE = false`), for which the compiler
+removes every hook, so their attempts are the code of 0.1.0 and their trajectories are
+bitwise unchanged (the determinism fixture checks it). Every other project has a
+`Model` (below), and `Model::coupling()` returns a `ModelCoupling`:
 
-`Simulation::run_attempts` keeps the plain path as it was. With a morphogenesis block it
-cuts batches at whole MCS and runs the biology step there (`Morphogenesis::step`), so a
-run gives the same trajectory however it is split into calls. The biology mutates the
-lattice and the cells only through crate-private methods (`Cells::add_cell`,
-`set_target_area`, `set_type`), and `verify_invariants()` also checks the morphogenesis
-state (growth bookkeeping in step with the cell list, cells only inside the domain,
-finite fields).
+* `allows`: every constraint of the model (the domain tip of a growing limb);
+* `delta`: the sum of the model's energy terms, in list order;
+* `temperature`: with `temperature_by_type`, the lower of the two cells' motilities, or
+  the motility of the cell when the other side is the medium, as in CompuCell3D. At
+  T = 0 (annealing) every copy uses T = 0.
+
+`Simulation::run_attempts` keeps the plain path as it was. With a model it cuts batches
+at whole MCS and runs the steppables there (`Model::step`), so a run gives the same
+trajectory however it is split into calls. Steppables mutate the lattice and the cells
+only through `CellEditor`, and `verify_invariants()` also checks the model's state
+(growth and per-cell targets in step with the cell list, cells only inside the domain,
+finite fields, watchers equal to their recomputation).
 
 ### Extension points (`model`)
 
 Extensions follow the simulation objects of CompuCell3D (Cickovski et al. 2005, §4,
-Fig. 3). A `Model` exists only when a project enables one: the `morphogenesis` block or
-`surface_constraint`. Without one, attempts run the plain, monomorphised code
-(`attempt_with::<Uncoupled>`), and the golden digests check that it is unchanged.
+Fig. 3). A `Model` exists only when a project enables one: the `morphogenesis` block,
+`surface_constraint` or any biology block (`SimulationConfig::has_biology`). Without
+one, attempts run the plain, monomorphised code (`attempt_with::<Uncoupled>`), and the
+golden digests check that it is unchanged.
 
 | CompuCell3D | Runs | TissueSim (`crates/tissue-sim-core/src/model/`) |
 |---|---|---|
-| Energy function | every attempt | `terms::EnergyTerm`, implemented by the enum `Term` (haptotaxis, surface) |
+| Energy function | every attempt | `terms::EnergyTerm`, implemented by the enum `Term` |
 | (domain restriction) | every attempt | `terms::Constraint` (domain) |
-| Cell-change watcher | every accepted copy | `watchers::CellWatcher`, collected in `Trackers` (surface) |
-| Steppable | every whole MCS of the run | `steppables::Steppable`, implemented by the enum `Step` (domain growth, RD, secretion, the cell-type map `TypeTransitions`, growth and division) |
+| Cell-change watcher | every accepted copy | `watchers::CellWatcher`, collected in `Trackers` |
+| Steppable | every whole MCS of the run | `steppables::Steppable`, implemented by the enum `Step` |
 | Stepper | every attempt | not used: structural changes happen only between MCS, through `CellEditor` |
 | Plugin | — | a project block that switches parts on |
+
+The parts that exist, with the project block that switches each on:
+
+| Part | Kind | Block | What it does |
+|---|---|---|---|
+| `Term::Haptotaxis` | term | `morphogenesis.haptotaxis` | −(μ_new − μ_old)·SAM |
+| `Term::Surface` | term | `surface_constraint` | λ_s(s − S(τ))² per cell, s its bond count and S a target per type (Cickovski et al. 2005) |
+| `Term::SurfaceFlex` | term | `surface_constraint` | λ_s(τ)(s − S(σ))² with per-type λ_s and a real per-cell target that growth raises (CompuCell3D's `SurfaceLocalFlex`) |
+| `Term::Volume` | term | `volume_constraint` | λ(τ)(V − V(σ))² with per-type λ and a real per-cell target (CompuCell3D's `VolumeLocalFlex`); replaces the core area term |
+| `Term::Links` | term | `links` | λ(ℓ − ℓ_t)² over linked cells shorter than `max_length`, ℓ the distance between centres of mass (CompuCell3D's `PlasticityEnergy`) |
+| `Term::Chemotaxis` | term | `chemotaxis` | CompuCell3D's `merks` rule with saturation, only into sites of the listed types (contact inhibition); not a potential, so it has no share of the full H |
+| `Constraint::Domain` | constraint | `morphogenesis.domain` | refuses copies beyond the growing domain's tip |
+| `SurfaceTracker` | watcher | surface terms | each cell's surface, in bonds |
+| `CentreTracker` | watcher | `links`, `cell_behaviour` growth and transitions | each cell's centre of mass, exact and unwrapped across periodic edges |
+| `LinkTracker` | watcher | `links.update: compucell3d` | face contacts and link lists as CompuCell3D's `PlasticityTracker` updates them (3.6.2–4.10) |
+| `Step::Fields` | steppable | `fields` | fixed values, secretion and uptake, then diffusion (`kernel` or `explicit`, `model/fields.rs`); runs first |
+| `Step::DomainGrowth`, `ReactionDiffusion`, `Secretion`, `TypeTransitions`, `GrowthAndDivision` | steppables | `morphogenesis` | the limb sub-models (Izaguirre et al. 2004) |
+| `Step::Behaviour` | steppable | `cell_behaviour.growth`, `.transitions` | growth of targets by the field at each cell's centre (optionally only while it shares fewer than N faces with listed types) and type changes on field thresholds |
+| `Step::Apoptosis` | steppable | `apoptosis` | each live cell of a type changes type with a probability per MCS |
+| `Step::Death` | steppable | `death` | dying types lose target volume each MCS, with no floor unless one is set (as in CompuCell3D) |
+| `Step::Division` | steppable | `cell_behaviour.division` | division above a volume: breadth-first, through the long axis or through a random plane |
+| `Step::Ruptures` | steppable | `links` (`update: fixed`) | removes links longer than `max_length` |
+
+The steppables run in this order: fields, then the morphogenesis steps, behaviour,
+apoptosis, death, division and ruptures, each only if configured.
 
 * **Order.** In an attempt: the core ΔH (adhesion, area), then the constraints in list
   order (the first refusal ends the attempt), then the terms, added in list order. After
@@ -135,8 +185,10 @@ Fig. 3). A `Model` exists only when a project enables one: the `morphogenesis` b
   with no virtual call, and it works in WebAssembly. Each enum implements its trait, which
   is the specification a new part must meet.
 * **Shared state.** Parts communicate only through `World`: the geometry, the domain,
-  the fields (RD grid, SAM) and the per-cell bookkeeping (growth). Watchers live in
-  `State` next to the lattice, so the copy dynamics can update them.
+  the fields (RD grid, SAM, diffusing fields, prescribed gradients), the per-cell
+  bookkeeping (growth, real volume and surface targets, link lists) and the event
+  counters (divisions, deaths, transitions, ruptured links). Watchers live in `State`
+  next to the lattice, so the copy dynamics can update them.
 * **Changing cells.** Steppables change cells only through `CellEditor` (`move_site`,
   `add_cell`, `set_type`, `set_target_area`). It keeps the lattice, the areas and every
   watcher consistent.
@@ -162,13 +214,14 @@ Steppables and constraints follow the same pattern, with `Step` and `Constraint`
 | File | Responsibility |
 |---|---|
 | `main.rs` | clap commands (`new`, `validate`, `run`, `sweep`, `figures`, `summarize`, `export`) and parameter overrides on top of a project; resolves `initialization.pif` relative to the project file |
-| `commands.rs` | The protocol loop of a run (samples, snapshots, optional fits), output directories, sweeps on threads, summaries; for morphogenesis projects also `morphogenesis.csv`, field PNGs and `figures/morphogenesis.svg` |
+| `commands.rs` | The protocol loop of a run (samples, snapshots, optional fits), output directories, sweeps on threads, summaries; with biology blocks also `biology.csv` (type counts and volumes, deaths, transitions, divisions, links, field statistics); for morphogenesis projects also `morphogenesis.csv`, field PNGs and `figures/morphogenesis.svg` |
 | `export.rs` | JSON, CSV tables, PNG rendering of snapshots and of fields (grayscale) |
 | `figures.rs` | Self-contained SVG figures (log-time plots and the panel grid) |
 | `three_d.rs` | 3D outputs: binary snapshots, orthogonal slices, projections of one type, cross-sections along the growth axis, and the `export` command (VTK, PIF) |
 
 Independent seeds run in parallel threads. Each simulation stays sequential, which keeps
-the reference dynamics.
+the reference dynamics. The CLI does not write or resume checkpoints; long runs use the
+case-study runners in `crates/tissue-sim-core/examples/`, which do.
 
 ## `crates/tissue-sim-wasm`
 
@@ -183,57 +236,70 @@ Free functions handle the project format, so the web app never parses YAML itsel
 
 | JS function | Core call |
 |---|---|
+| `engineVersion()` | `VERSION` |
 | `defaultProject()` | `Project::default` (as JSON) |
 | `parseProject(text)` | `Project::from_yaml` (YAML or JSON in, validated JSON out) |
 | `projectToYaml(json)` | `Project::to_yaml` |
 | `validateProject(json)` | `Project::validate` |
-| `sampleTimes(protocol)`, `measurementColumns()` | `ProtocolConfig::sample_times`, CSV columns |
+| `sampleTimes(protocol)`, `measurementColumns()`, `measurementColumnsFor(config)` | `ProtocolConfig::sample_times`, CSV columns (default types, or a configuration's) |
 
 | JS method | Core call |
 |---|---|
 | `new TissueSimulation(json)` / `reset(json)` | `Initializer::new` |
-| `advanceInitialization(n)` | `Initializer::advance` / `finish` |
+| `advanceInitialization(n)`, `initializationProgress()`, `isReady()` | `Initializer::advance` / `finish` |
 | `runAttempts(n)`, `step(mcs)`, `runUntilMcs(t)` | `run_attempts`, `run_until_mcs` |
-| `getLattice()`, `getCellTypes()` | `copy_lattice_into`, `cell_type_codes` |
+| `getLattice()`, `getCellTypes()`, `typeNames()` | `copy_lattice_into`, `cell_type_codes`, `types` |
+| `getSlice(axis, at)`, `getFieldSlice(name, axis, at)` | one plane of a 3D lattice or field (`Uint32Array`, `Float32Array`) |
 | `getMeasurements()`, `annealedState(m)` | `measurements`, `annealed(m)` |
 | `setTemperature`, `setAreaConstraint` | `set_temperature`, `set_lambda_area` |
-| `stateHash()` | `state_hash` |
+| `stateHash()`, `getConfig()`, `width()`, `height()`, `depth()`, `mcs()`, `attempts()`, `accepted()`, `attemptsPerMcs()` | `state_hash`, `config` and the counters |
 | `fieldNames()`, `getField(name)` | `field_names`, `field` (a `Float32Array` per site, or `undefined`) |
 | `getMorphogenesis()` | `morphogenesis` (measurements, or `null` for plain projects) |
 | `free()` (generated) | drop |
 
 ## `web/`
 
+A React app (Vite, Tailwind). The simulation runs in a Web Worker; React holds the
+application state, and one `Engine` object connects the two.
+
 ```
-main thread                                     worker (simulation.worker.ts)
-───────────                                     ─────────────────────────────
-main.ts           ── LOAD{project, settings} ──►  SimulationRunner (runner.ts)
-ui/controls.ts    ── PLAY/PAUSE/STEP/STOP ──►       └─ WASM TissueSimulation
-ui/parameters.ts  ── UPDATE_PARAMETERS ──►
-                  ── PARSE_PROJECT/SERIALIZE_PROJECT ──►  (YAML via WASM)
-                  ── SET_RECORD_INTERVAL, REQUEST_SNAPSHOT, EXPORT_DATA ──►
-                  ── SET_SLICE, REQUEST_VOLUME (3D) ──►
-                  ◄── ENGINE_READY{default project, examples}
-                  ◄── READY / STATUS / PROGRESS / PROJECT / PROJECT_YAML
-renderer.ts       ◄── FRAME (transferred lattice)  ── FRAME_ACK ──►
-replay/recording  ◄── RECORD (lattice at whole MCS)
-plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
-                  ◄── COMPLETED / SNAPSHOT / EXPORT / VOLUME / ERROR
+main thread                                          worker (simulation.worker.ts)
+───────────                                          ─────────────────────────────
+features/*.tsx  ── commands ──►  engine/engine.ts
+     ▲                              │ SimulationController (controller.ts)
+     │                              ├─ LOAD{project, settings} ──────────►  SimulationRunner (runner.ts)
+ state/context  ◄── actions ──      ├─ PLAY/PAUSE/STEP/STOP ─────────────►    └─ WASM TissueSimulation
+ state/store                        ├─ UPDATE_PARAMETERS (speed, statistics) ──►
+ (one reducer)                      ├─ PARSE_PROJECT/SERIALIZE_PROJECT ──►  (YAML via WASM)
+                                    ├─ SET_RECORD_INTERVAL, REQUEST_SNAPSHOT, EXPORT_DATA ──►
+                                    ├─ SET_SLICE, REQUEST_VOLUME (3D), DISPOSE ──►
+                                    ◄── ENGINE_READY{default project, examples}
+                                    ◄── READY / STATUS / PROGRESS / PROJECT / PROJECT_YAML
+  renderer.ts, volume.ts            ◄── FRAME (transferred lattice)  ── FRAME_ACK ──►
+  replay/recording                  ◄── RECORD (lattice at whole MCS)
+  measurements slice → charts       ◄── MEASUREMENTS (at protocol sample times)
+                                    ◄── COMPLETED / SNAPSHOT / EXPORT / VOLUME / ERROR
 ```
 
 | Module | Responsibility |
 |---|---|
+| `main.tsx`, `App.tsx` | Entry and layout. The one `Engine` (and its worker) is created outside React, so StrictMode never starts a second worker |
+| `state/store.ts` | The application state as one pure reducer, Redux style, in slices: engine, library, run, live statistics, measurements, view, playback, replay, dialog, notice, lattice |
+| `state/context.tsx` | One `useReducer`, exposed through one context per slice, so a component re-renders only when its slice changes |
+| `state/library.ts` | The project library in `localStorage`. A project's model is fixed once created; *Adapt* makes a new project that remembers its parent |
+| `engine/engine.ts` | The middleware: components call its commands; it talks to the worker, the recording, the canvas renderer and the exports, and every outcome comes back to the reducer as an action |
 | `simulation/protocol.ts` | Message and project types shared by the worker and the main thread |
 | `simulation/runner.ts` | The run lifecycle in the worker: loading → initializing → ready → running ⇄ paused → stopped / completed |
 | `simulation/controller.ts` | Main-thread proxy with typed events and promise-based requests |
-| `ui/parameters.ts` | The project editor. Each field is *live* (applied at once), *reset* (needs Apply & reset) or *meta* (name, description, reference, snapshots) |
-| `ui/controls.ts` | Transport (start, pause, continue, stop, step, reset), view and per-frame exports |
-| `ui/timeline.ts` | Scrubbing, replay at 10/30/60 fps and the video button |
-| `replay/recording.ts` | The in-memory recording of whole-MCS lattices |
-| `replay/video.ts` | WebM encoding with `MediaRecorder` |
-| `data/zip.ts` | A minimal store-only ZIP writer for *Export results* |
+| `features/` | The views: `Header`, `ProjectSidebar` (configuration, adapt, export, delete), `NewProjectDialog` (from parameters or a YAML file), `ConfigurationDialog`, `TissueView` (the lattice, or the three slices and the 3D view), `RunPanel` (display options, progress, live statistics, 3D slice positions and type filter), `TimelineBar` (transport, log-time slider, playback speed), `ChartsView` |
+| `project/fields.ts` | The project fields of the forms, each *meta* (editable at any time) or *model* (fixed once the project exists) |
+| `reference/case-studies.ts` | The case studies' published measurements (`docs/case-studies/*/data/`), bundled as reference curves for the charts |
+| `replay/recording.ts`, `replay/video.ts` | The in-memory recording of whole-MCS lattices; WebM encoding with `MediaRecorder` |
+| `data/history.ts`, `data/zip.ts` | Measurement history, CSV/JSON export and downloads; a minimal store-only ZIP writer for *Export results* |
 | `visualization/renderer.ts` | Canvas rendering of a 2D frame or slice: colour modes, outlines, hidden types, zoom and pan |
 | `visualization/volume.ts` | The WebGL2 3D view: one instanced quad per exposed face, outlined along cell borders |
+| `visualization/palette.ts`, `series.ts` | Colours by type and field; the chart series, read straight from the engine's measurements |
+| `components/ui/` | UI primitives (buttons, dialogs, menus, tabs, charts) |
 
 * **Run lifecycle.** Start initialises and plays. Pause and Continue hold and resume
   the run. Stop ends it: the state stays visible and can be replayed or exported, and
@@ -268,17 +334,20 @@ plots.ts, stats   ◄── MEASUREMENTS (at protocol sample times)
   PNG is the xy slice on screen. The engine and the project form refuse 3D lattices
   above 128³ sites; 2D limits are unchanged.
 * **Projects.** The example projects in `projects/*.yaml` are bundled at build time
-  (`import.meta.glob`) and parsed by the engine. Open, Save and drag-and-drop go through
-  `parseProject` and `projectToYaml`, so the browser and the CLI accept exactly the same
-  files.
-* **Speed limit.** An optional cap on MCS per second. It changes pacing only, never the
-  dynamics.
+  (`import.meta.glob`) and parsed by the engine. Projects created from a file and YAML
+  downloads go through `parseProject` and `projectToYaml`, so the browser and the CLI
+  accept exactly the same files.
+* **Speed limit.** An optional cap on MCS per second (the timeline's speed menu). It
+  changes pacing only, never the dynamics.
 * **Fields.** For a project with a morphogenesis block, frames also carry the activator
   and SAM fields (transferred buffers), and the run panel offers *Activator* and *SAM*
   colour modes, drawn with a 5-stop ramp scaled to each frame's range. Recordings keep
-  lattices only, so a replay shows cell colours.
+  lattices only, so a replay shows cell colours. The diffusing fields of the biology
+  blocks (the tumour's oxygen and VEGF-A) have no colour mode yet.
 
 The main thread never runs Monte Carlo work. The scheduling logic (`runner.ts`) is
-tested with a fake engine in Vitest, as are the recording, the project editor and the
-ZIP writer. Playwright tests drive the real WASM build, including saving, opening,
-replay, video and results export.
+tested with a fake engine in Vitest (`web/tests/`), as are the controller, the store,
+the recording, the project fields, the rendering, the reference curves and the
+exports. Playwright tests (`web/e2e/`) drive the real WASM build: the run lifecycle,
+reproducibility by seed, charts and CSV, YAML export and import, replay, video and
+results export, the Graner–Glazier case study, morphogenesis fields and a 3D project.
