@@ -5,7 +5,7 @@ Reads the run directories written by `examples/shirinifard_2009.rs` (observables
 and t*.tsnap) and writes, into OUT_DIR:
 
 * cells.png       — live, normal, hypoxic, necrotic and active neovascular tumour cells
-                    against time (the paper's Fig. 3);
+                    against time, with the paper's Fig. 3A and 3D read by eye;
 * shape.png       — the tumour's principal extents and the normal-cell distance to
                     the vessels against time;
 * slices_<run>.png — slices through the tumour's centre on days 10, 15, 20, 25, 30,
@@ -75,11 +75,36 @@ def fmt(x, digits=0):
     return "—" if x is None else f"{x:.{digits}f}"
 
 
+# Read from the paper's Fig. 3 (A: live tumour cells; D: neovascular cells), by eye, so
+# about ±10 %: (day, cells).
+PAPER = {
+    "live_tumour_cells": {
+        "paper, angiogenesis": [(10, 900), (14, 900), (18, 1100), (25, 1200), (40, 2300), (60, 4200), (75, 8000)],
+        "paper, none": [(10, 850), (25, 950), (40, 1900), (50, 2600), (75, 3000)],
+    },
+    "cells_active_neovascular": {
+        "paper, angiogenesis": [(18, 20), (25, 30), (30, 40), (40, 100), (60, 320), (75, 600)],
+    },
+}
+
+
+def styles(labels):
+    """One colour per run group (the label before "-seed"), one line style per seed."""
+    groups = list(dict.fromkeys(label.split("-seed")[0] for label in labels))
+    colours = {g: plt.get_cmap("tab10")(k % 10) for k, g in enumerate(groups)}
+    dashes = {"1": "-", "2": "--", "3": ":"}
+    return {
+        label: {"color": colours[label.split("-seed")[0]], "ls": dashes.get(label.rpartition("-seed")[2], "-")}
+        for label in labels
+    }
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     runs = [a.split("=", 1) for a in sys.argv[2:]]
     data = {label: read_rows(run) for label, run in runs}
+    style = styles(list(data))
 
     # --- cells against time (Fig. 3)
     panels = [
@@ -94,12 +119,15 @@ def main():
     for ax, (column, title) in zip(axes.flat, panels):
         for label, r in data.items():
             if column in r:
-                ax.plot(r["day"], r[column], label=label, lw=1.2)
+                ax.plot(r["day"], r[column], label=label, lw=1.2, **style[label])
+        for (name, points), marker in zip(PAPER.get(column, {}).items(), ("o", "s")):
+            ax.plot(*zip(*points), marker, color="black", mfc="none", ms=5, label=name)
         ax.set_title(title, fontsize=10)
         ax.grid(alpha=0.3)
     for ax in axes[1]:
         ax.set_xlabel("day")
-    axes[0][0].legend(fontsize=8)
+    axes[0][0].legend(fontsize=7, ncol=2)
+    axes[1][1].set_yscale("symlog", linthresh=10)
     fig.tight_layout()
     fig.savefig(out / "cells.png", dpi=120)
     plt.close(fig)
@@ -107,11 +135,12 @@ def main():
     # --- shape against time
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), sharex=True)
     for label, r in data.items():
-        line = axes[0].plot(r["day"], r["extent_1_um"], label=f"{label}: longest", lw=1.2)
-        axes[0].plot(r["day"], r["extent_3_um"], ls="--", color=line[0].get_color(), lw=1.0)
-        axes[1].plot(r["day"], r["gyration_1_um"] / np.maximum(r["gyration_3_um"], 1e-9), label=label)
-        axes[2].plot(r["day"], r["normal_to_vessel_p95_um"], label=label, lw=1.2)
-    axes[0].set_title("Tumour extent along its longest (solid)\nand shortest (dashed) axis (µm)", fontsize=10)
+        colour = style[label]["color"]
+        axes[0].plot(r["day"], r["extent_1_um"], label=f"{label}: longest", lw=1.2, **style[label])
+        axes[0].plot(r["day"], r["extent_3_um"], color=colour, lw=0.8, alpha=0.5)
+        axes[1].plot(r["day"], r["gyration_1_um"] / np.maximum(r["gyration_3_um"], 1e-9), label=label, **style[label])
+        axes[2].plot(r["day"], r["normal_to_vessel_p95_um"], label=label, lw=1.2, **style[label])
+    axes[0].set_title("Tumour extent along its longest axis\nand, faint, its shortest axis (µm)", fontsize=10)
     axes[1].set_title("Elongation: radius of gyration,\nlongest / shortest axis", fontsize=10)
     axes[2].set_title("Normal cells: 95th percentile of the\ndistance to the nearest vessel (µm)", fontsize=10)
     axes[0].axhline(200, color="grey", lw=0.8, ls=":")

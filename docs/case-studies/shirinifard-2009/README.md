@@ -59,14 +59,26 @@ $E run $V/shirinifard-2009-angiogenesis-code-s1.yaml runs/B-code 30000 100 1
 $E run $P/shirinifard-2009-angiogenesis.yaml runs/B 75000 100 1
 $E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed1 75000 100 1
 $E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed2 40000 100 2
-$E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed3 30000 100 3
+$E run $V/shirinifard-2009-angiogenesis-paper-contact.yaml runs/Bp-seed3 40000 100 3
+# The same variant with another limit for active cells (and 17 faces more for inactive ones)
+for a in 90 110 120; do
+  sed -e "s/below: 100.0/below: $a.0/" -e "s/below: 117.0/below: $((a + 17)).0/" \
+      -e "s#\.\./\.\./\.\./\.\./projects#$PWD/projects#" \
+      $V/shirinifard-2009-angiogenesis-paper-contact.yaml > runs/bp$a.yaml
+done
+$E run runs/bp90.yaml runs/Bp90-seed1 33000 100 1
+$E run runs/bp90.yaml runs/Bp90-seed2 20000 100 2
+$E run runs/bp90.yaml runs/Bp90-seed3 20000 100 3
+$E run runs/bp110.yaml runs/Bp110 40000 100 1
+$E run runs/bp120.yaml runs/Bp120 30000 100 1
 ```
 
 ```bash
 # The figures and figures/summary.md of this page
 python3 docs/case-studies/shirinifard-2009/plot.py docs/case-studies/shirinifard-2009/figures \
-    A-seed1=runs/A-seed1 A-seed2=runs/A-seed2 A-seed3=runs/A-seed3 B-code=runs/B-code \
-    B=runs/B Bp-seed1=runs/Bp-seed1 Bp-seed2=runs/Bp-seed2 Bp-seed3=runs/Bp-seed3
+    A-seed1=runs/A-seed1 A-seed2=runs/A-seed2 A-seed3=runs/A-seed3 B-code=runs/B-code B=runs/B \
+    Bp90-seed1=runs/Bp90-seed1 Bp90-seed2=runs/Bp90-seed2 Bp90-seed3=runs/Bp90-seed3 \
+    Bp-seed1=runs/Bp-seed1 Bp-seed2=runs/Bp-seed2 Bp-seed3=runs/Bp-seed3 Bp110=runs/Bp110 Bp120=runs/Bp120
 ```
 
 Other subcommands: `calibrate PROJECT SNAPSHOT.tsnap MCS O_MAX...` runs the oxygen
@@ -156,8 +168,8 @@ is not in the public history) and the engine follows it:
    cells are type 4), so active neighbours never count; and the limits were set on the
    PIF, whose endothelial cells share a median of 46 faces, while the walls compact to
    86–88 within the first days, here and in CompuCell3D (to 100 there with the
-   tracker). The variant `Bp` counts active neighbours and moves the limits to the same
-   share of cells below them (stage B below).
+   tracker). The variant `Bp` counts active neighbours as the paper says and fits the
+   limit for active cells to the paper's Fig. 3D: 100 faces (stage B below).
 
 ## Stage A: without angiogenesis
 
