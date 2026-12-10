@@ -434,6 +434,25 @@ def main():
                 axs[r, col].set_ylim(0, 100)
                 axs[r, col].set_xlabel("contact time (min)")
                 axs[r, col].set_ylabel("remaining contacts (%)")
+        # The 1-h value rests on few contacts (the paper's 1-h curves fall in steps of
+        # 4-11 %, i.e. 9-27 contacts): the ten consecutive 1-h windows of each 10-h run.
+        lines += ["", "The same 60-min percentage in each of the ten consecutive 1-h windows "
+                  "of the 10-h runs (00:00–01:00, …, 09:00–10:00), and pooled over them:", "",
+                  "| Run | 60 min, per 1-h window | pooled (n) | paper (1 h) |", "|---|---|---|---|"]
+        for base in fig4:
+            for name in (base, base + "-slow"):
+                if name not in runs or (run_end(runs[name]) or 0) < START + 10 * HOUR:
+                    continue
+                eps = read_contacts(runs[name])
+                per, pooled = [], []
+                for k in range(10):
+                    d = window_durations(eps, START + k * HOUR, START + (k + 1) * HOUR)
+                    per.append(f"{remaining(d, [HOUR])[0]:.0f}")
+                    pooled.extend(d)
+                pooled = np.array(pooled)
+                lines.append(f"| {name} | {', '.join(per)} | "
+                             f"{remaining(pooled, [HOUR])[0]:.0f}% ({len(pooled)}) | "
+                             f"{PAPER['remaining_60'][(name, '1h')]}% |")
         fig.suptitle("red: 1-h window, blue: 10-h window; solid: p_retr,sp = 0.1, "
                      "dashed: p_retr,sp = 0.01", fontsize=9)
         fig.tight_layout()
