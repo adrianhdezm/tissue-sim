@@ -18,7 +18,8 @@ contacts.csv, dcs.csv, *.tsnap) and writes, into OUT_DIR:
 
 RUNS_DIR holds one directory per run, named as in the case study's README
 (no-antigen, adhesion, stop, stop-adhesion-600, stop-adhesion-500,
-stop-adhesion-600-slow, stop-adhesion-500-slow); missing runs are skipped.
+stop-adhesion-600-slow, stop-adhesion-500-slow); missing and unfinished runs are
+skipped.
 Needs numpy and matplotlib.
 """
 
@@ -187,10 +188,11 @@ def window_durations(eps, w0, w1):
 
 
 def remaining(durations, grid):
-    """Percentage of contacts lasting longer than each duration of the grid (MCS)."""
+    """Percentage of contacts lasting at least each duration of the grid (MCS); a contact
+    over the whole window counts at the window's length."""
     if len(durations) == 0:
         return np.full(len(grid), np.nan)
-    return np.array([100.0 * np.mean(durations > g) for g in grid])
+    return np.array([100.0 * np.mean(durations >= g) for g in grid])
 
 
 def intercontact(eps, w0, w1):
@@ -244,7 +246,8 @@ def main():
     out, runs_dir = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     data = out / "data"
-    runs = {p.name: p for p in sorted(runs_dir.iterdir()) if (p / "tracks.csv").exists()}
+    # Finished runs only: open contacts are written at the end of a run.
+    runs = {p.name: p for p in sorted(runs_dir.iterdir()) if (p / "done.json").exists()}
     lines = ["# Beltman et al. (2007): results of the reproduction", ""]
     vbins = np.arange(0, 41, 1.0)
     abins = np.arange(0, 181, 5.0)
@@ -362,7 +365,7 @@ def main():
             lines.append(
                 f"| {name} | {v.mean():.1f} ({PAPER['velocity'][name]}) | {ang.mean():.1f}°"
                 f" ({PAPER['angle'][name]}°) | {m:.0f} | {remaining(dur, [1800])[0]:.0f}%"
-                f" | {remaining(dur, [3599])[0]:.0f}% (n = {len(dur)}) |")
+                f" | {remaining(dur, [HOUR])[0]:.0f}% (n = {len(dur)}) |")
         axs[-1, 0].set_xlabel("velocity (µm/min)")
         axs[-1, 1].set_xlabel("turning angle (deg)")
         fig.tight_layout()
@@ -403,7 +406,7 @@ def main():
                 d1 = window_durations(eps, START, START + HOUR)
                 g1 = np.arange(0, HOUR + 1, 20)
                 axs[0, col].plot(g1 / 60, remaining(d1, g1), "r" + style)
-                cells = [f"{remaining(d1, [HOUR - 1])[0]:.0f}%"
+                cells = [f"{remaining(d1, [HOUR])[0]:.0f}%"
                          f" ({PAPER['remaining_60'][(name, '1h')]})"]
                 n10 = "—"
                 if end >= START + 10 * HOUR:
@@ -414,9 +417,9 @@ def main():
                     axs[1, col].plot(g10 / 60, r10, "b" + style)
                     write_csv(data / f"fig4_{name}_10h.csv", ["contact_time_s", "remaining_percent"],
                               zip(g10, r10.round(3)))
-                    cells += [f"{remaining(d10, [HOUR - 1])[0]:.0f}%"
+                    cells += [f"{remaining(d10, [HOUR])[0]:.0f}%"
                               f" ({PAPER['remaining_60'][(name, '10h')]})",
-                              f"{remaining(d10, [10 * HOUR - 1])[0]:.0f}%"
+                              f"{remaining(d10, [10 * HOUR])[0]:.0f}%"
                               f" ({PAPER['remaining_600'][name]})"]
                     n10 = str(len(d10))
                 else:
