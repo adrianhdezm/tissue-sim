@@ -24,6 +24,7 @@
 //!   measured copy): the step counter, then the steppables in list order.
 
 pub(crate) mod fields;
+pub(crate) mod motility;
 pub(crate) mod steppables;
 pub(crate) mod terms;
 pub(crate) mod watchers;
@@ -40,7 +41,7 @@ use crate::reaction_diffusion::ReactionDiffusion;
 
 use steppables::{CellEditor, Condition, FieldRef, RandomTransition, Step, Steppable, Transition};
 use terms::{Constraint, EnergyTerm, Term};
-use watchers::{CentreTracker, LinkTracker, SurfaceTracker, Trackers};
+use watchers::{CentreTracker, ContactTracker, LinkTracker, SurfaceTracker, Trackers};
 
 /// State shared by the parts of a model: geometry, domain, fields and per-cell
 /// bookkeeping. Parts communicate only through it.
@@ -91,6 +92,10 @@ pub(crate) struct World {
     pub links: Vec<Vec<u32>>,
     /// Links removed for being too long.
     pub ruptured_links: u64,
+    /// Persistent motility and stop signals (`None` without `persistence`).
+    pub polarity: Option<motility::Polarity>,
+    /// Actin bundles (`None` without `dendrites`).
+    pub dendrites: Option<motility::Dendrites>,
 }
 
 impl World {
@@ -151,6 +156,10 @@ pub(crate) struct Model {
     /// Indices into the bond list of the face neighbours (empty: all bonds), when the
     /// links follow CompuCell3D's `PlasticityTracker` (`links.update: compucell3d`).
     link_faces: Option<Vec<u8>>,
+    /// Face indices, receivers and senders of the stop-signal contacts.
+    stop_contacts: Option<(Vec<u8>, [bool; CellType::MAX], [bool; CellType::MAX])>,
+    /// Types whose centres the immune-cell parts need (`None` when no part needs them).
+    centre_types: Option<[bool; CellType::MAX]>,
 }
 
 impl Model {
@@ -191,6 +200,8 @@ impl Model {
             surface_base: [0.0; CellType::MAX],
             links: Vec::new(),
             ruptured_links: 0,
+            polarity: None,
+            dendrites: None,
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -471,6 +482,92 @@ impl Model {
                     .collect(),
             ));
         }
+        let grid = motility::Grid::new([sim.width, sim.height, sim.depth], sim.boundary_condition);
+        let faces = || {
+            let dim = sim.geometry().dim();
+            let bonds = crate::neighborhood::offsets(dim, sim.bond_order());
+            if sim.bond_order() == 1 {
+                Vec::new()
+            } else {
+                crate::neighborhood::offsets(dim, 1)
+                    .iter()
+                    .map(|o| bonds.iter().position(|b| b == o).expect("subset") as u8)
+                    .collect()
+            }
+        };
+        let mut stop_contacts = None;
+        let mut centre_types: Option<[bool; CellType::MAX]> = None;
+        let mut add_centres = |m: &[bool; CellType::MAX]| {
+            let c = centre_types.get_or_insert([false; CellType::MAX]);
+            for t in 0..CellType::MAX {
+                c[t] |= m[t];
+            }
+        };
+        if !sim.frozen.is_empty() {
+            constraints.push(Constraint::Frozen(mask(&sim.frozen)));
+        }
+        if let Some(p) = &sim.persistence {
+            let persistent = mask(&p.types);
+            add_centres(&persistent);
+            let receivers = p
+                .stop
+                .as_ref()
+                .map_or([false; CellType::MAX], |s| mask(&s.types));
+            if let Some(stop) = &p.stop {
+                stop_contacts = Some((faces(), receivers, mask(&stop.by)));
+            }
+            world.polarity = Some(motility::Polarity {
+                grid,
+                persistent,
+                max: p.max_propensity,
+                decay: p.decay,
+                interval: p.interval_mcs as u64,
+                retraction: p.retraction,
+                receivers,
+                direction: Vec::new(),
+                mu: Vec::new(),
+                propensity: Vec::new(),
+                stopped: Vec::new(),
+                reference: Vec::new(),
+            });
+            terms.push(Term::Persistence);
+            steps.push(Step::Persistence);
+        }
+        if let Some(d) = &sim.dendrites {
+            let dendritic = mask(&d.types);
+            let anchored = d.anchor == crate::motility::DendriteAnchor::Initial;
+            if !anchored {
+                add_centres(&dendritic);
+            }
+            world.dendrites = Some(motility::Dendrites {
+                grid,
+                dendritic,
+                bundles: d.bundles,
+                energy: d.extension_energy,
+                max_growth: d.max_growth_mcs,
+                max_failures: d.max_failures,
+                retraction: d.retraction_probability,
+                stops: mask(&d.stop_types),
+                anchored,
+                half_width: d.start_half_width,
+                contact: d.contact.as_ref().map(|c| {
+                    let sensing = if c.types.is_empty() {
+                        dendritic
+                    } else {
+                        mask(&c.types)
+                    };
+                    (mask(&c.with), sensing, c.retraction_probability, c.reach)
+                }),
+                cells: Vec::new(),
+                anchors: Vec::new(),
+                state: Vec::new(),
+                count: vec![0; sim.geometry().len()],
+                near: vec![0; sim.geometry().len()],
+            });
+            constraints.push(Constraint::Dendrites);
+            terms.push(Term::Dendrites);
+            steps.push(Step::Dendrites);
+        }
         let linked = sim.links.as_ref().map(|l| mask(&l.types));
         if linked.is_some() && link_faces.is_none() {
             world.links = vec![Vec::new(); cells.len()];
@@ -487,6 +584,8 @@ impl Model {
             surface_select,
             linked,
             link_faces,
+            stop_contacts,
+            centre_types,
         };
         model.reset_targets(cells);
         Some(model)
@@ -548,6 +647,12 @@ impl Model {
                 w.u32(b);
             }
         }
+        if let Some(p) = &x.polarity {
+            p.write(w);
+        }
+        if let Some(d) = &x.dendrites {
+            d.write(w);
+        }
     }
 
     /// Reads what [`Model::write_checkpoint`] wrote.
@@ -590,6 +695,13 @@ impl Model {
                 (0..k).map(|_| r.u32()).collect()
             })
             .collect::<crate::error::Result<_>>()?;
+        if let Some(p) = &mut x.polarity {
+            p.read(r)?;
+        }
+        if let Some(d) = &mut x.dendrites {
+            let sites = d.count.len();
+            d.read(r, sites)?;
+        }
         Ok(())
     }
 
@@ -622,13 +734,18 @@ impl Model {
                 self.world.links.clone(),
             ));
         }
+        let l = &state.lattice;
+        let dims = [l.width(), l.height(), l.depth()];
+        let b = self.world.boundary;
+        let periodic =
+            [0, 1, 2].map(|a| b.axis(a) == crate::neighborhood::BoundaryCondition::Periodic);
         if self.linked.is_some() || self.steps.iter().any(|s| matches!(s, Step::Behaviour(_))) {
-            let l = &state.lattice;
-            let b = self.world.boundary;
-            trackers.centre = Some(CentreTracker::new(
-                [l.width(), l.height(), l.depth()],
-                [0, 1, 2].map(|a| b.axis(a) == crate::neighborhood::BoundaryCondition::Periodic),
-            ));
+            trackers.centre = Some(CentreTracker::new(dims, periodic));
+        } else if let Some(only) = self.centre_types {
+            trackers.centre = Some(CentreTracker::of_types(dims, periodic, only));
+        }
+        if let Some((faces, receivers, senders)) = &self.stop_contacts {
+            trackers.contacts = Some(ContactTracker::new(faces.clone(), *receivers, *senders));
         }
         trackers.rebuild(&state.lattice, &state.cells, &state.neighbors);
         trackers
@@ -665,6 +782,12 @@ impl Model {
         }
         if let Some(rd) = &mut self.world.rd {
             rd.perturb(rng);
+        }
+        if let Some(p) = &mut self.world.polarity {
+            p.begin(state, rng);
+        }
+        if let Some(d) = &mut self.world.dendrites {
+            d.begin(state);
         }
     }
 
@@ -889,6 +1012,24 @@ impl Model {
                 m.push("ruptured_links", w.ruptured_links as f64);
             }
         }
+        if let Some(p) = &w.polarity {
+            let (mut n, mut sum, mut stopped) = (0u64, 0.0, 0u64);
+            for id in cells.ids() {
+                if p.persistent[cells.cell_type(id).index()] && cells.area(id) > 0 {
+                    let i = id.index();
+                    n += 1;
+                    sum += p.propensity.get(i).copied().unwrap_or(0.0);
+                    stopped += p.stopped.get(i).copied().unwrap_or(false) as u64;
+                }
+            }
+            m.push("propensity_mean", if n > 0 { sum / n as f64 } else { 0.0 });
+            m.push("stopped_cells", stopped as f64);
+        }
+        if let Some(d) = &w.dendrites {
+            let (sites, growing) = d.totals();
+            m.push("bundle_sites", sites as f64);
+            m.push("growing_bundles", growing as f64);
+        }
         for f in &w.fields {
             let (mut sum, mut min, mut max) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
             let (mut medium_sum, mut medium_n) = (0.0, 0u64);
@@ -973,6 +1114,12 @@ impl Model {
         {
             return Err(format!("site {s} outside the domain is occupied by a cell"));
         }
+        if let Some(p) = &w.polarity {
+            p.verify()?;
+        }
+        if let Some(d) = &w.dendrites {
+            d.verify(lattice)?;
+        }
         if w.rd.as_ref().is_some_and(|rd| !rd.is_finite())
             || w.sam.iter().any(|x| !x.is_finite())
             || w.fields
@@ -1002,6 +1149,12 @@ impl Model {
                 write(&(a as u32).to_le_bytes());
                 write(&b.to_le_bytes());
             }
+        }
+        if let Some(p) = &w.polarity {
+            p.hash_into(write);
+        }
+        if let Some(d) = &w.dendrites {
+            d.hash_into(write);
         }
         if self.morphogenesis.is_none() {
             return;
@@ -1060,9 +1213,12 @@ impl Coupling for ModelCoupling<'_> {
     const ACTIVE: bool = true;
 
     #[inline]
-    fn allows(&self, site: usize) -> bool {
+    fn allows(&self, state: &State, site: usize, old: CellId, new: CellId) -> bool {
         let world = &self.model.world;
-        self.model.constraints.iter().all(|c| c.allows(world, site))
+        self.model
+            .constraints
+            .iter()
+            .all(|c| c.allows(world, state, site, old, new))
     }
 
     #[inline]
