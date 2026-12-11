@@ -4,15 +4,18 @@
 Reads the run directories written by `examples/beltman_2007.rs` (tracks.csv,
 contacts.csv, dcs.csv, *.tsnap) and writes, into OUT_DIR:
 
-* fig1.png        — Fig. 1c–f: tracks, mean displacement, velocities, contact durations
-                    without antigen;
-* fig2.png        — Fig. 2a: turning angles without antigen;
-* fig3.png        — Fig. 3a–d: the four combinations of stop signals and adhesion;
-* fig4.png        — Fig. 4a–c: retraction speed and the length of the measurement window;
-* snapshots.png   — Fig. 1a–b: antigen-bearing DCs in 3D, and a top view of specific
-                    T cells and antigen-bearing DCs;
-* summary.md      — every number compared with the paper;
-* data/*.csv      — the curves of the figures.
+* figures/fig1.png       — Fig. 1c–f: tracks, mean displacement, velocities, contact
+                           durations without antigen;
+* figures/fig2.png       — Fig. 2a: turning angles without antigen;
+* figures/fig3ab.png,
+  figures/fig3cd.png     — Fig. 3a–d: the four combinations of stop signals and adhesion;
+* figures/fig4ab.png,
+  figures/fig4c.png      — Fig. 4a–c: retraction speed, length of the measurement window,
+                           contact and intercontact times over 2.5 days;
+* figures/snapshots.png  — Fig. 1a–b: antigen-bearing DCs in 3D, and a top view of
+                           specific T cells and antigen-bearing DCs;
+* figures/summary.md     — every number compared with the paper;
+* data/*.csv             — the curves of the figures.
 
     python3 analyze.py OUT_DIR RUNS_DIR
 
@@ -246,6 +249,8 @@ def main():
     out, runs_dir = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     data = out / "data"
+    figs = out / "figures"
+    figs.mkdir(parents=True, exist_ok=True)
     # Finished runs only: open contacts are written at the end of a run.
     runs = {p.name: p for p in sorted(runs_dir.iterdir()) if (p / "done.json").exists()}
     lines = ["# Beltman et al. (2007): results of the reproduction", ""]
@@ -294,7 +299,7 @@ def main():
         ax.set_xlim(0, 15)
         ax.set_title(f"f  T cell–DC contacts (n = {len(dur)})")
         fig.tight_layout()
-        fig.savefig(out / "fig1.png", dpi=120)
+        fig.savefig(figs / "fig1.png", dpi=120)
         plt.close(fig)
         write_csv(data / "fig1d_displacement.csv", ["lag_s", "mean_displacement_um", "msd_um2"],
                   zip(lags, md.round(4), msd.round(3)))
@@ -309,7 +314,7 @@ def main():
         cosm = np.mean(np.cos(np.radians(ang)))
         ax.set_title(f"in silico: mean {ang.mean():.1f}° (paper 28.7°), ⟨cos⟩ {cosm:.2f}")
         fig.tight_layout()
-        fig.savefig(out / "fig2.png", dpi=120)
+        fig.savefig(figs / "fig2.png", dpi=120)
         plt.close(fig)
 
         long = max((d for d in dur), default=0) / 60
@@ -369,7 +374,7 @@ def main():
         axs[-1, 0].set_xlabel("velocity (µm/min)")
         axs[-1, 1].set_xlabel("turning angle (deg)")
         fig.tight_layout()
-        fig.savefig(out / "fig3cd.png", dpi=120)
+        fig.savefig(figs / "fig3cd.png", dpi=120)
         plt.close(fig)
         ax_a.set_xlabel("square root of time (min$^{1/2}$)")
         ax_a.set_ylabel("mean displacement (µm)")
@@ -383,7 +388,7 @@ def main():
         ax_b.set_ylim(0, 100)
         ax_b.set_title("b  specific T cell–agDC contacts")
         fig_a.tight_layout()
-        fig_a.savefig(out / "fig3ab.png", dpi=120)
+        fig_a.savefig(figs / "fig3ab.png", dpi=120)
         plt.close(fig_a)
         lines.append("")
 
@@ -456,7 +461,7 @@ def main():
         fig.suptitle("red: 1-h window, blue: 10-h window; solid: p_retr,sp = 0.1, "
                      "dashed: p_retr,sp = 0.01", fontsize=9)
         fig.tight_layout()
-        fig.savefig(out / "fig4ab.png", dpi=120)
+        fig.savefig(figs / "fig4ab.png", dpi=120)
         plt.close(fig)
         lines.append("")
 
@@ -476,7 +481,7 @@ def main():
             ax.set_ylabel("relative frequency")
             ax.set_title(f"mean {x.mean():.1f} min (paper {paper}), n = {len(x)}")
         fig.tight_layout()
-        fig.savefig(out / "fig4c.png", dpi=120)
+        fig.savefig(figs / "fig4c.png", dpi=120)
         plt.close(fig)
         hours = (end - START) / 3600
         lines += ["## Contact and intercontact times over a long run (Fig. 4c)", "",
@@ -508,8 +513,8 @@ def main():
                   "(the paper: about 1800 µm², in vivo 1800–2400 µm²).", "",
                   "| Run | Mean volume (µm³) | Mean surface (µm²) |", "|---|---|---|", *rows, ""]
 
-    (out / "summary.md").write_text("\n".join(lines) + "\n")
-    snapshots(out, runs)
+    (figs / "summary.md").write_text("\n".join(lines) + "\n")
+    snapshots(figs, runs)
 
 
 def snapshots(out, runs):
