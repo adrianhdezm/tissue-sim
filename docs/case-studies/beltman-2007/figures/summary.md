@@ -32,6 +32,7 @@ Specific T cell–agDC contacts lasting 60 min (percentage), in a 1-h window (th
 
 | Run | 1 h: 60 min (paper) | 10 h: 60 min (paper) | 10 h: 600 min (paper) | n (1 h, 10 h) |
 |---|---|---|---|---|
+| stop-adhesion-500 | 16% (40) | 12% (24) | 0% (0) | 56, 432 |
 | stop-adhesion-600 | 58% (89) | 18% (22) | 0% (4) | 31, 203 |
 | stop-adhesion-600-slow | 71% (96) | 46% (43) | 17% (26) | 28, 52 |
 
@@ -39,6 +40,7 @@ The same 60-min percentage in each of the ten consecutive 1-h windows of the 10-
 
 | Run | 60 min, per 1-h window | pooled (n) | paper (1 h) |
 |---|---|---|---|
+| stop-adhesion-500 | 16, 25, 27, 20, 21, 20, 16, 26, 31, 37 | 23% (453) | 40% |
 | stop-adhesion-600 | 58, 60, 40, 62, 56, 38, 53, 75, 51, 63 | 54% (325) | 89% |
 | stop-adhesion-600-slow | 71, 96, 96, 96, 86, 93, 100, 82, 93, 92 | 90% (269) | 96% |
 
@@ -51,6 +53,7 @@ Surface: face neighbour pairs joining a DC to another cell or the ECM (the paper
 | adhesion | 1406 | 1800 |
 | no-antigen | 1406 | 1799 |
 | stop | 1406 | 1799 |
+| stop-adhesion-500 | 1406 | 1799 |
 | stop-adhesion-600 | 1406 | 1800 |
 | stop-adhesion-600-slow | 1406 | 1797 |
 
