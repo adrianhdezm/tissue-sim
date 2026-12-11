@@ -180,7 +180,7 @@ The parts that exist, with the project block that switches each on:
 | `Step::Death` | steppable | `death` | dying types lose target volume each MCS, with no floor unless one is set (as in CompuCell3D) |
 | `Step::Division` | steppable | `cell_behaviour.division` | division above a volume: breadth-first, through the long axis or through a random plane |
 | `Step::Ruptures` | steppable | `links` (`update: fixed`) | removes links longer than `max_length` |
-| `Step::Persistence` | steppable | `persistence` | polarity and propensity updates every `interval_mcs`, then the stop signals |
+| `Step::Persistence` | steppable | `persistence` | polarity and propensity updates every `interval_mcs`, then the stop signals (every MCS, or only at the updates with `stop.at_updates`) |
 | `Step::Dendrites` | steppable | `dendrites` | starts, extends and retracts every bundle |
 
 The steppables run in this order: fields, then the morphogenesis steps, behaviour,

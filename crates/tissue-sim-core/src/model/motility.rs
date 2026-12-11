@@ -204,6 +204,10 @@ pub(crate) struct Polarity {
     pub retraction: bool,
     /// Types that receive stop signals (all false without stop signals).
     pub receivers: [bool; CellType::MAX],
+    /// Whether the stop signals are checked only at the polarity updates.
+    pub at_updates: bool,
+    /// Whether a copy into a stopped cell skips the retraction term of the losing cell.
+    pub passive: bool,
     /// Unit polarity of each cell (zero until set).
     pub direction: Vec<[f64; 3]>,
     /// μ from the turning rule.
@@ -277,7 +281,13 @@ impl Polarity {
                 self.turn(i, d);
                 self.reference[i] = c;
             }
-            if self.receivers[t] {
+            if self.receivers[t] && self.at_updates {
+                // Stopped from an update with a contact to the first without one; the
+                // update above has already set the polarity and μ it moves on with.
+                if update {
+                    self.stopped[i] = contacts.is_some_and(|k| k.get(id) > 0);
+                }
+            } else if self.receivers[t] {
                 let touching = contacts.is_some_and(|k| k.get(id) > 0);
                 if touching {
                     self.stopped[i] = true;
@@ -292,14 +302,19 @@ impl Polarity {
     }
 
     /// ΔH = −μ cos α of extending `new` into `site` (currently `old`), plus μ cos α of
-    /// `old` with `retraction`.
+    /// `old` with `retraction` (unless `new` is a stopped cell and stopped cells are
+    /// passive).
     #[inline]
     pub fn delta(&self, state: &State, site: usize, old: CellId, new: CellId) -> f64 {
         let e = -self.cos_term(state, site, new);
-        if self.retraction {
-            e + self.cos_term(state, site, old)
-        } else {
+        if !self.retraction
+            || (self.passive
+                && !new.is_medium()
+                && self.stopped.get(new.index()).copied().unwrap_or(false))
+        {
             e
+        } else {
+            e + self.cos_term(state, site, old)
         }
     }
 

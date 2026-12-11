@@ -693,7 +693,7 @@ Cell ids follow that order. The cells then grow to their targets in the run itse
 ### 17.3 Persistent motility and stop signals
 
 `persistence: {types, max_propensity, decay, interval_mcs, retraction, stop: {types,
-by}}`. Each cell σ of a listed type has a unit polarity p_σ and a propensity μ_σ. A copy
+by, at_updates, passive}}`. Each cell σ of a listed type has a unit polarity p_σ and a propensity μ_σ. A copy
 of σ into site s adds
 
   ΔH = −μ_σ cos α,  cos α = p_σ · (x_s − c_σ) / |x_s − c_σ|,
@@ -711,7 +711,12 @@ and the previous polarity; a zero displacement changes nothing.
 Stop signals: a cell of a `stop.types` type that shares at least one face (a pair of
 first-order neighbours) with a cell of a `stop.by` type has μ = 0 in the term, checked
 at the end of every MCS. When that contact ends, the update above is applied at once
-to the displacement since the last update. Observables: `propensity_mean` (over the
+to the displacement since the last update. With `at_updates: true` the contact is
+checked only at the end of the MCS of a polarity update (t mod Δt = 0): a stopped cell
+stays stopped until the next update, and a cell that loses its contact is released with
+that update. With `passive: true` (needs `retraction`), a copy that gives a site of any
+cell τ to a stopped cell σ adds only −μ_σ cos α_σ = 0, without τ's retraction term: a
+stopped cell does not pull at its neighbours' rears. Observables: `propensity_mean` (over the
 persistent cells) and `stopped_cells`.
 
 ### 17.4 Dendrites

@@ -524,6 +524,8 @@ impl Model {
                 interval: p.interval_mcs as u64,
                 retraction: p.retraction,
                 receivers,
+                at_updates: p.stop.as_ref().is_some_and(|s| s.at_updates),
+                passive: p.stop.as_ref().is_some_and(|s| s.passive),
                 direction: Vec::new(),
                 mu: Vec::new(),
                 propensity: Vec::new(),

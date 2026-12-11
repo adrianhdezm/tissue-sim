@@ -72,6 +72,8 @@ A 3D Cellular Potts model of the T-cell area of a lymph node:
 | a dendrite contacting a specific T cell | a site of a listed type within Chebyshev distance 2 of a bundle site, i.e. touching the 3×3 tube the bundle keeps |
 | the start of a new bundle | a uniformly drawn site of the 5³ cube that belongs to the DC, up to 125 draws per MCS; the bundle waits a step if none |
 | μ during a stop | polarity updates continue every Δt; μ is 0 while in contact |
+| when a contact stops or releases a cell | at the 20-s updates only, when the paper registers contacts (`stop.at_updates`). Checked every MCS, contacts held by a few face pairs flicker on and off and the T cell restarts in between |
+| a stopped cell and its neighbours' retraction | a copy giving a site to a stopped cell carries no retraction term of the cell losing it (`stop.passive`). Otherwise migrating T cells' rears pull stopped T cells along with the crowd at ~3 µm/min and long contacts peel off (−600: 59% of first-hour contacts ≥ 6 min instead of 89%); in the paper's extension-only Eq. 2 no such pull exists. With both readings −600 gives 86% |
 | extensions and retractions | the persistence term applies to both cells of a copy: −μ cos α for a T cell gaining the site and +μ cos α for a T cell losing it (`retraction: true`). Eq. 2 can be read as extensions only, but then the cells move at 3.5 µm/min (paper: 10.1); with retractions they move at 9–10 µm/min with the paper's turning angles (calibration in the case study) |
 | ΔH counting | each bond once, as everywhere in TissueSim (the paper's double sum over ordered pairs would double J; its C code is not public) |
 | rods overlapping | each rod is a frozen cell; a site claimed by an earlier rod stays with it |
@@ -89,7 +91,7 @@ exactly as before (golden digests unchanged).
    Built from the seed, with no equilibration; like a PIF layout, the types are given.
 3. **`persistence`**: types, `max_propensity` (μ_max), `decay` (ρ), `interval_mcs`
    (Δt), `retraction` (whether the cell losing a site also counts), and an optional
-   `stop: {types, by}`. A `Term::Persistence` and a
+   `stop: {types, by, at_updates, passive}`. A `Term::Persistence` and a
    `Step::Persistence`; a `ContactTracker` watcher counts, for each cell of a receiving
    type, its face bonds with cells of the signalling types.
 4. **`dendrites`**: types, `bundles`, `extension_energy`, `max_growth_mcs`,

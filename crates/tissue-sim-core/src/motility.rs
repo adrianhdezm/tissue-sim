@@ -63,6 +63,17 @@ pub struct StopSignalConfig {
     pub types: Vec<String>,
     /// The signalling types.
     pub by: Vec<String>,
+    /// Whether contacts are checked only at the polarity updates (every `interval_mcs`)
+    /// instead of every MCS: a cell is stopped from an update at which it touches a
+    /// signalling cell to the first update at which it does not, and then moves on with
+    /// the polarity and μ that update gave it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub at_updates: bool,
+    /// Whether a stopped cell is passive under [`PersistenceConfig::retraction`]: a copy
+    /// that gives a site to a stopped cell adds no +μ cos α for the cell losing it, so
+    /// migrating neighbours do not draw a stopped cell along behind them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub passive: bool,
 }
 
 /// Where new actin bundles start.
@@ -306,6 +317,12 @@ pub(crate) fn validate(sim: &SimulationConfig) -> Result<()> {
                 ));
             }
             type_mask(&types, "persistence.stop.by", &stop.by)?;
+            if stop.passive && !p.retraction {
+                return Err(SimulationError::invalid(
+                    "persistence.stop.passive",
+                    "needs `persistence.retraction`",
+                ));
+            }
         }
     }
     if let Some(d) = &sim.dendrites {

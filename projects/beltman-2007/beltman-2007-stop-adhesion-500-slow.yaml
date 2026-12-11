@@ -77,7 +77,14 @@ simulation:
     max_propensity: 6000.0         # [P] μ_max
     decay: 3.0                     # [P] ρ
     interval_mcs: 20               # [P] Δt = 20 s
-    stop: {types: [st], by: [agdc]}  # [P] stop signals from agDCs to specific T cells
+    stop:                          # [P] stop signals from agDCs to specific T cells
+      types: [st]
+      by: [agdc]
+      at_updates: true             # [I] contacts are checked at the 20-s polarity updates,
+                                   # when the paper registers them
+      passive: true                # [I] a stopped cell is not drawn along by the rear
+                                   # retraction of migrating neighbours (it would be under
+                                   # the paper's extension-only term)
     retraction: true               # [I] the term also favours retraction at the rear (§2 of the plan):
                                    # with extensions only, T cells crawl at 3.5 µm/min, not 10.1
   dendrites:

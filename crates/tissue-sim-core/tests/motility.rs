@@ -45,7 +45,8 @@ simulation:
 const ALL: &str = r#"
   persistence:
     types: [nst, st]
-    stop: {types: [st], by: [agdc]}
+    retraction: true
+    stop: {types: [st], by: [agdc], at_updates: true, passive: true}
   dendrites:
     types: [dc, agdc]
     bundles: 10
@@ -202,6 +203,45 @@ fn stop_signals_silence_receivers_in_contact() {
 }
 
 #[test]
+fn stop_signals_at_updates_change_only_at_updates() {
+    let p = project(
+        "  persistence:\n    types: [nst, st]\n    interval_mcs: 10\n    \
+         stop: {types: [nst, st], by: [dc, agdc], at_updates: true}\n",
+    );
+    let mut sim = Simulation::new(p.simulation).unwrap();
+    let mut changes = std::collections::BTreeSet::new();
+    let mut last = None;
+    for t in 1..=60u32 {
+        sim.run(1);
+        let stopped = sim.biology().unwrap().get("stopped_cells").unwrap();
+        if last.is_some_and(|l| l != stopped) {
+            changes.insert(t % 10);
+        }
+        last = Some(stopped);
+    }
+    assert!(!changes.is_empty(), "the stopped count never changed");
+    assert_eq!(
+        changes.len(),
+        1,
+        "changes at residues {changes:?} of the interval"
+    );
+}
+
+#[test]
+fn passive_stopped_cells_change_the_dynamics() {
+    let run = |passive: bool| {
+        let p = project(&format!(
+            "  persistence:\n    types: [nst, st]\n    retraction: true\n    \
+             stop: {{types: [nst, st], by: [dc, agdc], passive: {passive}}}\n"
+        ));
+        let mut sim = Simulation::new(p.simulation).unwrap();
+        sim.run(30);
+        sim.state_hash()
+    };
+    assert_ne!(run(false), run(true));
+}
+
+#[test]
 fn projects_round_trip_through_yaml() {
     let p = project(ALL);
     let again = Project::from_yaml(&p.to_yaml()).unwrap();
@@ -226,6 +266,10 @@ fn bad_blocks_are_rejected() {
         (
             "  persistence:\n    types: [nst]\n    interval_mcs: 0\n",
             "persistence.interval_mcs",
+        ),
+        (
+            "  persistence:\n    types: [nst, st]\n    stop: {types: [st], by: [agdc], passive: true}\n",
+            "persistence.stop.passive",
         ),
         (
             "  dendrites:\n    types: [dc]\n    stop_types: [dc]\n",
