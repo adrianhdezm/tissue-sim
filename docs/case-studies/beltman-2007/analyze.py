@@ -23,8 +23,8 @@ contacts.csv, dcs.csv, *.tsnap) and writes, into OUT_DIR:
 
 RUNS_DIR holds one directory per run, named as in the case study's README
 (no-antigen, adhesion, stop, stop-adhesion-600, stop-adhesion-500,
-stop-adhesion-600-slow, stop-adhesion-500-slow); missing and unfinished runs are
-skipped.
+stop-adhesion-600-slow, stop-adhesion-500-slow, and the Fig. 4 runs with seeds 2 and
+3 as NAME-seed2, NAME-seed3); missing and unfinished runs are skipped.
 Needs numpy and matplotlib.
 """
 
@@ -464,6 +464,32 @@ def main():
                 lines.append(f"| {name} | {', '.join(per)} | "
                              f"{remaining(pooled, [HOUR])[0]:.0f}% ({len(pooled)}) | "
                              f"{PAPER['remaining_60'][(name, '1h')]}% |")
+        # Seed 1 against seeds 2 and 3 (NAME-seedN): how much one run of 30 specific T
+        # cells varies.
+        lines += ["", "Seeds 1–3 (60 min in the 1-h window; 60 and 600 min in the 10-h "
+                  "window), their mean, and the paper:", "",
+                  "| Run | 1 h: 60 min | 10 h: 60 min | 10 h: 600 min | mean (1 h; 10 h) | paper |",
+                  "|---|---|---|---|---|---|"]
+        for base in fig4:
+            for name in (base, base + "-slow"):
+                seeds = [runs.get(name)] + [runs.get(f"{name}-seed{k}") for k in (2, 3)]
+                seeds = [r for r in seeds if r and (run_end(r) or 0) >= START + 10 * HOUR]
+                if len(seeds) < 2:
+                    continue
+                vals = []
+                for r in seeds:
+                    eps = read_contacts(r)
+                    d1 = window_durations(eps, START, START + HOUR)
+                    d10 = window_durations(eps, START, START + 10 * HOUR)
+                    vals.append((remaining(d1, [HOUR])[0], *remaining(d10, [HOUR, 10 * HOUR])))
+                vals = np.array(vals)
+                col = lambda k: ", ".join(f"{v:.0f}" for v in vals[:, k])  # noqa: E731
+                m = vals.mean(axis=0)
+                lines.append(
+                    f"| {name} | {col(0)} | {col(1)} | {col(2)} | "
+                    f"{m[0]:.0f}; {m[1]:.0f}, {m[2]:.0f} | "
+                    f"{PAPER['remaining_60'][(name, '1h')]}; "
+                    f"{PAPER['remaining_60'][(name, '10h')]}, {PAPER['remaining_600'][name]} |")
         fig.suptitle("red: 1-h window, blue: 10-h window; solid: p_retr,sp = 0.1, "
                      "dashed: p_retr,sp = 0.01", fontsize=9)
         fig.tight_layout()
