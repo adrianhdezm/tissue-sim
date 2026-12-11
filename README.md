@@ -355,6 +355,22 @@ sensitivity run), sprouts, a peri-tumour network and a cylindrical tumour follow
 the paper up to day 25–30, after which the neovascular cells overgrow. A 75-day run
 takes 12 h on one core; the paper reports 7 days.
 
+## Case study: Beltman et al. (2007)
+
+[`projects/beltman-2007/`](projects/beltman-2007/) models a 100 µm cube of lymph node
+from the paper's description (its code was not published): 3530 T cells that move
+persistently, 150 dendritic cells with dendrites, and 3000 frozen rods of reticular
+network. The [case study](docs/case-studies/beltman-2007/) reproduces the T cells'
+motility (9.2 µm/min against 10.1, turning angle 27° against 29°) and their brief
+contacts with dendritic cells without antigen. It also reproduces the paper's main
+result: neither a stop signal nor strong adhesion alone makes contacts with
+antigen-bearing cells last, and the two together do. Slow dendrite retraction and
+stronger adhesion lengthen the contacts, and a longer observation window shortens the
+measured contacts, as in the paper's Fig. 4, shown next to the paper's traced curves.
+With normal retraction about half as many contacts last an hour as in the paper, and
+the cause has not been found. Two readings of the paper matter: persistence applies
+to retractions too, and J_ECM,T is 500. A 2.5-day run takes 7 h on one core.
+
 ## Known limitations
 
 * At most 15 cell types plus medium.

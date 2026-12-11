@@ -12,6 +12,8 @@ contacts.csv, dcs.csv, *.tsnap) and writes, into OUT_DIR:
 * figures/fig4ab.png,
   figures/fig4c.png      — Fig. 4a–c: retraction speed, length of the measurement window,
                            contact and intercontact times over 2.5 days;
+* figures/fig4ab-vs-paper.png — Fig. 4a, b next to the paper's curves, traced from its
+                           figure into data/paper_fig4ab.csv by digitize_fig4.py;
 * figures/snapshots.png  — Fig. 1a–b: antigen-bearing DCs in 3D, and a top view of
                            specific T cells and antigen-bearing DCs;
 * figures/summary.md     — every number compared with the paper;
@@ -396,6 +398,7 @@ def main():
     fig4 = [k for k in ("stop-adhesion-500", "stop-adhesion-600") if k in runs]
     if fig4:
         fig, axs = plt.subplots(2, 2, figsize=(10, 8), squeeze=False)
+        ours = {}
         lines += ["## Retraction speed and measurement window (Fig. 4a, b)", "",
                   "Specific T cell–agDC contacts lasting 60 min (percentage), in a 1-h window "
                   "(the first hour after 00:00) and a 10-h window (00:00–10:00); and lasting "
@@ -411,6 +414,7 @@ def main():
                 d1 = window_durations(eps, START, START + HOUR)
                 g1 = np.arange(0, HOUR + 1, 20)
                 axs[0, col].plot(g1 / 60, remaining(d1, g1), "r" + style)
+                ours[(0, col, "1h", style)] = (g1 / 60, remaining(d1, g1))
                 cells = [f"{remaining(d1, [HOUR])[0]:.0f}%"
                          f" ({PAPER['remaining_60'][(name, '1h')]})"]
                 n10 = "—"
@@ -420,6 +424,8 @@ def main():
                     r10 = remaining(d10, g10)
                     axs[0, col].plot(g1 / 60, remaining(d10, g1), "b" + style)
                     axs[1, col].plot(g10 / 60, r10, "b" + style)
+                    ours[(0, col, "10h", style)] = (g1 / 60, remaining(d10, g1))
+                    ours[(1, col, "10h", style)] = (g10 / 60, r10)
                     write_csv(data / f"fig4_{name}_10h.csv", ["contact_time_s", "remaining_percent"],
                               zip(g10, r10.round(3)))
                     cells += [f"{remaining(d10, [HOUR])[0]:.0f}%"
@@ -464,6 +470,7 @@ def main():
         fig.savefig(figs / "fig4ab.png", dpi=120)
         plt.close(fig)
         lines.append("")
+        compare_fig4(figs, ours, [base.split("-")[-1] for base in fig4])
 
     long_run = runs.get("stop-adhesion-500-slow")
     if long_run is not None and (run_end(long_run) or 0) > START + 10 * HOUR:
@@ -515,6 +522,43 @@ def main():
 
     (figs / "summary.md").write_text("\n".join(lines) + "\n")
     snapshots(figs, runs)
+
+
+def compare_fig4(figs, ours, gammas):
+    """Fig. 4a, b side by side: the paper's curves (data/paper_fig4ab.csv) and ours."""
+    path = Path(__file__).resolve().parent / "data" / "paper_fig4ab.csv"
+    if not path.exists():
+        return
+    paper = {}
+    with open(path) as f:
+        for r in csv.DictReader(f):
+            key = (r["panel"], r["gamma"].lstrip("-"), r["window"], r["retraction"])
+            paper.setdefault(key, []).append((float(r["t_min"]), float(r["percent"])))
+    style = {"normal": "-", "slow": "--"}
+    colour = {"1h": "r", "10h": "b"}
+    fig, axs = plt.subplots(2, 2 * len(gammas), figsize=(5 * len(gammas), 7), squeeze=False)
+    for col, gamma in enumerate(gammas):
+        for row, (panel, xmax) in enumerate((("a", 60), ("b", 600))):
+            left, right = axs[row, 2 * col], axs[row, 2 * col + 1]
+            for (p, g, w, rt), pts in sorted(paper.items()):
+                if p == panel and g == gamma:
+                    t, v = zip(*([(0.0, 100.0)] + pts))
+                    left.plot(t, v, colour[w] + style[rt], lw=1.2)
+            for (r, c, w, st), (t, v) in sorted(ours.items()):
+                if r == row and c == col:
+                    right.plot(t, v, colour[w] + st, lw=1.2)
+            for ax, who in ((left, "paper"), (right, "TissueSim")):
+                ax.set_title(f"{who}: γ_sT,agDC = −{gamma}", fontsize=10)
+                ax.set_xlim(0, xmax)
+                ax.set_ylim(0, 100)
+                ax.set_xlabel("contact time (min)")
+            left.set_ylabel("remaining contacts (%)")
+    fig.suptitle("Fig. 4a (top) and 4b (bottom). Red: 1-h window, blue: 10-h window; "
+                 "solid: p_retr,sp = 0.1, dashed: p_retr,sp = 0.01.\n"
+                 "Paper curves traced from its Fig. 4 (data/paper_fig4ab.csv).", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(figs / "fig4ab-vs-paper.png", dpi=120)
+    plt.close(fig)
 
 
 def snapshots(out, runs):

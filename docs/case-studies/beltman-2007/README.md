@@ -59,6 +59,9 @@ cargo run --release -p tissue-sim-core --example beltman_2007 -- \
 
 # The figures, data/ and figures/summary.md of this page (numpy, matplotlib)
 python3 docs/case-studies/beltman-2007/analyze.py docs/case-studies/beltman-2007 results/beltman-2007
+
+# The paper's Fig. 4a, b curves, traced from its PDF (numpy, Pillow, pdftoppm)
+python3 docs/case-studies/beltman-2007/digitize_fig4.py beltman_icb07.pdf
 ```
 
 The projects also run with the CLI (`tissue-sim run`) and load in the web app
@@ -137,13 +140,86 @@ open.
 
 ## Retraction speed and the observation window (Fig. 4a, b)
 
-![Fig. 4a, b](figures/fig4ab.png)
+Contacts of specific T cells with agDCs lasting 60 min (Fig. 4a) and 600 min (Fig. 4b),
+as a percentage of the contacts observed in the window: those that start and end
+inside it, and those that last the whole window (the paper's rule, Fig. 4 legend).
 
-RESULTS-FIG4
+| γ_sT,agDC | p_retr,sp | 1-h window: 60 min (paper) | 10-h window: 60 min (paper) | 10-h window: 600 min (paper) | Contacts (1 h, 10 h) |
+|---|---|---|---|---|---|
+| −500 | 0.1 | 16 % (40) | 12 % (24) | 0 % (0) | 56, 432 |
+| −500 | 0.01 | 38 % (78) | 17 % (38) | 1 % (6) | 39, 145 |
+| −600 | 0.1 | 58 % (89) | 18 % (22) | 0 % (4) | 31, 203 |
+| −600 | 0.01 | 71 % (96) | 46 % (43) | 17 % (26) | 28, 52 |
+
+The paper's curves next to ours, on the same axes:
+
+![Fig. 4a, b next to the paper](figures/fig4ab-vs-paper.png)
+
+The paper's curves are traced from its figure by
+[`digitize_fig4.py`](digitize_fig4.py) into
+[`data/paper_fig4ab.csv`](data/paper_fig4ab.csv) (accurate to about 1 %; the steep
+first minutes of the dashed curves are not traced). The paper is not in the
+repository: the script reads a PDF you provide.
+
+**The trends are reproduced.** Slow retraction of the dendrites that touch a specific
+T cell, and stronger adhesion, both lengthen the contacts; a 10-h window shows shorter
+contacts than a 1-h window, because it sees contacts end that a 1-h window counts as
+lasting the whole hour; and over 600 min almost every contact ends except with both
+slow retraction and γ = −600 (17 %; the paper: 26 %).
+
+**The levels are lower, most of all in the 1-h window.** Our contacts break more often
+in their first minutes: at γ = −600 a third of the contacts of the first hour end
+within 3 min, where the paper's 1-h curves barely fall. Beyond the first minutes the
+curves are close to the paper's in the 10-h window at γ = −600 (18 against 22 %
+with normal retraction, 46 against 43 % with slow retraction). The 1-h value rests on
+28–56 contacts, and in three of the four runs the first hour gives the lowest of the
+ten consecutive 1-h windows of the run:
+
+| γ_sT,agDC | p_retr,sp | 60 min, in each 1-h window from 00:00 to 10:00 | Pooled (contacts) | Paper (1 h) |
+|---|---|---|---|---|
+| −500 | 0.1 | 16, 25, 27, 20, 21, 20, 16, 26, 31, 37 | 23 % (453) | 40 % |
+| −500 | 0.01 | 38, 62, 70, 65, 60, 77, 72, 64, 83, 73 | 65 % (303) | 78 % |
+| −600 | 0.1 | 58, 60, 40, 62, 56, 38, 53, 75, 51, 63 | 54 % (325) | 89 % |
+| −600 | 0.01 | 71, 96, 96, 96, 86, 93, 100, 82, 93, 92 | 90 % (269) | 96 % |
+
+Pooled, slow retraction comes within 6–13 points of the paper; with normal retraction
+the contacts still end about twice as often as in the paper (23 against 40 %, 54
+against 89 %). We have not found the cause. A retraction that breaks a contact is set
+by p_retr = 0.1 and by the dendrite rules of the plan (§2), and the paper does not
+state how fast a dendrite regrows after it retracts.
+
+Our own curves, in the paper's layout:
+
+![Fig. 4a, b](figures/fig4ab.png)
 
 ## Contact and intercontact times over 2.5 days (Fig. 4c)
 
-RESULTS-FIG4C
+![Fig. 4c](figures/fig4c.png)
+
+γ_sT,agDC = −500 with slow retraction, 60 h after 00:00 (contacts as in Fig. 4a, b;
+an intercontact time is the time a specific T cell spends without contact with any
+agDC between two contacts):
+
+| Observable | Paper | Here |
+|---|---|---|
+| Mean contact time (min) | 80.0 | 102.6 (812 contacts) |
+| Contacts shorter than 10 min | ~51 % (first bar of Fig. 4c) | 57 % |
+| Contacts longer than 550 min (the end of the paper's axis) | none visible | 5.5 %, up to 28.5 h |
+| Mean contact time without them (min) | — | 58.9 |
+| Mean intercontact time (min) | 38.3 | 17.0 (832 intercontacts) |
+| Intercontacts shorter than 10 min | ~60 % (first bar of Fig. 4c) | 47 % |
+
+The shape is the paper's: half of the contacts are brief, and the rest spread over
+hours, the "large variation in contact time" of its legend. The means differ in both
+directions. Our mean contact time is longer because 5.5 % of the contacts last
+longer than the paper's axis (the bar at 550 min collects them), some for more than a
+day. Without them the mean is 59 min, below the paper's 80 min. Our intercontact
+times are half as long (median 11 min): 14 % are shorter than a minute, and a third
+of the new contacts are with the same agDC, so some of our brief contacts and short
+intercontacts come from contacts that break and form again within a minute. The paper
+does not say how it counts such breaks. The mean contact time does not drift over the
+2.5 days (106, 138, 132, 118 and 100 min for contacts that start in the first five
+10-h blocks).
 
 ## Dendritic cells
 
@@ -162,9 +238,26 @@ the rods take 17.2 %. The paper reports "approximately 5 %", but its own numbers
 
 One 100³ run takes about 0.13 s per MCS on one core (7.7 M attempts/s with the
 persistence and dendrite terms, against 15.5 M/s for the plain model on the same
-lattice): 20 min for a 1-h run (8600 MCS), 1.5 h for a 10-h run, 8 h for 2.5 days. With
+lattice): 20 min for a 1-h run (8600 MCS), 1.5 h for a 10-h run, 7 h for 2.5 days (221 000 MCS at 8.7 MCS/s). With
 four runs on four cores, the whole case study takes about 9 h.
 
 ## Summary
 
-RESULTS-SUMMARY
+| Result of the paper | Here |
+|---|---|
+| Persistent T-cell motility: speed, turning angles, displacement (Figs. 1, 2a) | Reproduced: 9.2 against 10.1 µm/min, 26.7° against 28.7°, 65 against ~70 µm after 16 min |
+| Brief T cell–DC contacts without antigen (Fig. 1f) | Reproduced: 1.2 % last 5 min (~1 %), longest 12 min (~10) |
+| DC volume and surface | Reproduced: 1406 µm³, 1800 µm² (~1800) |
+| A stop signal alone or strong adhesion alone does not give long contacts (Fig. 3) | Reproduced: no contact lasts 60 min |
+| Both together give long contacts, with slow cells that turn often (Fig. 3) | Reproduced: 58 % last 60 min; 4.5 µm/min (3.4) and 66° (80°) |
+| The stop signal alone slows the cells and raises their turning angle (Fig. 3) | Partly: 8.3 µm/min (7.7), but 33° against 47° |
+| Slow retraction and stronger adhesion lengthen contacts; a longer window shortens them (Fig. 4a, b) | Reproduced in every panel |
+| Percentage of contacts lasting 60 min (Fig. 4a) | Lower, by about half with normal retraction (23 against 40 %, 54 against 89 % over ten 1-h windows), close with slow retraction (65 against 78 %, 90 against 96 %) |
+| Contact and intercontact times over 2.5 days (Fig. 4c) | Shape reproduced (half the contacts brief, a long tail); mean contact 103 min (80), with 5.5 % of contacts beyond the paper's axis; mean intercontact 17 min (38) |
+
+TissueSim reproduces the paper's conclusions: persistent T-cell motility in a crowded
+tissue with brief scanning contacts, and long contacts only when the stop signal and
+strong adhesion act together. The model is built from the paper's description alone,
+and two of its rules are our readings (persistence also on retractions, J_ECM,T =
+500). Its contacts break more easily in their first minutes than the paper's when the
+dendrites retract at the normal rate. We have not found the cause.
