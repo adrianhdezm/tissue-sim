@@ -676,8 +676,8 @@ impl Dendrites {
         w.u64(self.cells.len() as u64);
         for k in 0..self.cells.len() {
             w.u32(self.cells[k]);
-            for a in 0..3 {
-                w.f64(self.anchors[k][a]);
+            for &x in &self.anchors[k] {
+                w.f64(x);
             }
             w.u64(self.state[k].len() as u64);
             for b in &self.state[k] {
