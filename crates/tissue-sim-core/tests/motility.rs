@@ -152,8 +152,8 @@ fn travel(extra: &str, mcs: u64) -> f64 {
             let (x, y, z) = l.coords3(s);
             let p = [x as f64, y as f64, z as f64];
             let e = acc.entry(id.get()).or_insert((p, [0.0; 3], 0.0));
-            for a in 0..3 {
-                let mut d = p[a] - e.0[a];
+            for (a, &x) in p.iter().enumerate() {
+                let mut d = x - e.0[a];
                 d -= 30.0 * (d / 30.0).round();
                 e.1[a] += d;
             }
