@@ -558,7 +558,12 @@ impl Model {
                     } else {
                         mask(&c.types)
                     };
-                    (mask(&c.with), sensing, c.retraction_probability, c.reach)
+                    (
+                        mask(&c.with),
+                        sensing,
+                        c.retraction_probability,
+                        (!c.face).then_some(c.reach),
+                    )
                 }),
                 cells: Vec::new(),
                 anchors: Vec::new(),

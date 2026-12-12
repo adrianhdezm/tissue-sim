@@ -121,6 +121,20 @@ impl Grid {
         false
     }
 
+    /// Whether `f` holds for one of the face neighbours of `site` (2·d of them).
+    #[inline]
+    pub fn any_face_neighbour(&self, site: usize, mut f: impl FnMut(usize) -> bool) -> bool {
+        let c = self.coords(site);
+        let axes = if self.three_d { 3 } else { 2 };
+        (0..axes).any(|a| {
+            [-1i64, 1].into_iter().any(|step| {
+                let mut p = c;
+                p[a] += step;
+                self.site(p).is_some_and(&mut f)
+            })
+        })
+    }
+
     /// `p − q` by the minimum image along periodic axes.
     #[inline]
     pub fn difference(&self, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
@@ -414,6 +428,15 @@ pub(crate) struct Bundle {
     pub retracting: bool,
 }
 
+/// Slow retraction on contact: (sensed types, sensing types, p_retr,sp, reach; `None`:
+/// face contacts with the bundle's membrane).
+pub(crate) type Sensing = (
+    [bool; CellType::MAX],
+    [bool; CellType::MAX],
+    f64,
+    Option<u32>,
+);
+
 /// Dendrites: configuration and state.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Dendrites {
@@ -427,8 +450,8 @@ pub(crate) struct Dendrites {
     pub stops: [bool; CellType::MAX],
     pub anchored: bool,
     pub half_width: u32,
-    /// (sensed types, sensing types, p_retr,sp, reach).
-    pub contact: Option<([bool; CellType::MAX], [bool; CellType::MAX], f64, u32)>,
+    /// Slow retraction on contact.
+    pub contact: Option<Sensing>,
     /// The dendritic cells (ids at t = 0).
     pub cells: Vec<u32>,
     /// Anchor of each (its centre at t = 0).
@@ -535,17 +558,29 @@ impl Dendrites {
         }
     }
 
-    /// Whether a site of a sensed type lies within `reach` of a site of the bundle.
+    /// Whether the bundle senses a cell of a sensed type: a site of one within `reach`
+    /// of a site of the bundle or, without `reach`, sharing a face with a site of the
+    /// dendritic cell in the box of a bundle site (the bundle's membrane).
     fn senses(&self, k: usize, b: usize, cells: &Cells, lattice: &Lattice) -> bool {
         let Some((with, _, _, reach)) = &self.contact else {
             return false;
         };
         let sites = lattice.sites();
-        self.state[k][b].sites.iter().any(|&s| {
-            self.grid.any_in_box(s as usize, *reach as i64, |n| {
-                with[cells.cell_type(sites[n]).index()]
-            })
-        })
+        let sensed = |n: usize| with[cells.cell_type(sites[n]).index()];
+        let bundle = &self.state[k][b].sites;
+        match reach {
+            Some(r) => bundle
+                .iter()
+                .any(|&s| self.grid.any_in_box(s as usize, *r as i64, sensed)),
+            None => {
+                let id = CellId::new(self.cells[k]);
+                bundle.iter().any(|&s| {
+                    self.grid.any_in_box(s as usize, 1, |q| {
+                        sites[q] == id && self.grid.any_face_neighbour(q, sensed)
+                    })
+                })
+            }
+        }
     }
 
     /// One MCS of every bundle of every dendritic cell, in order.

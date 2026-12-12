@@ -150,8 +150,10 @@ impl Default for DendritesConfig {
 }
 
 /// A retracting bundle of a cell of `types` (all dendritic types when empty) uses
-/// `retraction_probability` instead of the default while a site of a cell of one of
-/// `with` lies within Chebyshev distance `reach` of one of its sites.
+/// `retraction_probability` instead of the default while it senses a cell of one of
+/// `with`: a site of such a cell within Chebyshev distance `reach` of one of its sites,
+/// or, with `face`, a site of such a cell sharing a face with the bundle's membrane (a
+/// site of the dendritic cell in the 3^d box of one of its sites).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DendriteContactConfig {
@@ -164,6 +166,9 @@ pub struct DendriteContactConfig {
     pub retraction_probability: f64,
     /// Chebyshev distance from a bundle site.
     pub reach: u32,
+    /// Sense through face contacts with the bundle's membrane instead (`reach` unused).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub face: bool,
 }
 
 impl Default for DendriteContactConfig {
@@ -173,6 +178,7 @@ impl Default for DendriteContactConfig {
             types: Vec::new(),
             retraction_probability: 0.1,
             reach: 2,
+            face: false,
         }
     }
 }

@@ -723,7 +723,7 @@ persistent cells) and `stopped_cells`.
 
 `dendrites: {types, bundles, extension_energy, max_growth_mcs, max_failures,
 retraction_probability, stop_types, anchor, start_half_width, contact: {with, types,
-retraction_probability, reach}}`. Each cell of a listed type has `bundles` straight
+retraction_probability, reach, face}}`. Each cell of a listed type has `bundles` straight
 actin bundles. A bundle has a start site o, a direction u uniform on the sphere, and
 sites b_k = o + round(k·u) per axis (wrapped), k = 0…L−1.
 
@@ -744,8 +744,10 @@ site of B(σ) from σ is refused. (No potential either.)
   starts retracting `max_growth_mcs` MCS after it started;
 * a retracting bundle loses its last site with probability `retraction_probability`, or
   `contact.retraction_probability` for a cell of a `contact.types` type when a site of a
-  `contact.with` type lies within Chebyshev distance `reach` of one of its sites; when
-  it has lost every site it starts again at once.
+  `contact.with` type lies within Chebyshev distance `reach` of one of its sites (with
+  `face: true`, when a site of such a type shares a face with a site of B restricted to
+  this bundle: a site of the cell in the 3^d box of one of its sites, the bundle's
+  membrane); when it has lost every site it starts again at once.
 
 Observables: `bundle_sites` and `growing_bundles`.
 

@@ -242,6 +242,34 @@ fn passive_stopped_cells_change_the_dynamics() {
 }
 
 #[test]
+fn face_sensing_changes_the_dynamics() {
+    let run = |face: bool| {
+        let p = project(&ALL.replace(
+            "retraction_probability: 0.01}",
+            &format!("retraction_probability: 0.01, face: {face}}}"),
+        ));
+        assert_eq!(
+            p.simulation
+                .dendrites
+                .as_ref()
+                .unwrap()
+                .contact
+                .as_ref()
+                .unwrap()
+                .face,
+            face
+        );
+        let again = Project::from_yaml(&p.to_yaml()).unwrap();
+        assert_eq!(again, p);
+        let mut sim = Simulation::new(p.simulation).unwrap();
+        sim.run(150);
+        sim.verify_invariants().unwrap();
+        sim.state_hash()
+    };
+    assert_ne!(run(false), run(true));
+}
+
+#[test]
 fn projects_round_trip_through_yaml() {
     let p = project(ALL);
     let again = Project::from_yaml(&p.to_yaml()).unwrap();
