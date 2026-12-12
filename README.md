@@ -149,6 +149,12 @@ values; [§14](docs/mathematical-model.md#14-diffusing-fields)), `cell_behaviour
 `chemotaxis` ([§16](docs/mathematical-model.md#16-elastic-links-and-chemotaxis)).
 Their observables (cell counts per type, deaths, divisions, field means, ruptured links)
 go to `biology.csv`.
+The T-cell–dendritic-cell model of Beltman et al. (2007) adds four more blocks
+([§17](docs/mathematical-model.md#17-immune-cells-frozen-types-scattered-cells-persistence-and-dendrites-beltman-et-al-2007)):
+`frozen` types (a static reticular network), `initialization.scatter` (cubic cells on a
+grid or at random positions, and random rods), `persistence` (persistent motility from
+a polarity that follows each cell's displacement, with stop signals on contact) and
+`dendrites` (dendritic cells probing with growing and retracting actin bundles).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -163,6 +169,7 @@ The examples in [`projects/`](projects):
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
 | [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
+| [`beltman-2007/`](projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 128³) |
 | [`shirinifard-2009/`](projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. CLI only (larger than the web app's limit) |
 
 ## Web application
@@ -348,6 +355,22 @@ sensitivity run), sprouts, a peri-tumour network and a cylindrical tumour follow
 the paper up to day 25–30, after which the neovascular cells overgrow. A 75-day run
 takes 12 h on one core; the paper reports 7 days.
 
+## Case study: Beltman et al. (2007)
+
+[`projects/beltman-2007/`](projects/beltman-2007/) models a 100 µm cube of lymph node
+from the paper's description (its code was not published): 3530 T cells that move
+persistently, 150 dendritic cells with dendrites, and 3000 frozen rods of reticular
+network. The [case study](docs/case-studies/beltman-2007/) reproduces the T cells'
+motility (9.2 µm/min against 10.1, turning angle 27° against 29°) and their brief
+contacts with dendritic cells without antigen. It also reproduces the paper's main
+result: neither a stop signal nor strong adhesion alone makes contacts with
+antigen-bearing cells last, and the two together do. Slow dendrite retraction and
+stronger adhesion lengthen the contacts, and a longer observation window shortens the
+measured contacts, as in the paper's Fig. 4, shown next to the paper's traced curves.
+With normal retraction about half as many contacts last an hour as in the paper, and
+the cause has not been found. Two readings of the paper matter: persistence applies
+to retractions too, and J_ECM,T is 500. A 2.5-day run takes 7 h on one core.
+
 ## Known limitations
 
 * At most 15 cell types plus medium.
@@ -367,9 +390,7 @@ takes 12 h on one core; the paper reports 7 days.
 
 These are possible future extensions:
 
-* motility independent of the fields (a persistent random walk)
 * perimeter and connectivity constraints
-* polarity
 * other reaction–diffusion systems
 * side-by-side comparison of runs
 
@@ -377,7 +398,9 @@ Proliferation, differentiation, haptotaxis on a secreted extracellular matrix an
 reaction–diffusion fields are available through the morphogenesis block. Cell death,
 diffusing fields with secretion and uptake, growth and division read from the fields,
 elastic links and chemotaxis are available through the blocks of §13–16 of the model
-([plan](docs/plans/cell-death-and-tumour-growth.md)).
+([plan](docs/plans/cell-death-and-tumour-growth.md)). Persistent motility with a
+polarity, stop signals, frozen cells and dendrites are available through the blocks of
+§17 ([plan](docs/plans/t-cell-dc-interactions.md)).
 
 ## Documentation
 
@@ -392,6 +415,7 @@ elastic links and chemotaxis are available through the blocks of §13–16 of th
 * [Case study: Izaguirre et al. (2004)](docs/case-studies/izaguirre-2004/)
 * [Case study: Cickovski et al. (2005), the 3D limb](docs/case-studies/cickovski-2005/)
 * [Case study: Shirinifard et al. (2009), a vascular tumour](docs/case-studies/shirinifard-2009/)
+* [Case study: Beltman et al. (2007), T cells and dendritic cells](docs/case-studies/beltman-2007/)
 
 ## License
 

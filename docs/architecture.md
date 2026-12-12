@@ -25,9 +25,9 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `neighborhood` | Neighbour orders 1–4 (2D) and 1–5 (3D), per-axis `Boundaries`, and `Neighbors`: the bond list and the proposal map over one of two lookups (a precomputed table or linear offsets with a boundary shell), shared by `Arc` |
 | `hamiltonian` | `AdhesionMatrix` ((n + 1)², symmetry is validated) and the flat 16 × 16 `ContactTable` the hot loop reads without bounds checks; full H and the local ΔH |
 | `monte_carlo` | RNG helpers, the acceptance rule, a single attempt (`State::attempt`, and `attempt_with` over a `Coupling`) |
-| `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing |
+| `initialization` | Square (or `region`) tiling, homotypic equilibration (`Initializer`, which can run in batches), random typing; or the scattered cells and rods of `initialization.scatter` |
 | `simulation` | The public `Simulation`: running, time, annealed copies, invariants, state hash; read access to the model's fields (`field_names`, `field`, `field_at`) and measurements (`morphogenesis`, `biology`) |
-| `checkpoint` | (private) `Simulation::checkpoint` and `Simulation::resume`: the full state (lattice, cells, random stream, counters, per-cell targets, fields, links) as `TSCKPT01`, a u64 length, the configuration YAML, then the state. A resumed run ends in the state of the run that never stopped (`a_resumed_run_continues_exactly`). Projects with `morphogenesis` cannot be checkpointed, and the format is not stable across engine versions |
+| `checkpoint` | (private) `Simulation::checkpoint` and `Simulation::resume`: the full state (lattice, cells, random stream, counters, per-cell targets, fields, links, polarities and actin bundles) as `TSCKPT01`, a u64 length, the configuration YAML, then the state. A resumed run ends in the state of the run that never stopped (`a_resumed_run_continues_exactly`). Projects with `morphogenesis` cannot be checkpointed, and the format is not stable across engine versions |
 | `measurements` | Observables, the Crofton boundary estimator, CSV columns (generated from the type names) |
 | `snapshot` | A serialisable lattice state (`.tsnap`), its binary encoding (3D) and orthogonal slices |
 | `pif` | CompuCell3D PIF files: parse into a `Layout` (for `Initializer::from_layout`) and write from a snapshot. Takes text, never touches the file system |
@@ -38,14 +38,17 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `project` | `Project` (name, description, reference, simulation, protocol, `analysis`): the YAML/JSON project format |
 | `morphogenesis` | The optional CompuCell sub-models (Izaguirre et al. 2004): configuration and validation, the growing domain, SAM, haptotaxis, differentiation, growth and division, and their measurements |
 | `biology` | The configuration of the optional blocks after CompuCell3D's plugins and steppables as Shirinifard et al. (2009) use them: per-type volume constraint and temperature, death and apoptosis, diffusing fields, cell behaviour read from the fields (growth with an optional contact limit, type changes, division), elastic links and chemotaxis; and `BiologyMeasurements` |
+| `motility` | The configuration of the immune-cell blocks after Beltman et al. (2007): frozen types, `initialization.scatter`, `persistence` (with stop signals) and `dendrites`, and their validation |
 | `reaction_diffusion` | (private) The Schnakenberg solver on a coarse grid: integrated rows, forward Euler, bilinear sampling |
-| `model` | (crate-private) The extension points: `terms`, `watchers`, `steppables` and `fields` (below) |
+| `model` | (crate-private) The extension points: `terms`, `watchers`, `steppables`, `fields` and `motility` (the polarity and bundle state of the immune-cell blocks) (below) |
 
 The examples in `crates/tissue-sim-core/examples/` are runners and tools built on the
 public API: `cickovski_2005` and `shirinifard_2009` (the case-study runners; the latter
 resumes from checkpoints, calibrates the oxygen uptake, probes a checkpoint and
 computes the tumour observables: extents, radii of gyration, distance of the normal
-cells to the vessels), `golden` and `fixture_digest` (regression digests),
+cells to the vessels), `beltman_2007` (runs a case-study project and records T-cell tracks every 10 MCS,
+T-cell–DC contact episodes every 20 MCS and DC volumes and surfaces, resuming from its
+checkpoints), `golden` and `fixture_digest` (regression digests),
 `physics_3d` and `neighbor_lookup` (measurements of the engine itself).
 
 ### Invariants and encapsulation
@@ -161,9 +164,14 @@ The parts that exist, with the project block that switches each on:
 | `Term::Volume` | term | `volume_constraint` | λ(τ)(V − V(σ))² with per-type λ and a real per-cell target (CompuCell3D's `VolumeLocalFlex`); replaces the core area term |
 | `Term::Links` | term | `links` | λ(ℓ − ℓ_t)² over linked cells shorter than `max_length`, ℓ the distance between centres of mass (CompuCell3D's `PlasticityEnergy`) |
 | `Term::Chemotaxis` | term | `chemotaxis` | CompuCell3D's `merks` rule with saturation, only into sites of the listed types (contact inhibition); not a potential, so it has no share of the full H |
+| `Term::Persistence` | term | `persistence` | −μ cos α for a persistent cell extending into a site (and +μ cos α for one retracting from it with `retraction`), α measured from its polarity; not a potential |
+| `Term::Dendrites` | term | `dendrites` | −E_extend for a dendritic cell extending next to one of its actin bundles; not a potential |
 | `Constraint::Domain` | constraint | `morphogenesis.domain` | refuses copies beyond the growing domain's tip |
+| `Constraint::Frozen` | constraint | `frozen` | refuses copies into or out of cells of frozen types (CompuCell3D's `Freeze`) |
+| `Constraint::Dendrites` | constraint | `dendrites` | refuses copies that take from a dendritic cell a site next to one of its bundles |
 | `SurfaceTracker` | watcher | surface terms | each cell's surface, in bonds |
-| `CentreTracker` | watcher | `links`, `cell_behaviour` growth and transitions | each cell's centre of mass, exact and unwrapped across periodic edges |
+| `CentreTracker` | watcher | `links`, `cell_behaviour` growth and transitions, `persistence`, `dendrites` (anchor `current`) | each cell's centre of mass, exact and unwrapped across periodic edges (only the cells of the types that need it when no other block does) |
+| `ContactTracker` | watcher | `persistence.stop` | for each cell of a receiving type, its face bonds with cells of the signalling types |
 | `LinkTracker` | watcher | `links.update: compucell3d` | face contacts and link lists as CompuCell3D's `PlasticityTracker` updates them (3.6.2–4.10) |
 | `Step::Fields` | steppable | `fields` | fixed values, secretion and uptake, then diffusion (`kernel` or `explicit`, `model/fields.rs`); runs first |
 | `Step::DomainGrowth`, `ReactionDiffusion`, `Secretion`, `TypeTransitions`, `GrowthAndDivision` | steppables | `morphogenesis` | the limb sub-models (Izaguirre et al. 2004) |
@@ -172,9 +180,12 @@ The parts that exist, with the project block that switches each on:
 | `Step::Death` | steppable | `death` | dying types lose target volume each MCS, with no floor unless one is set (as in CompuCell3D) |
 | `Step::Division` | steppable | `cell_behaviour.division` | division above a volume: breadth-first, through the long axis or through a random plane |
 | `Step::Ruptures` | steppable | `links` (`update: fixed`) | removes links longer than `max_length` |
+| `Step::Persistence` | steppable | `persistence` | polarity and propensity updates every `interval_mcs`, then the stop signals (every MCS, or only at the updates with `stop.at_updates`) |
+| `Step::Dendrites` | steppable | `dendrites` | starts, extends and retracts every bundle |
 
 The steppables run in this order: fields, then the morphogenesis steps, behaviour,
-apoptosis, death, division and ruptures, each only if configured.
+apoptosis, death, division, ruptures, persistence and dendrites, each only if
+configured.
 
 * **Order.** In an attempt: the core ΔH (adhesion, area), then the constraints in list
   order (the first refusal ends the attempt), then the terms, added in list order. After

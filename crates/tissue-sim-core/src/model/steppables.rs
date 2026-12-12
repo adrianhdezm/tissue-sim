@@ -67,6 +67,11 @@ impl<'a> CellEditor<'a> {
         self.state.trackers.centre.as_ref().expect("centre tracker")
     }
 
+    /// The stop-signal contacts, if tracked.
+    pub fn contacts(&self) -> Option<&super::watchers::ContactTracker> {
+        self.state.trackers.contacts.as_ref()
+    }
+
     /// The site nearest a cell's centre of mass (needs the centre tracker).
     pub fn nearest_site(&self, id: CellId) -> Option<usize> {
         self.centre().nearest_site(id)
@@ -119,6 +124,10 @@ pub(crate) enum Step {
     Division(Box<Divide>),
     /// Links at least `max` long (or to a cell with no site) break for good.
     Ruptures { max: f64 },
+    /// Polarity updates and stop signals of [`World::polarity`].
+    Persistence,
+    /// The actin bundles of [`World::dendrites`].
+    Dendrites,
 }
 
 /// `cell_behaviour` growth and transitions, resolved to type indices.
@@ -258,6 +267,17 @@ impl Steppable for Step {
             Step::Behaviour(b) => behave(b, world, editor),
             Step::Division(d) => divide(d, world, editor, rng),
             Step::Ruptures { max } => rupture(*max, world, editor),
+            Step::Persistence => {
+                let steps = world.steps;
+                if let Some(p) = &mut world.polarity {
+                    p.step(steps, editor);
+                }
+            }
+            Step::Dendrites => {
+                if let Some(d) = &mut world.dendrites {
+                    d.step(editor, rng);
+                }
+            }
             Step::Fields => {
                 for field in &mut world.fields {
                     field.step(editor.lattice(), editor.cells());
@@ -828,7 +848,7 @@ fn split_by_plane(
 }
 
 /// A uniformly random unit vector (in the xy plane in 2D).
-fn random_direction(rng: &mut SimRng, three_d: bool) -> [f64; 3] {
+pub(crate) fn random_direction(rng: &mut SimRng, three_d: bool) -> [f64; 3] {
     use crate::monte_carlo::uniform_unit;
     let phi = 2.0 * std::f64::consts::PI * uniform_unit(rng);
     if three_d {

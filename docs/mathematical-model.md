@@ -658,3 +658,102 @@ and the copying cell of a `towards` type. An empty `towards` list allows every t
 inhibition of Shirinifard et al. (2009): endothelial cells extend only into medium and
 tumour cells. The rule is not the gradient of a potential, so it has no share in the
 full Hamiltonian.
+
+## 17. Immune cells: frozen types, scattered cells, persistence and dendrites (Beltman et al. 2007)
+
+The blocks of the T-cell–DC model of Beltman, Marée & de Boer (2007); the readings of
+details the paper leaves open are listed in `docs/plans/t-cell-dc-interactions.md`, and
+the case study is `docs/case-studies/beltman-2007/`.
+
+### 17.1 Frozen types
+
+`frozen: [types]` (CompuCell3D's `Freeze`): a copy into or out of a site of a cell of a
+frozen type is refused before ΔH is computed. Frozen cells keep their sites for the
+whole run; their bonds still count in H.
+
+### 17.2 Scattered initial condition
+
+`initialization.scatter: {cells: [{type, count, size, placement}], rods: {type, count,
+radius, length}}` builds the initial lattice from the seed, with no equilibration and
+no typing (the types are given, as with a PIF file), and the clock starts at t = 0:
+
+1. the groups with `placement: grid`, in list order: `count` must be n^d, and cell k
+   is a cube of `size` sites a side centred (corner at ⌊(2g + 1)·N/(2n)⌋ − ⌊size/2⌋ per
+   axis, g the grid index, x fastest) in grid box k of the lattice divided into n^d boxes;
+2. the rods: a segment of `length` with a uniform random centre and a direction uniform
+   on the sphere; the rod is every site whose integer coordinates lie within `radius`
+   of the segment, wrapped across periodic edges. A site already claimed stays with its owner;
+   a rod left with no site is dropped;
+3. the groups with `placement: random`, in list order: each cell a cube of `size`
+   sites at a uniform random corner, retried (up to 100 000 times) until every site of
+   the cube is free.
+
+Cell ids follow that order. The cells then grow to their targets in the run itself.
+
+### 17.3 Persistent motility and stop signals
+
+`persistence: {types, max_propensity, decay, interval_mcs, retraction, stop: {types,
+by, at_updates, passive}}`. Each cell σ of a listed type has a unit polarity p_σ and a propensity μ_σ. A copy
+of σ into site s adds
+
+  ΔH = −μ_σ cos α,  cos α = p_σ · (x_s − c_σ) / |x_s − c_σ|,
+
+with c_σ the centre of mass before the copy (minimum image) and x_s the site's
+coordinates; with `retraction: true`, a copy taking a site from such a cell τ also adds
++μ_τ cos α_τ (the same expression for τ). The rule is not the gradient of a potential
+and has no share in the full H.
+
+At t = 0 every polarity is uniform on the sphere (circle in 2D) and μ = μ_max. At the
+end of every MCS t with t mod Δt = 0, the displacement d = c_σ(t) − c_σ(t − Δt) (minimum
+image) becomes the polarity, and μ = μ_max·exp(−ρ(1 − cos β)), β the angle between d
+and the previous polarity; a zero displacement changes nothing.
+
+Stop signals: a cell of a `stop.types` type that shares at least one face (a pair of
+first-order neighbours) with a cell of a `stop.by` type has μ = 0 in the term, checked
+at the end of every MCS. When that contact ends, the update above is applied at once
+to the displacement since the last update. With `at_updates: true` the contact is
+checked only at the end of the MCS of a polarity update (t mod Δt = 0): a stopped cell
+stays stopped until the next update, and a cell that loses its contact is released with
+that update. With `passive: true` (needs `retraction`), a copy that gives a site of any
+cell τ to a stopped cell σ adds only −μ_σ cos α_σ = 0, without τ's retraction term: a
+stopped cell does not pull at its neighbours' rears. Observables: `propensity_mean` (over the
+persistent cells) and `stopped_cells`.
+
+### 17.4 Dendrites
+
+`dendrites: {types, bundles, extension_energy, max_growth_mcs, max_failures,
+retraction_probability, stop_types, anchor, start_half_width, contact: {with, types,
+retraction_probability, reach, face}}`. Each cell of a listed type has `bundles` straight
+actin bundles. A bundle has a start site o, a direction u uniform on the sphere, and
+sites b_k = o + round(k·u) per axis (wrapped), k = 0…L−1.
+
+*Energy and constraint.* Let B(σ) be the sites of σ within the 3^d box of one of σ's
+bundle sites. A copy of σ into a site of B(σ) adds ΔH = −E_extend; a copy that takes a
+site of B(σ) from σ is refused. (No potential either.)
+
+*Dynamics*, at the end of every MCS, for every dendritic cell and every bundle in order:
+
+* a bundle with no site starts: up to (2h + 1)^d sites are drawn uniformly in the cube of
+  half-width h = `start_half_width` around the anchor (the centre at t = 0 with `anchor:
+  initial`, the current centre with `current`), and the first that belongs to the cell
+  becomes o, with a new random u; if none does, it tries again the next MCS;
+* a growing bundle tries b_L: if that site belongs to the cell, it becomes a bundle site
+  and the failure count is reset; if it belongs to a cell of a `stop_types` type (or
+  lies outside a non-periodic lattice), the bundle starts retracting; otherwise the
+  failure count rises and the bundle starts retracting at `max_failures`. A bundle also
+  starts retracting `max_growth_mcs` MCS after it started;
+* a retracting bundle loses its last site with probability `retraction_probability`, or
+  `contact.retraction_probability` for a cell of a `contact.types` type when a site of a
+  `contact.with` type lies within Chebyshev distance `reach` of one of its sites (with
+  `face: true`, when a site of such a type shares a face with a site of B restricted to
+  this bundle: a site of the cell in the 3^d box of one of its sites, the bundle's
+  membrane); when it has lost every site it starts again at once.
+
+Observables: `bundle_sites` and `growing_bundles`.
+
+### 17.5 Contacts
+
+The runner of the case study and the stop signals count contacts the same way: two
+cells are in contact when they share at least one face. The `ContactTracker` keeps, for
+each cell of the receiving types, the number of its face bonds with cells of the
+signalling types, updated at every accepted copy.

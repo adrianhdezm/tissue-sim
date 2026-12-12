@@ -321,7 +321,7 @@ fn summary(p: &Project) -> String {
     let s = &p.simulation;
     let cells = match &s.initialization.pif {
         Some(pif) => format!("cells from {pif}"),
-        None => format!("{} cells", s.initialization.cell_count),
+        None => format!("{} cells", s.initialization.planned_cells()),
     };
     format!(
         "{}: {cells} on a {} lattice, T = {}, seed {}, {} MCS",

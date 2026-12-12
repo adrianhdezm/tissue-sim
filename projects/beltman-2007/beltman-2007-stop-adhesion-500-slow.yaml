@@ -1,0 +1,109 @@
+# TissueSim project
+#
+# T cells and dendritic cells in the T-cell area of a lymph node, after J. B. Beltman,
+# A. F. M. Marée & R. J. de Boer, "Spatial modelling of brief and long interactions
+# between T cells and dendritic cells", Immunology and Cell Biology 85, 306-314 (2007):
+# slow retraction of dendrites that sense a specific contact (Figs. 4 dashed and 4c,
+# γ = −500), run for 2.5 days, of
+# docs/case-studies/beltman-2007/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# (docs/plans/t-cell-dc-interactions.md §2)   [C] chosen here.
+# Units: 1 site = 1 µm³, 1 MCS = 1 s [P]. Measurements start at 5000 MCS (time 00:00) [P].
+version: 1
+name: beltman-2007-stop-adhesion-500-slow
+description: >-
+  3500 non-specific and 30 specific T cells crawl through a wrapped 100 µm cube filled
+  with a static reticular network of 3000 rods, between 142 dendritic cells and 8
+  antigen-bearing ones that extend and retract dendrites. T cells keep a polarity that
+  follows their displacement every 20 s. Stop signals and strong adhesion
+  (γ = −500); dendrites that touch a specific T cell retract ten times more slowly.
+reference: J. B. Beltman, A. F. M. Marée & R. J. de Boer, Immunol. Cell Biol. 85, 306 (2007)
+simulation:
+  width: 100                       # [P] wrapped cube, 100 µm a side
+  height: 100
+  depth: 100
+  boundary_condition: periodic     # [P] 3D torus
+  neighbor_order: 3                # [P] the 26 neighbours of the 3×3×3 neighbourhood
+  proposal_neighbor_order: 3       # [I] copy from a random one of the 26 neighbours
+  seed: 1
+  cell_types:
+    - nst                          # non-specific T cells
+    - st                           # specific T cells
+    - dc                           # DCs without relevant antigen
+    - agdc                         # antigen-bearing DCs
+    - rn                           # reticular-network rods (static)
+  temperature: 500.0               # [P]
+  lambda_area: 500.0               # [P] λ
+  target_cell_area: 150
+  target_cell_areas:
+    nst: 150                       # [P]
+    st: 150                        # [P]
+    dc: 1400                       # [P]
+    agdc: 1400                     # [P]
+    rn: 63                         # [C] unused: rods are frozen
+  adhesion_matrix:                 # [P] Table 1; rows/columns: medium (ECM), nst, st, dc, agdc, rn
+    - [0.0, 500.0, 500.0, 500.0, 500.0, 0.0]          # J_ECM,T = 500 [I] (Table 1: 100, but γ_T,ECM = 0)
+    - [500.0, 1000.0, 1000.0, 998.0, 998.0, 100.0]
+    - [500.0, 1000.0, 1000.0, 998.0, 500.0, 100.0]    # J_sT,agDC = 1000 + γ_sT,agDC (γ = −500)
+    - [500.0, 998.0, 998.0, 1000.0, 1000.0, 500.0]
+    - [500.0, 998.0, 500.0, 1000.0, 1000.0, 500.0]
+    - [0.0, 100.0, 100.0, 500.0, 500.0, 0.0]
+  attempts_per_site_per_mcs: 1     # [P] one MCS considers every site once
+  initialization:
+    scatter:
+      cells:
+        - type: agdc               # [P] evenly distributed: a 2×2×2 grid
+          count: 8
+          size: 3                  # [P] 27 µm³ blocks that grow to their target volume
+          placement: grid
+        - type: dc
+          count: 142               # [P]
+          size: 3
+        - type: st
+          count: 30                # [P]
+          size: 3
+        - type: nst
+          count: 3500              # [P]
+          size: 3
+      rods:
+        type: rn
+        count: 3000                # [P] radius 1 µm, height 20 µm, ≈ 17% of the space
+        radius: 1.0
+        length: 20.0
+  frozen: [rn]                     # [P] the static RN
+  persistence:
+    types: [nst, st]
+    max_propensity: 6000.0         # [P] μ_max
+    decay: 3.0                     # [P] ρ
+    interval_mcs: 20               # [P] Δt = 20 s
+    stop:                          # [P] stop signals from agDCs to specific T cells
+      types: [st]
+      by: [agdc]
+      at_updates: true             # [I] contacts are checked at the 20-s polarity updates,
+                                   # when the paper registers them
+      passive: true                # [I] a stopped cell is not drawn along by the rear
+                                   # retraction of migrating neighbours (it would be under
+                                   # the paper's extension-only term)
+    retraction: true               # [I] the term also favours retraction at the rear (§2 of the plan):
+                                   # with extensions only, T cells crawl at 3.5 µm/min, not 10.1
+  dendrites:
+    types: [dc, agdc]
+    bundles: 40                    # [P] N_bundles
+    extension_energy: 20000.0      # [P] E_extend
+    max_growth_mcs: 150            # [P]
+    max_failures: 20               # [P]
+    retraction_probability: 0.1    # [P] p_retr
+    stop_types: [rn]               # [P] bundles retract when they bump into the RN
+    start_half_width: 2            # [P] a cube of five positions around the initial centre
+    contact:                       # [P] dendrites touching a specific T cell retract slowly
+      with: [st]
+      types: [agdc]
+      retraction_probability: 0.01 # [P] p_retr,sp
+      reach: 2                     # [I] Chebyshev distance from a bundle site
+protocol:
+  simulation_mcs: 221000           # [P] 5000 s, then a 2.5-day measurement window
+  annealing_mcs: 0
+  snapshot_mcs: [0, 5000, 8600, 221000]
+  samples_per_decade: 0
+  sample_interval_mcs: 200
