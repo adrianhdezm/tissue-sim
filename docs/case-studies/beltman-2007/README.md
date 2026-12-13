@@ -71,10 +71,11 @@ The projects also run with the CLI (`tissue-sim run`) and load in the web app
 
 ## Readings that matter
 
-The plan (§2) lists every reading. Five of them change the results; the first is needed
-for the T cells' speed, the other three for the long contacts of Figs. 3 and 4. Each was
-found by tracing a deviation from the paper to the rule behind it, and each is an option
-of the engine that the projects switch on.
+The plan (§2) lists every reading; these six change the results. The first four were
+found by tracing a deviation from the paper to the rule behind it: the first is needed
+for the T cells' speed, the other three for the long contacts of Figs. 3 and 4. Each is
+an option of the engine that the projects switch on. The last two read the paper's
+energies.
 
 **Persistence on retractions [I]** (`persistence.retraction: true`). Eq. 2 adds
 ΔH = −μ cos α "for each copy" that extends a T cell. Applied only to extensions, the
@@ -128,7 +129,7 @@ seeds 1–3 for the others):
 | Paper | 40; 24, 0 | 78; 38, 6 | 89; 22, 4 | 96; 43, 26 | — |
 | Retractions only, box | 16; 12, 0 | 38; 17, 1 | 58; 18, 0 | 71; 46, 17 | 178 |
 | + at updates, passive, box | 44; 16, 1 | 87; 48, 41 | 79; 30, 13 | 95; 75, 68 | 169 |
-| + face protection (the projects) | 59; 16, 1 | 71; 23, 6 | TODO | TODO | TODO |
+| + face protection (the projects) | 59; 16, 1 | 71; 23, 6 | 64; 20, 3 | 94; 53, 43 | 107 |
 
 ## Without antigen (Figs. 1 and 2a)
 
@@ -163,13 +164,16 @@ The 30 specific T cells over the first hour; contacts with agDCs:
 |---|---|---|---|
 | no stop, γ = −2 | 9.4 (10.1) | 26.7° (28.7°) | 0 % of 110 |
 | no stop, γ = −800 | 9.4 (10.4) | 27.0° (28.5°) | 0 % of 99 |
-| stop, γ = −2 | TODO (7.7) | TODO (46.9°) | TODO |
-| stop, γ = −600 | TODO (3.4) | TODO (79.8°) | TODO |
+| stop, γ = −2 | 7.1 (7.7) | 41.8° (46.9°) | 0 % of 125 |
+| stop, γ = −600 | 3.6 (3.4) | 70.4° (79.8°) | 72 % of 32 |
 
 The paper's conclusion holds: neither the stop signal nor strong adhesion alone makes
 contacts last (all curves reach 0 within 20 min), and only the two together give long
 contacts, with slow cells that turn often. Strong adhesion alone does not slow the
-cells. TODO
+cells. The stop signal alone slows them (7.1 against 7.7 µm/min) and raises their
+turning angle (42° against 47°); with both, they crawl at 3.6 µm/min (3.4) and turn by
+70° (80°). In the first hour 72 % of the γ = −600 contacts last 60 min (seeds 2 and 3:
+56 and 64 %), against 89 % in the paper; see Fig. 4a, b.
 
 ## Retraction speed and the observation window (Fig. 4a, b)
 
@@ -182,8 +186,8 @@ Seeds 1, 2 and 3, and their mean:
 |---|---|---|---|---|---|
 | −500 | 0.1 | 47, 68, 64 | 15, 19, 16 | 0, 0, 2 | 59; 16, 1 (40; 24, 0) |
 | −500 | 0.01 | 73, 76, 64 | 19, 24, 27 | 2, 8, 9 | 71; 23, 6 (78; 38, 6) |
-| −600 | 0.1 | TODO | TODO | TODO | TODO (89; 22, 4) |
-| −600 | 0.01 | TODO | TODO | TODO | TODO (96; 43, 26) |
+| −600 | 0.1 | 72, 56, 64 | 18, 19, 22 | 1, 3, 6 | 64; 20, 3 (89; 22, 4) |
+| −600 | 0.01 | 100, 86, 97 | 42, 41, 74 | 33, 25, 71 | 94; 53, 43 (96; 43, 26) |
 
 The paper's curves next to ours (seed 1), on the same axes:
 
@@ -195,7 +199,25 @@ The paper's curves are traced from its figure by
 first minutes of the dashed curves are not traced). The paper is not in the
 repository: the script reads a PDF you provide.
 
-TODO
+**Reproduced.** Slow retraction of the dendrites that touch a specific T cell lengthens
+the contacts at both adhesion strengths; a 10-h window shows shorter contacts than a 1-h
+window, because it sees contacts end that a 1-h window counts as lasting the whole hour;
+and over 600 min almost every contact ends unless the dendrites retract slowly. With slow
+retraction the levels are close to the paper's (71; 23, 6 against 78; 38, 6, and
+94; 53, 43 against 96; 43, 26), and in the 10-h window with normal retraction too
+(16 against 24 %, 20 against 22 %).
+
+**Not reproduced: the effect of adhesion with normal retraction in the 1-h window.** In
+the paper, going from γ = −500 to −600 raises the contacts lasting the first hour from
+40 % to 89 %; here from 59 % to 64 %. Pooled over the ten consecutive 1-h windows of
+the 10-h runs (seed 1), the values are 44 % and 64 %. The γ = −500 contacts are too stable
+and the γ = −600 contacts not stable enough. Every reading we tried that lets adhesion
+matter more either makes all contacts too loose or takes the dendrites away from the DCs
+(see [What we tried](#what-we-tried-and-did-not-adopt)).
+
+One run sees 25–40 contacts in its first hour, and the seeds differ by up to 20 points
+in the 1-h window and by up to 46 points at 600 min with γ = −600 and slow retraction
+(25–71 %): single-seed differences of that size are noise.
 
 Our own curves, in the paper's layout:
 
@@ -301,4 +323,28 @@ lattice): 20 min for a 1-h run (8600 MCS), 1.7 h for a 10-h run, 9 h for 2.5 day
 
 ## Summary
 
-TODO
+| Result of the paper | Here |
+|---|---|
+| Persistent T-cell motility: speed, turning angles, displacement (Figs. 1, 2a) | Reproduced: 9.4 against 10.1 µm/min, 26.6° against 28.7°, 66 against ~70 µm after 16 min |
+| Brief T cell–DC contacts without antigen (Fig. 1f) | Reproduced: 1.1 % last 5 min (~1 %), longest 15 min (~10) |
+| A stop signal alone or strong adhesion alone does not give long contacts (Fig. 3) | Reproduced: no contact lasts 60 min |
+| Both together give long contacts, with slow cells that turn often (Fig. 3) | Reproduced: 3.6 µm/min (3.4), 70° (80°) |
+| The stop signal alone slows the cells and raises their turning angle (Fig. 3) | Reproduced: 7.1 µm/min (7.7), 42° (47°) |
+| Slow retraction lengthens contacts; a longer window shortens them (Fig. 4a, b) | Reproduced, with levels close to the paper's (mean of three seeds) |
+| Stronger adhesion lengthens contacts in the 1-h window (Fig. 4a) | Weak: 59 → 64 % from γ = −500 to −600, against 40 → 89 % |
+| Half the contacts brief, a long tail (Fig. 4c) | Reproduced: 54 % shorter than 10 min (~50 %) |
+| Mean contact time over 2.5 days, 80 min (Fig. 4c) | Longer: 131 min; contacts older than an hour end at 0.15 per hour instead of about 0.25–0.3, and 7.6 % outlast the paper's axis |
+| Mean intercontact time, 38 min (Fig. 4c) | Shorter: 10 min; half of the new contacts are with the same agDC |
+| DC surface about 1800 µm² | About 2000 µm² (in vivo 1800–2400) |
+
+TissueSim reproduces the paper's conclusions: persistent T-cell motility in a crowded
+tissue with brief scanning contacts, long contacts only when the stop signal and strong
+adhesion act together, longer contacts when the dendrites that touch a specific T cell
+retract slowly, and shorter measured contacts in a longer window. The model is built
+from the paper's description alone. Six of its rules are our readings, and four of them
+were chosen by tracing a deviation to its cause: persistence also on retractions, stop
+and release at the 20-s updates, stopped cells that are not pulled along, and
+protection of a bundle's face neighbours. Three deviations remain, and their causes are
+open: adhesion matters too little in the first hour with normal retraction; some
+contacts hold for a day or more; and a T cell often loses its contact briefly and
+regains it with the same DC, which shortens the intercontact times.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every run of the Beltman et al. (2007) case study, four at a time, into
-# results/beltman-2007/ (about 9 h on four cores, dominated by the 2.5-day run).
+# results/beltman-2007/ (about 10 h on four cores, dominated by the 2.5-day run).
 # The Fig. 4 conditions also run with seeds 2 and 3 (10 h each, NAME-seedN).
 # Rerun to resume: finished runs are skipped and the others resume from their checkpoints.
 # Then: python3 docs/case-studies/beltman-2007/analyze.py docs/case-studies/beltman-2007 results/beltman-2007

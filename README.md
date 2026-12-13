@@ -361,15 +361,18 @@ takes 12 h on one core; the paper reports 7 days.
 from the paper's description (its code was not published): 3530 T cells that move
 persistently, 150 dendritic cells with dendrites, and 3000 frozen rods of reticular
 network. The [case study](docs/case-studies/beltman-2007/) reproduces the T cells'
-motility (9.2 µm/min against 10.1, turning angle 27° against 29°) and their brief
+motility (9.4 µm/min against 10.1, turning angle 27° against 29°) and their brief
 contacts with dendritic cells without antigen. It also reproduces the paper's main
 result: neither a stop signal nor strong adhesion alone makes contacts with
-antigen-bearing cells last, and the two together do. Slow dendrite retraction and
-stronger adhesion lengthen the contacts, and a longer observation window shortens the
-measured contacts, as in the paper's Fig. 4, shown next to the paper's traced curves.
-With normal retraction about half as many contacts last an hour as in the paper, and
-the cause has not been found. Two readings of the paper matter: persistence applies
-to retractions too, and J_ECM,T is 500. A 2.5-day run takes 7 h on one core.
+antigen-bearing cells last, and the two together do. As in the paper's Fig. 4, shown
+next to its traced curves, slow dendrite retraction lengthens the contacts, and a
+longer observation window shortens the measured contacts. Four readings of open
+details were found by tracing deviations to their cause: persistence on retractions
+too, stop signals at the 20-s updates, stopped cells not pulled along by their
+neighbours, and protection of only the face neighbours of a dendrite. Three deviations
+remain open: stronger adhesion lengthens the first-hour contacts less than in the
+paper, some contacts last a day or more (mean 131 min against 80 over 2.5 days), and
+intercontact times are shorter (10 min against 38). A 2.5-day run takes 9 h on one core.
 
 ## Known limitations
 
