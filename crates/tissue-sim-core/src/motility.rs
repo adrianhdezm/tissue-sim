@@ -94,6 +94,23 @@ impl DendriteAnchor {
     }
 }
 
+/// Which sites of a dendritic cell its bundles protect from being taken.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DendriteProtection {
+    /// The sites of the cell in the 3^d box of one of its bundle sites.
+    #[default]
+    Box,
+    /// The bundle sites and the sites of the cell that share a face with one.
+    Face,
+}
+
+impl DendriteProtection {
+    fn is_box(&self) -> bool {
+        *self == DendriteProtection::Box
+    }
+}
+
 /// Dendrites driven by straight actin bundles. Each cell of a listed type has `bundles`
 /// bundles. A bundle starts at a site of its cell drawn in the cube of half-width
 /// `start_half_width` around the anchor, in a random direction. Each MCS it extends one
@@ -102,7 +119,8 @@ impl DendriteAnchor {
 /// `stop_types`, or `max_growth_mcs` after it started; it then loses its last site with
 /// probability `retraction_probability` per MCS and starts again once empty. A copy of a
 /// cell into a site of the 3×3×3 box around one of its bundle sites adds
-/// −`extension_energy`, and no copy may take a site of the cell in such a box.
+/// −`extension_energy`, and no copy may take a site of the cell in such a box (with
+/// `protection: face`, a bundle site or a site of the cell sharing a face with one).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DendritesConfig {
@@ -129,6 +147,9 @@ pub struct DendritesConfig {
     /// Slower retraction of bundles that touch cells of given types (`None`: none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contact: Option<DendriteContactConfig>,
+    /// The sites a copy may not take from the cell.
+    #[serde(skip_serializing_if = "DendriteProtection::is_box")]
+    pub protection: DendriteProtection,
 }
 
 impl Default for DendritesConfig {
@@ -145,6 +166,7 @@ impl Default for DendritesConfig {
             anchor: DendriteAnchor::Initial,
             start_half_width: 2,
             contact: None,
+            protection: DendriteProtection::Box,
         }
     }
 }

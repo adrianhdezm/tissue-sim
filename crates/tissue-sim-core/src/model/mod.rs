@@ -565,6 +565,7 @@ impl Model {
                         (!c.face).then_some(c.reach),
                     )
                 }),
+                protect_face: d.protection == crate::motility::DendriteProtection::Face,
                 cells: Vec::new(),
                 anchors: Vec::new(),
                 state: Vec::new(),

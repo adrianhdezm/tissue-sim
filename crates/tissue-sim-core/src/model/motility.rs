@@ -452,6 +452,8 @@ pub(crate) struct Dendrites {
     pub half_width: u32,
     /// Slow retraction on contact.
     pub contact: Option<Sensing>,
+    /// Protect only bundle sites and their face neighbours (else the 3^d box).
+    pub protect_face: bool,
     /// The dendritic cells (ids at t = 0).
     pub cells: Vec<u32>,
     /// Anchor of each (its centre at t = 0).
@@ -506,12 +508,30 @@ impl Dendrites {
             .any_in_box(site, 1, |n| self.count[n] > 0 && sites[n] == id)
     }
 
+    /// Whether `site` is a bundle site of `id` or shares a face with one.
+    #[inline]
+    fn on_or_beside_bundle(&self, lattice: &Lattice, site: usize, id: CellId) -> bool {
+        if self.near[site] == 0 {
+            return false;
+        }
+        let sites = lattice.sites();
+        (self.count[site] > 0 && sites[site] == id)
+            || self
+                .grid
+                .any_face_neighbour(site, |n| self.count[n] > 0 && sites[n] == id)
+    }
+
     /// Whether a copy may take `site` from `old`.
     #[inline]
     pub fn allows(&self, state: &State, site: usize, old: CellId) -> bool {
-        old.is_medium()
-            || !self.dendritic[state.cells.cell_type(old).index()]
-            || !self.next_to_bundle(&state.lattice, site, old)
+        if old.is_medium() || !self.dendritic[state.cells.cell_type(old).index()] {
+            return true;
+        }
+        if self.protect_face {
+            !self.on_or_beside_bundle(&state.lattice, site, old)
+        } else {
+            !self.next_to_bundle(&state.lattice, site, old)
+        }
     }
 
     /// −E_extend for a copy of a dendritic cell into the box of one of its bundle sites.

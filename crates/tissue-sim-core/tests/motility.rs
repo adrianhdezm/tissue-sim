@@ -1,7 +1,7 @@
 //! The immune-cell blocks after Beltman et al. (2007): frozen types, the scattered initial
 //! condition, persistent motility with stop signals and dendrites.
 
-use tissue_sim_core::{Project, Simulation};
+use tissue_sim_core::{DendriteProtection, Project, Simulation};
 
 /// A small version of the case study's project: 30³ sites, 40 T cells, 4 DCs, 60 rods.
 fn project(extra: &str) -> Project {
@@ -258,6 +258,37 @@ fn face_sensing_changes_the_dynamics() {
                 .unwrap()
                 .face,
             face
+        );
+        let again = Project::from_yaml(&p.to_yaml()).unwrap();
+        assert_eq!(again, p);
+        let mut sim = Simulation::new(p.simulation).unwrap();
+        sim.run(150);
+        sim.verify_invariants().unwrap();
+        sim.state_hash()
+    };
+    assert_ne!(run(false), run(true));
+}
+
+#[test]
+fn face_protection_changes_the_dynamics() {
+    let run = |face: bool| {
+        let yaml = if face {
+            ALL.replace(
+                "    stop_types: [rn]\n",
+                "    stop_types: [rn]\n    protection: face\n",
+            )
+        } else {
+            ALL.to_string()
+        };
+        let p = project(&yaml);
+        let expected = if face {
+            DendriteProtection::Face
+        } else {
+            DendriteProtection::Box
+        };
+        assert_eq!(
+            p.simulation.dendrites.as_ref().unwrap().protection,
+            expected
         );
         let again = Project::from_yaml(&p.to_yaml()).unwrap();
         assert_eq!(again, p);

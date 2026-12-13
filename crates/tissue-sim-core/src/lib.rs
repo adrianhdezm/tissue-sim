@@ -72,8 +72,8 @@ pub use morphogenesis::{
     ReactionDiffusionConfig, SamConfig, TransitionConfig, TypeValues,
 };
 pub use motility::{
-    DendriteAnchor, DendriteContactConfig, DendritesConfig, PersistenceConfig, Placement,
-    RodsConfig, ScatterCellsConfig, ScatterConfig, StopSignalConfig,
+    DendriteAnchor, DendriteContactConfig, DendriteProtection, DendritesConfig, PersistenceConfig,
+    Placement, RodsConfig, ScatterCellsConfig, ScatterConfig, StopSignalConfig,
 };
 pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};

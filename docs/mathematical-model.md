@@ -723,13 +723,15 @@ persistent cells) and `stopped_cells`.
 
 `dendrites: {types, bundles, extension_energy, max_growth_mcs, max_failures,
 retraction_probability, stop_types, anchor, start_half_width, contact: {with, types,
-retraction_probability, reach, face}}`. Each cell of a listed type has `bundles` straight
+retraction_probability, reach, face}, protection}`. Each cell of a listed type has `bundles` straight
 actin bundles. A bundle has a start site o, a direction u uniform on the sphere, and
 sites b_k = o + round(k·u) per axis (wrapped), k = 0…L−1.
 
 *Energy and constraint.* Let B(σ) be the sites of σ within the 3^d box of one of σ's
 bundle sites. A copy of σ into a site of B(σ) adds ΔH = −E_extend; a copy that takes a
-site of B(σ) from σ is refused. (No potential either.)
+site of B(σ) from σ is refused. With `protection: face` the refusal covers only F(σ) ⊂
+B(σ), the bundle sites of σ and the sites of σ that share a face with one; the bonus
+still covers B(σ). (No potential either.)
 
 *Dynamics*, at the end of every MCS, for every dendritic cell and every bundle in order:
 
