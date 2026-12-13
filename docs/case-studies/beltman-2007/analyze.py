@@ -220,6 +220,76 @@ def intercontact(eps, w0, w1):
     return np.array(gaps, dtype=float)
 
 
+def same_dc_share(eps, w0, w1):
+    """Share of a T cell's consecutive contacts (gaps inside [w0, w1]) whose second
+    contact is with the same DC as the first."""
+    by_cell = {}
+    for tc, dc, s, e in eps:
+        by_cell.setdefault(tc, []).append((s, e if e is not None else math.inf, dc))
+    same = total = 0
+    for spans in by_cell.values():
+        spans.sort()
+        for (s0, e0, d0), (s1, e1, d1) in zip(spans, spans[1:]):
+            if e0 <= s1 and e0 > w0 and s1 <= w1:
+                total += 1
+                same += d0 == d1
+    return same / max(total, 1)
+
+
+AGE_BINS_MIN = [0, 15, 60, 120, 240, 480, 960, 1920]
+
+
+def end_rates(eps, w0, w1):
+    """Rate (per hour) at which contacts of each age end: endings in an age bin over the
+    contact time spent in it, for contacts that start inside [w0, w1] (those still going at
+    w1 are censored)."""
+    edges = np.array(AGE_BINS_MIN, dtype=float) * 60
+    exposure = np.zeros(len(edges) - 1)
+    ends = np.zeros(len(edges) - 1)
+    for _, _, s, e in eps:
+        if s <= w0 or s > w1:
+            continue
+        age = (min(e, w1) if e is not None else w1) - s
+        for k in range(len(edges) - 1):
+            exposure[k] += max(0.0, min(age, edges[k + 1]) - edges[k])
+        if e is not None and e <= w1:
+            k = np.searchsorted(edges, age, side="right") - 1
+            if k < len(ends):
+                ends[k] += 1
+    return ends, exposure / 3600
+
+
+def long_run_details(eps, w0, w1):
+    """Tables of the long run: the rate at which contacts end by age, and the Fig. 4a, b
+    percentages in consecutive 10-h windows."""
+    ends, hours = end_rates(eps, w0, w1)
+    rows = []
+    for k in range(len(ends)):
+        a, b = AGE_BINS_MIN[k], AGE_BINS_MIN[k + 1]
+        span = f"{a}–{b} min" if b <= 60 else f"{a // 60}–{b // 60} h"
+        rate = ends[k] / hours[k] if hours[k] > 0 else float("nan")
+        rows.append(f"| {span} | {rate:.2f} | {int(ends[k])} | {hours[k]:.0f} |")
+    out = ["Rate at which contacts end, by their age (contacts that start after 00:00; a "
+           "constant rate r per hour gives a mean contact time of 60/r min):", "",
+           "| Age of the contact | Ends per hour | Endings | Contact time (h) |",
+           "|---|---|---|---|", *rows, ""]
+    rows = []
+    t = w0
+    while t + 10 * HOUR <= w1:
+        d1 = window_durations(eps, t, t + HOUR)
+        d10 = window_durations(eps, t, t + 10 * HOUR)
+        h = (t - w0) // HOUR
+        rows.append(f"| {h:02d}:00–{h + 10:02d}:00 | {100 * np.mean(d1 >= HOUR):.0f}% "
+                    f"| {100 * np.mean(d10 >= HOUR):.0f}% | {100 * np.mean(d10 >= 10 * HOUR):.0f}% "
+                    f"| {len(d1)}, {len(d10)} |")
+        t += 10 * HOUR
+    out += ["The Fig. 4a, b percentages of the same run in consecutive 10-h windows (paper, "
+            "from 00:00: 78%, 38%, 6%):", "",
+            "| Window | 1 h: 60 min | 10 h: 60 min | 10 h: 600 min | n (1 h, 10 h) |",
+            "|---|---|---|---|---|", *rows, ""]
+    return out
+
+
 # ------------------------------------------------------------------ figures
 
 
@@ -524,7 +594,14 @@ def main():
                   f"| Median contact time (min) | — | {np.median(dur):.1f} |",
                   f"| Contacts shorter than 10 min | ~50% | {100 * np.mean(dur < 10):.0f}% |",
                   f"| Mean intercontact time (min) | 38.3 | {gaps.mean():.1f} (n = {len(gaps)}) |",
+                  f"| Contacts longer than 550 min (the end of the paper's axis) | none visible "
+                  f"| {100 * np.mean(dur > 550):.1f}% (n = {int(np.sum(dur > 550))}), "
+                  f"up to {dur.max():.0f} min |",
+                  f"| Mean contact time without them (min) | — | {dur[dur <= 550].mean():.1f} |",
+                  f"| Intercontacts shorter than 10 min | ~58% | {100 * np.mean(gaps < 10):.0f}% |",
+                  f"| Next contact with the same agDC | — | {100 * same_dc_share(eps, START, end):.0f}% |",
                   ""]
+        lines += long_run_details(eps, START, end)
 
     # ---------------------------------------------------------- DC shapes
     rows = []
