@@ -182,10 +182,10 @@
     },
     {
       "expected": {
-        "accepted_after_run": 542638,
+        "accepted_after_run": 542893,
         "hash_after_init": "c359ade1190846e8",
-        "hash_after_run": "4e9fe23678266427",
-        "measurements": "47bf5b23aad016d5"
+        "hash_after_run": "2f6beaf4530bdb20",
+        "measurements": "58cfefa8a887e967"
       },
       "project": "projects/beltman-2007/beltman-2007-stop-adhesion-500-slow.yaml",
       "run_mcs": 5

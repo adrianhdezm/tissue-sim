@@ -64,7 +64,8 @@ A 3D Cellular Potts model of the T-cell area of a lymph node:
 
 | Detail | Reading |
 |---|---|
-| "next to a bundle" | the 26-neighbourhood (3×3×3 box) of a bundle site, the Hamiltonian's neighbourhood |
+| "next to a bundle" | for E_extend, the 26-neighbourhood (3×3×3 box) of a bundle site, the Hamiltonian's neighbourhood |
+| "membrane elements adjacent to actin bundles are required to remain intact" | a bundle site and its 6 face neighbours (`protection: face`), "adjacent" as for contacts. Protecting the whole 3×3×3 box freezes a DC around specific T cells while its dendrites retract slowly: in 10-h runs with slow retraction (γ = −500) 42% of contacts last the whole window, against 6% in the paper and 6% with face protection |
 | direction of a bundle, its sites | uniform on the sphere; site k is the start site plus k·direction, rounded per axis, wrapped |
 | a site the bundle grows into that belongs to another cell or the ECM | counts as a failed extension (the bonus pushes the DC there) |
 | "bumps into the RN" | the next site belongs to a frozen (RN) cell |

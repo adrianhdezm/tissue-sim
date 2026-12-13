@@ -94,6 +94,10 @@ simulation:
     max_failures: 20               # [P]
     retraction_probability: 0.1    # [P] p_retr
     stop_types: [rn]               # [P] bundles retract when they bump into the RN
+    protection: face               # [I] "membrane elements adjacent to actin bundles are
+                                   # required to remain intact": adjacent read as sharing a
+                                   # face, as for contacts; the 3×3×3 box freezes a DC around
+                                   # specific T cells when its dendrites retract slowly
     start_half_width: 2            # [P] a cube of five positions around the initial centre
 protocol:
   simulation_mcs: 41000            # [P] 5000 s, then a 10-h measurement window
