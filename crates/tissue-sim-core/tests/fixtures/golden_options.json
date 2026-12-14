@@ -1452,6 +1452,162 @@
         },
         "width": 24
       }
+    },
+    {
+      "expected": {
+        "accepted_after_run": 12231,
+        "hash_after_init": "b2301816fa82e352",
+        "hash_after_run": "cce32902922324bb",
+        "measurements": "0edcf45716d5076d"
+      },
+      "name": "motility-beltman",
+      "run_mcs": 30,
+      "simulation": {
+        "adhesion_matrix": [
+          [
+            0.0,
+            500.0,
+            500.0,
+            500.0,
+            500.0,
+            0.0
+          ],
+          [
+            500.0,
+            1000.0,
+            1000.0,
+            998.0,
+            998.0,
+            100.0
+          ],
+          [
+            500.0,
+            1000.0,
+            1000.0,
+            998.0,
+            400.0,
+            100.0
+          ],
+          [
+            500.0,
+            998.0,
+            998.0,
+            1000.0,
+            1000.0,
+            500.0
+          ],
+          [
+            500.0,
+            998.0,
+            400.0,
+            1000.0,
+            1000.0,
+            500.0
+          ],
+          [
+            0.0,
+            100.0,
+            100.0,
+            500.0,
+            500.0,
+            0.0
+          ]
+        ],
+        "attempts_per_site_per_mcs": 1,
+        "cell_types": [
+          "nst",
+          "st",
+          "dc",
+          "agdc",
+          "rn"
+        ],
+        "dendrites": {
+          "bundles": 8,
+          "contact": {
+            "retraction_probability": 0.01,
+            "types": [
+              "agdc"
+            ],
+            "with": [
+              "st"
+            ]
+          },
+          "max_growth_mcs": 20,
+          "stop_types": [
+            "rn"
+          ],
+          "types": [
+            "dc",
+            "agdc"
+          ]
+        },
+        "depth": 24,
+        "frozen": [
+          "rn"
+        ],
+        "height": 24,
+        "initialization": {
+          "scatter": {
+            "cells": [
+              {
+                "count": 1,
+                "placement": "grid",
+                "size": 3,
+                "type": "agdc"
+              },
+              {
+                "count": 2,
+                "size": 3,
+                "type": "dc"
+              },
+              {
+                "count": 8,
+                "size": 3,
+                "type": "st"
+              },
+              {
+                "count": 16,
+                "size": 3,
+                "type": "nst"
+              }
+            ],
+            "rods": {
+              "count": 30,
+              "length": 8.0,
+              "radius": 1.0,
+              "type": "rn"
+            }
+          }
+        },
+        "lambda_area": 500.0,
+        "neighbor_order": 3,
+        "persistence": {
+          "interval_mcs": 5,
+          "retraction": true,
+          "stop": {
+            "by": [
+              "agdc"
+            ],
+            "types": [
+              "st"
+            ]
+          },
+          "types": [
+            "nst",
+            "st"
+          ]
+        },
+        "seed": 11,
+        "target_cell_areas": {
+          "agdc": 300,
+          "dc": 300,
+          "nst": 64,
+          "rn": 40,
+          "st": 64
+        },
+        "temperature": 500.0,
+        "width": 24
+      }
     }
   ]
 }

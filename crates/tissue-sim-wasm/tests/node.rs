@@ -223,3 +223,33 @@ fn loads_the_cickovski_2005_projects() {
         assert_eq!(sim.type_names(), ["non_condensing", "condensing"]);
     }
 }
+
+#[wasm_bindgen_test]
+fn runs_the_immune_cell_blocks_like_the_native_engine() {
+    // Frozen rods, the scattered initial condition, persistence with stop signals and
+    // dendrites (Beltman et al. 2007): the small golden case must match its native digests,
+    // and the case-study projects must load.
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tissue-sim-core/tests/fixtures/golden_options.json"
+    ))
+    .unwrap();
+    let case = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "motility-beltman")
+        .unwrap();
+    let mut sim = TissueSimulation::new(&case["simulation"].to_string()).unwrap();
+    while !sim.advance_initialization(1e6).unwrap() {}
+    assert_eq!(sim.state_hash(), case["expected"]["hash_after_init"]);
+    sim.step(case["run_mcs"].as_f64().unwrap()).unwrap();
+    assert_eq!(sim.state_hash(), case["expected"]["hash_after_run"]);
+
+    for yaml in [
+        include_str!("../../../projects/beltman-2007/beltman-2007-no-antigen.yaml"),
+        include_str!("../../../projects/beltman-2007/beltman-2007-stop-adhesion-500-slow.yaml"),
+    ] {
+        let json = parse_project(yaml).unwrap();
+        validate_project(&json).unwrap();
+    }
+}

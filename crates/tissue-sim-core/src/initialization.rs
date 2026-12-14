@@ -31,7 +31,7 @@ use crate::cell::{CellId, CellType, Cells};
 use crate::config::{Side, SimulationConfig};
 use crate::error::Result;
 use crate::lattice::Lattice;
-use crate::monte_carlo::{SimRng, State, uniform_unit};
+use crate::monte_carlo::{SimRng, State, uniform_below, uniform_unit};
 use crate::neighborhood::Neighbors;
 use crate::simulation::Simulation;
 
@@ -262,6 +262,222 @@ pub(crate) fn assign_types_by_position(
     }
 }
 
+/// The scattered initial condition of `initialization.scatter`: grid-placed cells first,
+/// then the rods, then the randomly placed cells, each claiming only unclaimed sites.
+/// Ids follow that order. Every random number comes from `rng`.
+pub(crate) fn scatter_state(config: &SimulationConfig, rng: &mut SimRng) -> Result<State> {
+    use crate::motility::{Placement, grid_side};
+    use crate::neighborhood::BoundaryCondition;
+    let scatter = config
+        .initialization
+        .scatter
+        .as_ref()
+        .expect("a scatter block");
+    let types = config.types();
+    let ty = |name: &str| types.id(name).expect("validated type");
+    let dims = [config.width, config.height, config.depth];
+    let dim = if config.is_3d() { 3 } else { 2 };
+    let periodic =
+        [0, 1, 2].map(|a| config.boundary_condition.axis(a) == BoundaryCondition::Periodic);
+    // Site index of integer coordinates, wrapped on periodic axes (None outside).
+    let site = |p: [i64; 3]| -> Option<usize> {
+        let mut q = [0usize; 3];
+        for a in 0..3 {
+            let n = dims[a] as i64;
+            let v = if periodic[a] {
+                p[a].rem_euclid(n)
+            } else {
+                p[a]
+            };
+            if !(0..n).contains(&v) {
+                return None;
+            }
+            q[a] = v as usize;
+        }
+        Some((q[2] * dims[1] as usize + q[1]) * dims[0] as usize + q[0])
+    };
+    let mut sites = vec![0u32; config.geometry().len()];
+    let mut cell_types: Vec<CellType> = Vec::new();
+    let error =
+        |field: &str, message: &'static str| crate::error::SimulationError::invalid(field, message);
+    // The sites of a cube of side `size` with its lower corner at `c`.
+    let cube = |c: [i64; 3], size: u32| -> Option<Vec<usize>> {
+        let s = size as i64;
+        let zs = if dim == 3 { s } else { 1 };
+        let mut out = Vec::with_capacity((s * s * zs) as usize);
+        for z in 0..zs {
+            for y in 0..s {
+                for x in 0..s {
+                    out.push(site([c[0] + x, c[1] + y, c[2] + z])?);
+                }
+            }
+        }
+        Some(out)
+    };
+    for (k, group) in scatter.cells.iter().enumerate() {
+        if group.placement != Placement::Grid {
+            continue;
+        }
+        let side = grid_side(group.count, dim).expect("validated grid");
+        let t = ty(&group.cell_type);
+        let layers = if dim == 3 { side } else { 1 };
+        for gz in 0..layers {
+            for gy in 0..side {
+                for gx in 0..side {
+                    let g = [gx, gy, gz];
+                    let corner: [i64; 3] = std::array::from_fn(|a| {
+                        if a == 2 && dim == 2 {
+                            return 0;
+                        }
+                        let centre = (2 * g[a] as u64 + 1) * dims[a] as u64 / (2 * side as u64);
+                        centre as i64 - group.size as i64 / 2
+                    });
+                    let block = cube(corner, group.size).ok_or_else(|| {
+                        error(
+                            &format!("initialization.scatter.cells[{k}]"),
+                            "a grid cell lies outside the lattice",
+                        )
+                    })?;
+                    if block.iter().any(|&s| sites[s] != 0) {
+                        return Err(error(
+                            &format!("initialization.scatter.cells[{k}]"),
+                            "grid cells overlap",
+                        ));
+                    }
+                    cell_types.push(t);
+                    let id = cell_types.len() as u32;
+                    for s in block {
+                        sites[s] = id;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(rods) = &scatter.rods {
+        let t = ty(&rods.cell_type);
+        let half = rods.length / 2.0;
+        let r2 = rods.radius * rods.radius;
+        let reach = half + rods.radius;
+        for _ in 0..rods.count {
+            let centre: [f64; 3] = std::array::from_fn(|a| {
+                if a == 2 && dim == 2 {
+                    0.0
+                } else {
+                    uniform_unit(rng) * dims[a] as f64
+                }
+            });
+            let dir = crate::model::steppables::random_direction(rng, dim == 3);
+            let id = cell_types.len() as u32 + 1;
+            let mut claimed = 0u32;
+            let lo = |a: usize| libm::floor(centre[a] - reach) as i64;
+            let hi = |a: usize| libm::ceil(centre[a] + reach) as i64;
+            let (z0, z1) = if dim == 3 { (lo(2), hi(2)) } else { (0, 0) };
+            for z in z0..=z1 {
+                for y in lo(1)..=hi(1) {
+                    for x in lo(0)..=hi(0) {
+                        let v = [
+                            x as f64 - centre[0],
+                            y as f64 - centre[1],
+                            z as f64 - centre[2],
+                        ];
+                        let along = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
+                        if along.abs() > half {
+                            continue;
+                        }
+                        let off: f64 = (0..3).map(|a| (v[a] - along * dir[a]).powi(2)).sum();
+                        if off > r2 {
+                            continue;
+                        }
+                        if let Some(s) = site([x, y, z])
+                            && sites[s] == 0
+                        {
+                            sites[s] = id;
+                            claimed += 1;
+                        }
+                    }
+                }
+            }
+            if claimed > 0 {
+                cell_types.push(t);
+            }
+        }
+    }
+    for (k, group) in scatter.cells.iter().enumerate() {
+        if group.placement != Placement::Random {
+            continue;
+        }
+        let t = ty(&group.cell_type);
+        let size = group.size;
+        for _ in 0..group.count {
+            let mut placed = false;
+            for _ in 0..100_000 {
+                let corner: [i64; 3] = std::array::from_fn(|a| {
+                    if a == 2 && dim == 2 {
+                        return 0;
+                    }
+                    let span = if periodic[a] {
+                        dims[a]
+                    } else {
+                        dims[a] - size + 1
+                    };
+                    uniform_below(rng, span) as i64
+                });
+                let Some(block) = cube(corner, size) else {
+                    continue;
+                };
+                if block.iter().all(|&s| sites[s] == 0) {
+                    cell_types.push(t);
+                    let id = cell_types.len() as u32;
+                    for s in block {
+                        sites[s] = id;
+                    }
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                return Err(error(
+                    &format!("initialization.scatter.cells[{k}]"),
+                    "no free place found for a cell: the lattice is too full",
+                ));
+            }
+        }
+    }
+    if cell_types.is_empty() {
+        return Err(error("initialization.scatter", "places no cell"));
+    }
+    let mut lattice = Lattice::new3(config.width, config.height, config.depth);
+    for (s, &id) in sites.iter().enumerate() {
+        lattice.set(s, CellId::new(id));
+    }
+    let mut cells = Cells::new(
+        cell_types.len() as u32,
+        cell_types[0],
+        config.target_area(cell_types[0]),
+    );
+    for (k, &t) in cell_types.iter().enumerate() {
+        let id = CellId::new(k as u32 + 1);
+        cells.set_type(id, t);
+        cells.set_target_area(id, config.target_area(t));
+    }
+    for &id in lattice.sites() {
+        cells.add_site(id);
+    }
+    let neighbors = Neighbors::new(
+        &config.geometry(),
+        config.bond_order(),
+        config.proposal_order(),
+        config.neighbor_lookup,
+    );
+    Ok(State {
+        lattice,
+        cells,
+        neighbors,
+        trackers: Default::default(),
+        occupancy: None,
+    })
+}
+
 /// Incremental builder for the reference initial condition, so that the 400 MCS
 /// equilibration can be spread over many short calls (e.g. in a Web Worker).
 ///
@@ -284,6 +500,16 @@ impl Initializer {
             ));
         }
         let mut rng = SimRng::seed_from_u64(config.seed);
+        if config.initialization.scatter.is_some() {
+            let state = scatter_state(&config, &mut rng)?;
+            let mut simulation = Simulation::from_parts(config, state, rng);
+            simulation.begin_sorting();
+            return Ok(Self {
+                simulation,
+                total: 0,
+                remaining: 0,
+            });
+        }
         let state = tile_square_aggregate(&config, &mut rng);
         let total = config.initialization.equilibration_mcs as u64 * config.attempts_per_mcs();
         let mut simulation = Simulation::from_parts(config, state, rng);
@@ -375,8 +601,8 @@ impl Initializer {
 
     /// Completes equilibration, assigns cell types and resets the clock to t = 0.
     pub fn finish(mut self) -> Simulation {
-        if self.simulation.config().initialization.pif.is_some() {
-            // Built by `from_layout`: already typed and at t = 0.
+        if self.simulation.config().initialization.is_given() {
+            // Built by `from_layout` or scattered: already typed and at t = 0.
             return self.simulation;
         }
         self.advance(self.remaining);

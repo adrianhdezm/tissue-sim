@@ -158,6 +158,9 @@ impl CellWatcher for SurfaceTracker {
 pub(crate) struct CentreTracker {
     dims: [i64; 3],
     periodic: [bool; 3],
+    /// Types whose cells are tracked (`None`: every type). Cells of other types keep no
+    /// sites here and have no centre.
+    only: Option<[bool; crate::cell::CellType::MAX]>,
     reference: Vec<[i64; 3]>,
     sum: Vec<[i64; 3]>,
     count: Vec<i64>,
@@ -170,6 +173,23 @@ impl CentreTracker {
             periodic,
             ..Self::default()
         }
+    }
+
+    /// A tracker of the cells of the listed types only (their types must never change).
+    pub fn of_types(
+        dims: [u32; 3],
+        periodic: [bool; 3],
+        only: [bool; crate::cell::CellType::MAX],
+    ) -> Self {
+        Self {
+            only: Some(only),
+            ..Self::new(dims, periodic)
+        }
+    }
+
+    #[inline]
+    fn tracks(&self, cells: &Cells, id: CellId) -> bool {
+        !id.is_medium() && self.only.is_none_or(|m| m[cells.cell_type(id).index()])
     }
 
     #[inline]
@@ -352,16 +372,16 @@ impl CellWatcher for CentreTracker {
     fn on_copy(
         &mut self,
         _: &Lattice,
-        _: &Cells,
+        cells: &Cells,
         site: usize,
         _: &[u32],
         old: CellId,
         new: CellId,
     ) {
-        if !old.is_medium() {
+        if self.tracks(cells, old) {
             self.remove(old, site);
         }
-        if !new.is_medium() {
+        if self.tracks(cells, new) {
             self.add(new, site);
         }
     }
@@ -378,10 +398,128 @@ impl CellWatcher for CentreTracker {
         self.sum = vec![[0; 3]; n];
         self.count = vec![0; n];
         for (s, &id) in lattice.sites().iter().enumerate() {
-            if !id.is_medium() {
+            if self.tracks(cells, id) {
                 self.add(id, s);
             }
         }
+    }
+}
+
+/// Face contacts with signalling cells: for every cell of a receiving type, the number of
+/// face bonds (site pairs one lattice step apart along an axis) joining it to cells of a
+/// signalling type (stop signals, `persistence.stop`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ContactTracker {
+    count: Vec<u32>,
+    /// Indices into the bond list of the face neighbours (empty: all of them).
+    faces: Arc<[u8]>,
+    receivers: [bool; crate::cell::CellType::MAX],
+    senders: [bool; crate::cell::CellType::MAX],
+}
+
+impl ContactTracker {
+    pub fn new(
+        faces: Vec<u8>,
+        receivers: [bool; crate::cell::CellType::MAX],
+        senders: [bool; crate::cell::CellType::MAX],
+    ) -> Self {
+        Self {
+            count: Vec::new(),
+            faces: faces.into(),
+            receivers,
+            senders,
+        }
+    }
+
+    /// Face bonds of a receiving cell with signalling cells (0 for other cells).
+    #[inline]
+    pub fn get(&self, id: CellId) -> u32 {
+        self.count.get(id.index()).copied().unwrap_or(0)
+    }
+
+    fn for_each_face(&self, around: &[u32], mut f: impl FnMut(u32)) {
+        if self.faces.is_empty() {
+            around.iter().for_each(|&n| f(n));
+        } else {
+            self.faces.iter().for_each(|&k| f(around[k as usize]));
+        }
+    }
+}
+
+impl CellWatcher for ContactTracker {
+    #[inline]
+    fn on_copy(
+        &mut self,
+        lattice: &Lattice,
+        cells: &Cells,
+        _: usize,
+        around: &[u32],
+        old: CellId,
+        new: CellId,
+    ) {
+        let ty = |id: CellId| cells.cell_type(id).index();
+        let (r_old, s_old) = (self.receivers[ty(old)], self.senders[ty(old)]);
+        let (r_new, s_new) = (self.receivers[ty(new)], self.senders[ty(new)]);
+        if !(r_old || s_old || r_new || s_new) {
+            return;
+        }
+        let sites = lattice.sites();
+        let (receivers, senders) = (self.receivers, self.senders);
+        let mut changes = [(0u32, 0i32); 2 * MAX_NEIGHBORS];
+        let mut k = 0;
+        self.for_each_face(around, |n| {
+            if n == NO_NEIGHBOR {
+                return;
+            }
+            let c = sites[n as usize];
+            let (r_c, s_c) = (receivers[ty(c)], senders[ty(c)]);
+            if c != old {
+                if r_old && s_c {
+                    changes[k] = (old.get(), -1);
+                    k += 1;
+                }
+                if r_c && s_old {
+                    changes[k] = (c.get(), -1);
+                    k += 1;
+                }
+            }
+            if c != new {
+                if r_new && s_c {
+                    changes[k] = (new.get(), 1);
+                    k += 1;
+                }
+                if r_c && s_new {
+                    changes[k] = (c.get(), 1);
+                    k += 1;
+                }
+            }
+        });
+        for &(id, d) in &changes[..k] {
+            let c = &mut self.count[id as usize];
+            *c = (*c as i32 + d) as u32;
+        }
+    }
+
+    fn on_add_cell(&mut self) {
+        self.count.push(0);
+    }
+
+    fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
+        let sites = lattice.sites();
+        let mut count = vec![0u32; cells.len()];
+        let mut buf = [0; MAX_NEIGHBORS];
+        for (s, &id) in sites.iter().enumerate() {
+            if !self.receivers[cells.cell_type(id).index()] {
+                continue;
+            }
+            let around = neighbors.of(s, &mut buf);
+            self.for_each_face(around, |n| {
+                if n != NO_NEIGHBOR && self.senders[cells.cell_type(sites[n as usize]).index()] {
+                    count[id.index()] += 1;
+                }
+            });
+        }
+        self.count = count;
     }
 }
 
@@ -547,13 +685,18 @@ pub(crate) struct Trackers {
     pub centre: Option<CentreTracker>,
     /// Face contacts and CompuCell3D's elastic links.
     pub links: Option<LinkTracker>,
+    /// Face contacts of receiving cells with signalling cells.
+    pub contacts: Option<ContactTracker>,
 }
 
 impl Trackers {
     /// Whether no watcher is active.
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.surface.is_none() && self.centre.is_none() && self.links.is_none()
+        self.surface.is_none()
+            && self.centre.is_none()
+            && self.links.is_none()
+            && self.contacts.is_none()
     }
 
     /// Recomputes every watcher (used whenever a state is built or verified).
@@ -565,6 +708,9 @@ impl Trackers {
             t.rebuild(lattice, cells, neighbors);
         }
         if let Some(t) = &mut self.links {
+            t.rebuild(lattice, cells, neighbors);
+        }
+        if let Some(t) = &mut self.contacts {
             t.rebuild(lattice, cells, neighbors);
         }
     }
@@ -605,6 +751,9 @@ impl CellWatcher for Trackers {
         if let Some(t) = &mut self.links {
             t.on_copy(lattice, cells, site, around, old, new);
         }
+        if let Some(t) = &mut self.contacts {
+            t.on_copy(lattice, cells, site, around, old, new);
+        }
     }
 
     fn on_add_cell(&mut self) {
@@ -615,6 +764,9 @@ impl CellWatcher for Trackers {
             t.on_add_cell();
         }
         if let Some(t) = &mut self.links {
+            t.on_add_cell();
+        }
+        if let Some(t) = &mut self.contacts {
             t.on_add_cell();
         }
     }

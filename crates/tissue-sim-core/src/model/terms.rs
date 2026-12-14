@@ -86,6 +86,11 @@ pub(crate) enum Term {
     },
     /// Chemotaxis by CompuCell3D's `merks` rule (not a potential: no share of the full H).
     Chemotaxis(Vec<Chemotaxis>),
+    /// Persistent motility −μ cos α of [`World::polarity`] (not a potential).
+    Persistence,
+    /// The −E_extend of copies next to a bundle of [`World::dendrites`] (not a
+    /// potential).
+    Dendrites,
 }
 
 /// One chemotaxis row, resolved.
@@ -216,6 +221,8 @@ impl Term {
             Term::Volume { .. } => "area",
             Term::Links { .. } => "links",
             Term::Chemotaxis(_) => "chemotaxis",
+            Term::Persistence => "persistence",
+            Term::Dendrites => "dendrites",
         }
     }
 }
@@ -233,6 +240,14 @@ impl EnergyTerm for Term {
         new: CellId,
     ) -> f64 {
         match self {
+            Term::Persistence => world
+                .polarity
+                .as_ref()
+                .map_or(0.0, |p| p.delta(state, site, old, new)),
+            Term::Dendrites => world
+                .dendrites
+                .as_ref()
+                .map_or(0.0, |d| d.delta(state, site, new)),
             Term::Links {
                 lambda,
                 target,
@@ -397,7 +412,7 @@ impl EnergyTerm for Term {
                 }
                 e
             }
-            Term::Chemotaxis(_) => 0.0,
+            Term::Chemotaxis(_) | Term::Persistence | Term::Dendrites => 0.0,
             Term::Haptotaxis { mu } => {
                 if world.sam.is_empty() {
                     return 0.0;
@@ -445,14 +460,34 @@ impl EnergyTerm for Term {
 pub(crate) enum Constraint {
     /// Cells may only occupy sites whose distal distance is below the domain length.
     Domain,
+    /// No copy changes a site of a frozen cell or copies a frozen cell (CompuCell3D's
+    /// `Freeze`).
+    Frozen([bool; CellType::MAX]),
+    /// No copy takes a site of a dendritic cell next to one of its bundle sites.
+    Dendrites,
 }
 
 impl Constraint {
-    /// Whether a copy into `site` is allowed.
+    /// Whether a copy of `new` into `site` (currently `old`) is allowed.
     #[inline]
-    pub fn allows(&self, world: &World, site: usize) -> bool {
+    pub fn allows(
+        &self,
+        world: &World,
+        state: &State,
+        site: usize,
+        old: CellId,
+        new: CellId,
+    ) -> bool {
         match self {
             Constraint::Domain => world.distal[site] < world.limit,
+            Constraint::Frozen(frozen) => {
+                let cells = &state.cells;
+                !frozen[cells.cell_type(old).index()] && !frozen[cells.cell_type(new).index()]
+            }
+            Constraint::Dendrites => world
+                .dendrites
+                .as_ref()
+                .is_none_or(|d| d.allows(state, site, old)),
         }
     }
 }

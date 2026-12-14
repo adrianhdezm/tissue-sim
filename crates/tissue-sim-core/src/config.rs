@@ -17,6 +17,7 @@ use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
 use crate::lattice::Geometry;
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
+use crate::motility::{DendritesConfig, PersistenceConfig, ScatterConfig};
 use crate::neighborhood::{
     Boundaries, BoundaryCondition, MAX_ORDER_2D, MAX_ORDER_3D, NeighborLookup, Neighborhood,
 };
@@ -142,6 +143,16 @@ pub struct SimulationConfig {
     /// Chemotaxis up the fields (see [`ChemotaxisRule`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chemotaxis: Vec<ChemotaxisRule>,
+    /// Frozen types (CompuCell3D's `Freeze`): no copy ever changes a site of a cell of
+    /// these types or copies one of them into another site.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub frozen: Vec<String>,
+    /// Persistent motility with optional stop signals (see [`PersistenceConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub persistence: Option<PersistenceConfig>,
+    /// Dendrites driven by actin bundles (see [`DendritesConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dendrites: Option<DendritesConfig>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -305,6 +316,42 @@ pub struct InitializationConfig {
     /// The file is read by the caller: see [`crate::pif`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pif: Option<String>,
+    /// A generated initial condition of rods and small cubic cells (see
+    /// [`ScatterConfig`]). Like `pif`, it gives the cells and their types: the tiling,
+    /// the equilibration and the typing are skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scatter: Option<ScatterConfig>,
+}
+
+impl InitializationConfig {
+    /// Whether the initial cells and their types are given (by a PIF file or a scatter
+    /// block) rather than tiled, equilibrated and typed.
+    pub fn is_given(&self) -> bool {
+        self.pif.is_some() || self.scatter.is_some()
+    }
+
+    /// How the initial condition is made: `pif`, `scatter` or `tiling`.
+    pub fn kind(&self) -> &'static str {
+        if self.pif.is_some() {
+            "pif"
+        } else if self.scatter.is_some() {
+            "scatter"
+        } else {
+            "tiling"
+        }
+    }
+
+    /// The number of cells asked for: the scattered cells and rods, or `cell_count`
+    /// (a PIF file gives its own cells).
+    pub fn planned_cells(&self) -> usize {
+        match &self.scatter {
+            Some(s) => {
+                s.cells.iter().map(|g| g.count as usize).sum::<usize>()
+                    + s.rods.as_ref().map_or(0, |r| r.count as usize)
+            }
+            None => self.cell_count as usize,
+        }
+    }
 }
 
 /// When a run ends and when it is measured.
@@ -360,6 +407,9 @@ impl Default for SimulationConfig {
             cell_behaviour: None,
             links: None,
             chemotaxis: Vec::new(),
+            frozen: Vec::new(),
+            persistence: None,
+            dendrites: None,
         }
     }
 }
@@ -380,6 +430,7 @@ impl Default for InitializationConfig {
             light_side: Side::Top,
             region: None,
             pif: None,
+            scatter: None,
         }
     }
 }
@@ -677,6 +728,9 @@ impl SimulationConfig {
             || self.cell_behaviour.is_some()
             || self.links.is_some()
             || !self.chemotaxis.is_empty()
+            || !self.frozen.is_empty()
+            || self.persistence.is_some()
+            || self.dendrites.is_some()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.
@@ -693,7 +747,7 @@ impl SimulationConfig {
         if self.has_biology() && self.morphogenesis.is_some() {
             return Err(SimulationError::invalid(
                 "morphogenesis",
-                "cannot be combined with temperature_by_type, volume_constraint, death, \
+                "cannot be combined with temperature_by_type, volume_constraint, death, frozen, \
                  apoptosis, fields, cell_behaviour, links or chemotaxis",
             ));
         }
@@ -752,7 +806,7 @@ impl SimulationConfig {
                 ));
             }
         }
-        Ok(())
+        crate::motility::validate(self)
     }
 
     /// Whether `name` is a dying type.
@@ -870,7 +924,7 @@ impl SimulationConfig {
             ));
         }
         if init.type_fractions.is_empty() {
-            if types.len() > 2 && init.pif.is_none() {
+            if types.len() > 2 && !init.is_given() {
                 return Err(SimulationError::invalid(
                     "initialization.type_fractions",
                     "is required with more than two cell types",
@@ -913,6 +967,10 @@ impl SimulationConfig {
                 ));
             }
             // The cells come from the file; it is checked when it is read.
+            return Ok(());
+        }
+        if init.scatter.is_some() {
+            // Checked with the other immune-cell blocks (`motility::validate`).
             return Ok(());
         }
         if let Some(region) = init.region {

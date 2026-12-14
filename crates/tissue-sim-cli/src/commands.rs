@@ -71,6 +71,16 @@ pub const CONVENTIONS: &[&str] = &[
 /// Added to [`CONVENTIONS`] for projects that set `initialization.region`.
 pub const REGION_CONVENTION: &str = "Initial region: the aggregate tiles initialization.region instead of the centred square; rows = round(sqrt(N h / w))";
 
+/// Added to [`CONVENTIONS`] for projects that set `initialization.scatter`.
+pub const SCATTER_CONVENTION: &str = "Initial condition (scatter): cubic cells of a grid group at the centres of an n^d grid, then rods (sites within radius of a random segment, sites already claimed kept), then cubic cells at random positions on free sites; no equilibration or typing; clock starts at t=0";
+
+/// Added to [`CONVENTIONS`] for projects with persistence or dendrites.
+pub const MOTILITY_CONVENTIONS: &[&str] = &[
+    "Frozen types: copies into or out of a frozen cell's sites are rejected before dH is computed",
+    "Persistence: dH += -mu cos(alpha) for the gaining cell (and +mu cos(alpha) for the losing cell with retraction), alpha the angle between the cell's polarity and the copy direction; polarity = centre displacement over the last interval, mu = max exp(-decay (1 - cos beta))",
+    "Dendrites: each bundle of a dendritic cell grows one site per MCS along its direction; a copy taking from the cell a site within the 3^d box of one of its bundle sites is rejected; dH -= E for a copy of the cell into such a site",
+];
+
 /// Added to [`CONVENTIONS`] for projects with a morphogenesis block.
 pub const MORPHOGENESIS_CONVENTIONS: &[&str] = &[
     "Morphogenesis: biology runs once per whole MCS of the run (never during equilibration or annealing), in the order domain growth, RD, SAM, differentiation, growth/division",
@@ -86,8 +96,14 @@ fn conventions(project: &Project) -> Vec<&'static str> {
     if project.simulation.initialization.region.is_some() {
         all.push(REGION_CONVENTION);
     }
+    if project.simulation.initialization.scatter.is_some() {
+        all.push(SCATTER_CONVENTION);
+    }
     if project.simulation.morphogenesis.is_some() {
         all.extend_from_slice(MORPHOGENESIS_CONVENTIONS);
+    }
+    if project.simulation.persistence.is_some() || project.simulation.dendrites.is_some() {
+        all.extend_from_slice(MOTILITY_CONVENTIONS);
     }
     all
 }
@@ -341,7 +357,7 @@ fn lattice_record(project: &Project, sim: &tissue_sim_core::Simulation) -> Value
         "proposal_neighbor_order": c.proposal_order(),
         "neighbor_lookup": if sim.uses_neighbor_table() { "table" } else { "offsets" },
         "neighbor_memory_bytes": sim.neighbor_memory(),
-        "initial_condition": if c.initialization.pif.is_some() { "pif" } else { "tiling" },
+        "initial_condition": c.initialization.kind(),
     })
 }
 
@@ -607,7 +623,7 @@ pub fn write_figures(
     let params = format!(
         "{}: {} cells, {} lattice, T = {}, lambda = {}, A = {}, {}, seed {}",
         project.name,
-        s.initialization.cell_count,
+        s.initialization.planned_cells(),
         s.size_label(),
         s.temperature,
         s.lambda_area,

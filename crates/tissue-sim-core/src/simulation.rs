@@ -134,7 +134,7 @@ impl Simulation {
     pub(crate) fn begin_sorting(&mut self) {
         self.params = Parameters::from_config(&self.config);
         let init = &self.config.initialization;
-        let from_file = init.pif.is_some();
+        let from_file = init.is_given();
         match init.typing {
             _ if from_file => {}
             CellTyping::Random => {
@@ -304,7 +304,7 @@ impl Simulation {
                     "surface" => energy.surface = value,
                     "area" => energy.area = value,
                     "links" => energy.links = value,
-                    "chemotaxis" => {}
+                    "chemotaxis" | "persistence" | "dendrites" => {}
                     _ => unreachable!("every term has a breakdown field"),
                 }
             }
