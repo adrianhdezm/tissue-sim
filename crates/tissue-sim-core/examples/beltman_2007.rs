@@ -5,8 +5,14 @@
 //! ```text
 //! cargo run --release -p tissue-sim-core --example beltman_2007 -- \
 //!     PROJECT.yaml OUT_DIR UNTIL_MCS [--start 5000] [--track st|t] [--contacts st|t] \
-//!     [--seed N] [--checkpoint-every 3600] [--snapshots 5000,8600]
+//!     [--seed N] [--checkpoint-every 3600] [--snapshots 5000,8600] \
+//!     [--contact-every 20] [--names nst,st,dc,agdc]
 //! ```
+//!
+//! The same runner serves the companion paper, Beltman et al. (2007, *J. Exp. Med.* 204,
+//! 771; `projects/beltman-2007-topology/`), whose cells are only `t_cell` and `dc`:
+//! `--names t_cell,t_cell,dc,dc` maps both T-cell roles onto `t_cell` and both DC roles
+//! onto `dc`, so every T cell is tracked and every T cell–DC contact recorded.
 //!
 //! From `--start` (5000 MCS, the paper's time 00:00) on, in OUT_DIR:
 //!
@@ -16,11 +22,13 @@
 //! * `contacts.csv` (`tcell,ttype,dc,dctype,start,end`): contact episodes sampled every
 //!   20 MCS; a contact is at least one face (non-diagonal) neighbour pair. `start` is the
 //!   first sample in contact, `end` the first sample out of contact (−1: still in
-//!   contact at the end of the run). `--contacts st` (the default) records specific T
+//!   contact at the end of the run; `--contact-every` sets the sampling interval).
+//!   `--contacts st` (the default) records specific T
 //!   cells with antigen-bearing DCs, `--contacts t` every T cell with every DC;
-//! * `dcs.csv` (`t,id,type,volume,surface`) every 600 MCS: the surface is the number of
-//!   face neighbour pairs joining the DC to another cell or the ECM (the paper's measure,
-//!   1800 µm² in vivo);
+//! * `dcs.csv` (`t,id,type,volume,surface,surface26`) every 600 MCS: `surface` is the
+//!   number of face neighbour pairs joining the DC to another cell or the ECM (the
+//!   *Immunol. Cell Biol.* paper's measure, 1800 µm² in vivo), `surface26` the same over
+//!   all 26 neighbours (the *J. Exp. Med.* paper's surface P);
 //! * `biology.csv`: the engine's observables every 600 MCS;
 //! * `tNNNNNN.tsnap`: snapshots at the `--snapshots` times;
 //! * `checkpoint.bin` and `runner.json` every `--checkpoint-every` MCS. Run again with the
@@ -46,6 +54,8 @@ struct Options {
     seed: Option<u64>,
     checkpoint_every: u64,
     snapshots: Vec<u64>,
+    contact_every: u64,
+    names: [String; 4],
 }
 
 fn parse() -> Result<Options, Error> {
@@ -63,6 +73,8 @@ fn parse() -> Result<Options, Error> {
         seed: None,
         checkpoint_every: 3600,
         snapshots: Vec::new(),
+        contact_every: 20,
+        names: ["nst", "st", "dc", "agdc"].map(String::from),
     };
     let mut i = 3;
     while i < args.len() {
@@ -75,6 +87,11 @@ fn parse() -> Result<Options, Error> {
             "--checkpoint-every" => o.checkpoint_every = value.parse()?,
             "--snapshots" => {
                 o.snapshots = value.split(',').map(str::parse).collect::<Result<_, _>>()?
+            }
+            "--contact-every" => o.contact_every = value.parse()?,
+            "--names" => {
+                let v: Vec<String> = value.split(',').map(String::from).collect();
+                o.names = v.try_into().map_err(|_| "--names takes four type names")?;
             }
             other => return Err(format!("unknown option {other}").into()),
         }
@@ -93,16 +110,16 @@ struct Types {
 }
 
 impl Types {
-    fn of(sim: &Simulation) -> Result<Self, Error> {
+    fn of(sim: &Simulation, names: &[String; 4]) -> Result<Self, Error> {
         let t = sim.types();
         let id = |n: &str| -> Result<u8, Error> {
             Ok(t.id(n).ok_or(format!("no `{n}` cell type"))?.code())
         };
         Ok(Self {
-            nst: id("nst")?,
-            st: id("st")?,
-            dc: id("dc")?,
-            agdc: id("agdc")?,
+            nst: id(&names[0])?,
+            st: id(&names[1])?,
+            dc: id(&names[2])?,
+            agdc: id(&names[3])?,
             names: std::iter::once("medium".to_string())
                 .chain(t.names().iter().cloned())
                 .collect(),
@@ -141,6 +158,28 @@ impl<'a> View<'a> {
             at(x, (y + 1) % h, z),
             at(x, y, (z + 1) % d),
         ]
+    }
+
+    /// All 13 forward neighbours of `s` (half of the 26-neighbourhood), wrapped.
+    fn forward26(&self, s: usize) -> [usize; 13] {
+        let [w, h, d] = self.dims;
+        let (x, y, z) = (s % w, (s / w) % h, s / (w * h));
+        let mut out = [0; 13];
+        let mut k = 0;
+        for dz in -1i64..=1 {
+            for dy in -1i64..=1 {
+                for dx in -1i64..=1 {
+                    if (dz, dy, dx) <= (0, 0, 0) {
+                        continue;
+                    }
+                    let wrap =
+                        |v: usize, dv: i64, n: usize| (v as i64 + dv).rem_euclid(n as i64) as usize;
+                    out[k] = (wrap(z, dz, d) * h + wrap(y, dy, h)) * w + wrap(x, dx, w);
+                    k += 1;
+                }
+            }
+        }
+        out
     }
 
     /// Centres of the cells for which `want` holds (minimum image from each cell's first
@@ -191,7 +230,8 @@ struct RunnerState {
 }
 
 fn appender(path: &Path, header: &str) -> Result<BufWriter<File>, Error> {
-    let new = !path.exists();
+    // A file a killed run created before its first flush is empty: it needs the header.
+    let new = fs::metadata(path).map_or(true, |m| m.len() == 0);
     let mut f = BufWriter::new(OpenOptions::new().create(true).append(true).open(path)?);
     if new {
         writeln!(f, "{header}")?;
@@ -199,20 +239,25 @@ fn appender(path: &Path, header: &str) -> Result<BufWriter<File>, Error> {
     Ok(f)
 }
 
-/// Keeps the header and the rows for which `keep` holds (used when resuming).
+/// Keeps the header and the rows for which `keep` holds (used when resuming). A row
+/// cut short by a killed run (fewer fields than the header) is dropped.
 fn truncate(path: &Path, keep: impl Fn(&[&str]) -> bool) -> Result<(), Error> {
     if !path.exists() {
         return Ok(());
     }
     let mut lines = BufReader::new(File::open(path)?).lines();
     let mut out = String::new();
+    let mut fields = 0;
     if let Some(h) = lines.next() {
-        out.push_str(&h?);
+        let h = h?;
+        fields = h.split(',').count();
+        out.push_str(&h);
         out.push('\n');
     }
     for line in lines {
         let line = line?;
-        if keep(&line.split(',').collect::<Vec<_>>()) {
+        let row: Vec<&str> = line.split(',').collect();
+        if row.len() == fields && keep(&row) {
             out.push_str(&line);
             out.push('\n');
         }
@@ -258,7 +303,10 @@ fn main() -> Result<(), Error> {
         eprintln!("initial condition in {:.1} s", t0.elapsed().as_secs_f64());
         (sim, RunnerState::default())
     };
-    let types = Types::of(&sim)?;
+    if o.contact_every == 0 || o.contact_every % 10 != 0 {
+        return Err("--contact-every must be a positive multiple of 10".into());
+    }
+    let types = Types::of(&sim, &o.names)?;
     let tracked = |t: u8| t == types.st || (o.track_all && t == types.nst);
     let t_side = |t: u8| t == types.st || (o.contacts_all && t == types.nst);
     let dc_side = |t: u8| t == types.agdc || (o.contacts_all && t == types.dc);
@@ -268,7 +316,7 @@ fn main() -> Result<(), Error> {
         &o.out.join("contacts.csv"),
         "tcell,ttype,dc,dctype,start,end",
     )?;
-    let mut dcs = appender(&o.out.join("dcs.csv"), "t,id,type,volume,surface")?;
+    let mut dcs = appender(&o.out.join("dcs.csv"), "t,id,type,volume,surface,surface26")?;
     let mut biology: Option<BufWriter<File>> = None;
     let mut open: BTreeMap<(u32, u32), u64> =
         state.open.iter().map(|&(a, b, s)| ((a, b), s)).collect();
@@ -311,8 +359,8 @@ fn main() -> Result<(), Error> {
                 u[2]
             )?;
         }
-        // Contacts every 20 MCS.
-        if rel % 20 == 0 {
+        // Contacts every `contact_every` MCS.
+        if rel % o.contact_every == 0 {
             let mut now: BTreeSet<(u32, u32)> = BTreeSet::new();
             for (s, &a) in view.sites.iter().enumerate() {
                 if a.is_medium() {
@@ -355,10 +403,10 @@ fn main() -> Result<(), Error> {
         }
         // DC shapes and the engine's observables every 600 MCS.
         if rel % 600 == 0 {
-            let mut stats: BTreeMap<u32, (u64, u64)> = BTreeMap::new();
+            let mut stats: BTreeMap<u32, (u64, u64, u64)> = BTreeMap::new();
+            let is_dc = |t: u8| t == types.dc || t == types.agdc;
             for (s, &a) in view.sites.iter().enumerate() {
                 let ta = view.ty(a);
-                let is_dc = |t: u8| t == types.dc || t == types.agdc;
                 if is_dc(ta) {
                     stats.entry(a.get()).or_default().0 += 1;
                 }
@@ -374,11 +422,23 @@ fn main() -> Result<(), Error> {
                         stats.entry(b.get()).or_default().1 += 1;
                     }
                 }
+                for n in view.forward26(s) {
+                    let b = view.sites[n];
+                    if b == a {
+                        continue;
+                    }
+                    if is_dc(ta) {
+                        stats.entry(a.get()).or_default().2 += 1;
+                    }
+                    if is_dc(view.ty(b)) {
+                        stats.entry(b.get()).or_default().2 += 1;
+                    }
+                }
             }
-            for (id, (v, surface)) in stats {
+            for (id, (v, surface, surface26)) in stats {
                 writeln!(
                     dcs,
-                    "{t},{id},{},{v},{surface}",
+                    "{t},{id},{},{v},{surface},{surface26}",
                     types.names[view.ty(CellId::new(id)) as usize]
                 )?;
             }

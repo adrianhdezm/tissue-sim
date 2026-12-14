@@ -46,9 +46,9 @@ The examples in `crates/tissue-sim-core/examples/` are runners and tools built o
 public API: `cickovski_2005` and `shirinifard_2009` (the case-study runners; the latter
 resumes from checkpoints, calibrates the oxygen uptake, probes a checkpoint and
 computes the tumour observables: extents, radii of gyration, distance of the normal
-cells to the vessels), `beltman_2007` (runs a case-study project and records T-cell tracks every 10 MCS,
-T-cell–DC contact episodes every 20 MCS and DC volumes and surfaces, resuming from its
-checkpoints), `golden` and `fixture_digest` (regression digests),
+cells to the vessels), `beltman_2007` (runs a project of either Beltman et al. (2007) case study and records
+T-cell tracks every 10 MCS, T-cell–DC contact episodes every 20 MCS (or `--contact-every`)
+and DC volumes and surfaces, resuming from its checkpoints), `golden` and `fixture_digest` (regression digests),
 `physics_3d` and `neighbor_lookup` (measurements of the engine itself).
 
 ### Invariants and encapsulation

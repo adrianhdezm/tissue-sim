@@ -1,0 +1,80 @@
+# TissueSim project
+#
+# The T-cell area of a lymph node, after J. B. Beltman, A. F. M. Marée, J. N. Lynch,
+# M. J. Miller & R. J. de Boer, "Lymph node topology dictates T cell migration
+# behavior", J. Exp. Med. 204, 771-780 (2007), Materials and methods ("Default model
+# parameters", Table I): the default model of docs/case-studies/beltman-2007-topology/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# [C] chosen here   [S] scaled: every energy of the paper divided by 1000 (T = 5 × 10⁵
+# becomes 500), which leaves every Boltzmann factor e^(−ΔH/T) unchanged.
+# Units: 1 site = 1 µm³, 1 MCS = 1 s [P]. Measurements start at 400 MCS (time 00:00) [P].
+version: 1
+name: beltman-2007-topology
+description: >-
+  3030 T cells with a target direction that follows their displacement every 20 s
+  crawl through a wrapped 100 µm cube between 145 dendritic cells with a large target
+  surface and a static reticular network of 3000 rods. No antigen, no dendrites: every
+  behaviour of the T cells comes from the crowded space.
+reference: J. B. Beltman et al., J. Exp. Med. 204, 771 (2007)
+simulation:
+  width: 100                       # [P] wrapped cube, 100 µm a side
+  height: 100
+  depth: 100
+  boundary_condition: periodic     # [P] "three-dimensional torus"
+  neighbor_order: 3                # [P] J summed over the 26 neighbours
+  proposal_neighbor_order: 3       # [I] copy from a random one of the 26 neighbours
+  seed: 1
+  cell_types:
+    - t_cell                       # [P] 30 labelled + 3000 unlabelled: identical
+    - dc                           # [P] 10 labelled + 135 unlabelled: identical
+    - rn                           # reticular-network rods (static)
+  temperature: 500.0               # [P][S] T = 5 × 10⁵ (θ = 0: plain Metropolis)
+  lambda_area: 500.0               # [P][S] λ_v = 5 × 10⁵
+  target_cell_area: 150
+  target_cell_areas:
+    t_cell: 150                    # [P] 150 µm³
+    dc: 2200                       # [P] 2200 µm³
+    rn: 63                         # [C] unused: rods are frozen
+  adhesion_matrix:                 # [P][S] Table I; rows/columns: ECM (medium), t_cell, dc, rn
+    - [0.0, 500.0, 5.0, 0.0]
+    - [500.0, 1000.0, 503.0, 500.0]  # J_DC,T = 503 [C]: Table I prints 5.03 × 10⁶, but
+    - [5.0, 503.0, 10.0, 5.0]        # γ_T,DC = −2 × 10³ needs 5.03 × 10⁵ (see the case study)
+    - [0.0, 500.0, 5.0, 0.0]
+  attempts_per_site_per_mcs: 1     # [P] an MCS considers every site once
+  initialization:
+    scatter:
+      cells:
+        - type: dc
+          count: 145               # [P] 10 + 135 DCs (5% of the cells)
+          size: 3                  # [P] 27 µm³ blocks at random positions
+        - type: t_cell
+          count: 3030              # [P] 30 + 3000 T cells
+          size: 3
+      rods:
+        type: rn
+        count: 3000                # [P] radius 1 µm, height 20 µm, ≈ 17% of the space;
+        radius: 1.0                # random position and orientation [I]
+        length: 20.0
+  frozen: [rn]                     # [P] "a static network"
+  surface_constraint:              # [P] DCs only: λ_p = 600, P = 12 000; the surface
+    lambda: 0.0                    # counts the 26-neighbours of every DC site outside it
+    target:
+      t_cell: 0.0
+      dc: 12000.0
+      rn: 0.0
+    lambda_by_type:
+      dc: 0.6                      # [P][S]
+  persistence:
+    types: [t_cell]
+    max_propensity: 6000.0         # [P][S] μ_max = 6 × 10⁶
+    decay: 3.0                     # [P] ρ
+    interval_mcs: 20               # [P] Δt = 20 s
+    retraction: true               # [I] as in docs/case-studies/beltman-2007: the term also
+                                   # favours retraction at the rear (see the case study)
+protocol:
+  simulation_mcs: 2800             # [C] 400 s, then a 40-min window (Fig. 5: 20–40 min)
+  annealing_mcs: 0
+  snapshot_mcs: [0, 400, 2800]
+  samples_per_decade: 0
+  sample_interval_mcs: 200

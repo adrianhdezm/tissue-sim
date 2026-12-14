@@ -170,6 +170,7 @@ The examples in [`projects/`](projects):
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
 | [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
 | [`beltman-2007/`](projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 128³) |
+| [`beltman-2007-topology/`](projects/beltman-2007-topology/) (6 projects) | 100³, 3030 T cells, 145 DCs, 3000 rods | 2 800 MCS | T-cell migration shaped by lymph node topology (Beltman et al. 2007, *J. Exp. Med.*): persistent T cells, DCs with a large surface, a static network; variants of Δt and network density. Run with the case study's runner; they also load in the web app |
 | [`shirinifard-2009/`](projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. CLI only (larger than the web app's limit) |
 
 ## Web application
@@ -374,6 +375,21 @@ remain open: stronger adhesion lengthens the first-hour contacts less than in th
 paper, some contacts last a day or more (mean 131 min against 80 over 2.5 days), and
 intercontact times are shorter (10 min against 38). A 2.5-day run takes 9 h on one core.
 
+## Case study: Beltman et al. (2007), lymph node topology
+
+[`projects/beltman-2007-topology/`](projects/beltman-2007-topology/) models the
+companion *J. Exp. Med.* paper with the same engine blocks. It has 3030 persistent T
+cells, 145 DCs with a large target surface and 3000 frozen rods, and no dendrites or
+antigen. The [case study](docs/case-studies/beltman-2007-topology/) reproduces a
+random walk with a realistic motility coefficient at Δt = 15–20 s (55–65 µm²/min,
+persistence time ~2 min). It also reproduces small, short-lived T-cell streams that
+become global without the network, and contacts with DCs of the paper's duration
+(1.45 min against 1.3). Scanning rates match the paper's Fig. 4B–C, and velocity
+fluctuations show no periodicity in long series. Table I's J_DC,T is corrected from
+its surface tension. Two deviations remain open: short update times slow the cells
+less than in the paper, and global streams in sparse networks are weaker. The 24
+runs take about 30 min on four cores.
+
 ## Known limitations
 
 * At most 15 cell types plus medium.
@@ -419,6 +435,7 @@ polarity, stop signals, frozen cells and dendrites are available through the blo
 * [Case study: Cickovski et al. (2005), the 3D limb](docs/case-studies/cickovski-2005/)
 * [Case study: Shirinifard et al. (2009), a vascular tumour](docs/case-studies/shirinifard-2009/)
 * [Case study: Beltman et al. (2007), T cells and dendritic cells](docs/case-studies/beltman-2007/)
+* [Case study: Beltman et al. (2007), lymph node topology and T-cell migration](docs/case-studies/beltman-2007-topology/)
 
 ## License
 
