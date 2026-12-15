@@ -3,7 +3,7 @@
  * form started from the open project) or from a project file (YAML).
  */
 
-import { FileUpIcon, GitBranchIcon } from 'lucide-react';
+import { FileUpIcon, GitBranchIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
 import { useReducer } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,23 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Engine } from '@/engine/engine';
-import { FIELDS, type FieldGroup, GROUPS, applyTexts, field, fieldTexts, formatValue, parseField, sameModel } from '@/project/fields';
+import {
+  type FieldGroup,
+  GROUPS,
+  applyTexts,
+  cellTypes,
+  extraBlocks,
+  field,
+  fieldTexts,
+  fieldsFor,
+  fitToBrowser,
+  formatValue,
+  initializationKind,
+  latticeLabel,
+  latticeRules,
+  parseField,
+  sameModel,
+} from '@/project/fields';
 import { useDispatch, useEngine, useSlice } from '@/state/context';
 import { type Library, uniqueName } from '@/state/library';
 
@@ -36,8 +52,17 @@ interface FormState {
   errors: Record<string, string>;
   submitError: string | null;
   busy: boolean;
-  imported: { fileName: string; project: Project } | null;
+  imported: Imported | null;
   importError: string | null;
+}
+
+/** An imported project file, with the reasons the browser cannot run it (if any). */
+interface Imported {
+  fileName: string;
+  project: Project;
+  issues: string[];
+  /** The lattice before it was fitted to the browser, when it was. */
+  fittedFrom?: string;
 }
 
 type FormAction =
@@ -48,7 +73,7 @@ type FormAction =
   | { type: 'invalid'; errors: Record<string, string> }
   | { type: 'busy' }
   | { type: 'failed'; message: string }
-  | { type: 'imported'; fileName: string; project: Project }
+  | ({ type: 'imported' } & Imported)
   | { type: 'importFailed'; message: string }
   | { type: 'review' };
 
@@ -67,19 +92,22 @@ function formReducer(state: FormState, action: FormAction): FormState {
       return { ...state, ...startState(action.startFrom, action.base, action.name) };
     case 'edit': {
       const result = parseField(field(action.id), action.text);
-      const errors = Object.fromEntries(Object.entries(state.errors).filter(([id]) => id !== action.id));
-      if (!result.ok) errors[action.id] = result.error;
       const texts = { ...state.texts, [action.id]: action.text };
       // A shorter duration drops the snapshot times beyond it (as the project itself does).
       if (action.id === 'duration' && result.ok) {
         const snapshots = parseField(field('snapshots'), texts.snapshots ?? '');
         if (snapshots.ok) texts.snapshots = formatValue((snapshots.value as number[]).filter((t) => t <= (result.value as number)));
       }
+      // Every field, and the rules between them (lattice size, kernel blocks), checked as you type.
+      const draft = applyTexts(state.base, texts);
+      const errors = draft.ok ? {} : { ...draft.errors };
+      // A taken name is only found on submit; it stays until the name changes.
+      if (action.id !== 'name' && state.errors.name && !errors.name) errors.name = state.errors.name;
       return { ...state, texts, errors, submitError: null };
     }
     case 'invalid': {
       // Show the tab of the first invalid field (the name is always visible).
-      const first = FIELDS.find((f) => f.id in action.errors && f.id !== 'name');
+      const first = fieldsFor(state.base).find((f) => f.id in action.errors && f.id !== 'name');
       return { ...state, errors: action.errors, group: first ? first.group : state.group, busy: false };
     }
     case 'busy':
@@ -87,12 +115,24 @@ function formReducer(state: FormState, action: FormAction): FormState {
     case 'failed':
       return { ...state, busy: false, submitError: action.message };
     case 'imported':
-      return { ...state, imported: { fileName: action.fileName, project: action.project }, importError: null, submitError: null };
+      return {
+        ...state,
+        imported: { fileName: action.fileName, project: action.project, issues: action.issues, fittedFrom: action.fittedFrom },
+        importError: null,
+        submitError: null,
+      };
     case 'importFailed':
       return { ...state, imported: null, importError: action.message };
     case 'review':
+    {
       if (!state.imported) return state;
-      return { ...state, tab: 'parameters', ...startState(DEFAULTS, state.imported.project, state.imported.project.name) };
+      const start = startState(DEFAULTS, state.imported.project, state.imported.project.name);
+      // Show what the imported values break at once (e.g. a lattice too large for the browser).
+      const draft = applyTexts(start.base, start.texts);
+      const errors = draft.ok ? {} : draft.errors;
+      const first = fieldsFor(start.base).find((f) => f.id in errors && f.id !== 'name');
+      return { ...state, tab: 'parameters', group: first ? first.group : 'lattice', ...start, errors };
+    }
   }
 }
 
@@ -182,17 +222,36 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   async function importFile(file: File | undefined) {
     if (!file) return;
     try {
-      const project = await engine.parse(await file.text());
-      dispatch({ type: 'imported', fileName: file.name, project: { ...project, name: uniqueName(project.name, library.projects) } });
+      const parsed = await engine.parse(await file.text());
+      const project = { ...parsed, name: uniqueName(parsed.name, library.projects) };
+      dispatch({ type: 'imported', fileName: file.name, project, issues: await engine.browserIssues(project) });
     } catch (e) {
       dispatch({ type: 'importFailed', message: `Could not open ${file.name}: ${errorText(e)}` });
     }
   }
 
+  /** Replaces the imported project by its version fitted to the browser's lattice limit. */
+  async function fitImported() {
+    const imported = state.imported;
+    const fitted = imported ? fitToBrowser(imported.project) : null;
+    if (!imported || !fitted) return;
+    try {
+      const issues = await engine.browserIssues(fitted);
+      dispatch({ type: 'imported', fileName: imported.fileName, project: fitted, issues, fittedFrom: latticeLabel(imported.project.simulation) });
+    } catch (e) {
+      dispatch({ type: 'importFailed', message: `Could not fit ${imported.fileName} to the browser: ${errorText(e)}` });
+    }
+  }
+
   const draft = applyTexts(state.base, state.texts);
   const unchangedModel = parent !== null && draft.ok && sameModel(draft.project, parent.project);
-  const canSubmit = !state.busy && (state.tab === 'parameters' ? Object.keys(state.errors).length === 0 : state.imported !== null);
-  const groupErrors = (group: Group) => fieldsOf(group).some((f) => f.id in state.errors);
+  const pif = state.base.simulation.initialization.pif;
+  const canSubmit =
+    !state.busy &&
+    (state.tab === 'parameters' ? Object.keys(state.errors).length === 0 && pif === undefined : state.imported !== null && state.imported.issues.length === 0);
+  const groupErrors = (group: Group) => fieldsOf(group, state.base).some((f) => f.id in state.errors);
+  const extras = extraBlocks(state.base);
+  const rules = latticeRules(state.base);
 
   return (
     <>
@@ -223,6 +282,12 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
         )}
         <TabsPanel value="parameters" className="flex min-h-0 flex-1 flex-col outline-none">
           <DialogBody className="flex flex-col gap-5">
+            {pif !== undefined && (
+              <Notice id="notice-pif" tone="warning">
+                The initial cells come from the PIF file {pif}, which the browser cannot read. You can review the parameters here; run this project
+                with the command-line tool.
+              </Notice>
+            )}
             <div className="grid grid-cols-2 gap-4">
               <FieldInput
                 spec={field('name')}
@@ -254,7 +319,26 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
               </TabsList>
               {[...GROUPS.map((g) => g.id), 'project' as const].map((group) => (
                 <TabsPanel key={group} value={group} className="grid grid-cols-2 gap-x-4 gap-y-4 pt-5 outline-none">
-                  {fieldsOf(group)
+                  {group === 'lattice' && rules.multipleOf > 1 && (
+                    <Notice id="notice-lattice" className="col-span-2">
+                      Every side must be a multiple of {rules.multipleOf}, with periodic boundaries: {rules.reason}.
+                    </Notice>
+                  )}
+                  {group === 'cells' && initializationKind(state.base) !== 'tiling' && (
+                    <Notice id="notice-cells" className="col-span-2">
+                      {pif !== undefined
+                        ? `The initial cells and their types come from the PIF file ${pif}.`
+                        : 'The initial cells and their types come from the scatter block of the project file.'}{' '}
+                      Cell types: {cellTypes(state.base).join(', ')}.
+                    </Notice>
+                  )}
+                  {group === 'physics' && extras.length > 0 && (
+                    <Notice id="notice-physics" className="col-span-2">
+                      Also in this project, kept as they are (edit them in the YAML file): {extras.join('; ')}. Per-type values there take precedence over
+                      the single values below.
+                    </Notice>
+                  )}
+                  {fieldsOf(group, state.base)
                     .filter((spec) => spec.id !== 'name')
                     .map((spec) => (
                       <FieldInput
@@ -314,15 +398,22 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
             )}
             {state.imported && <ImportSummary {...state.imported} />}
             {state.imported && (
-              <Button
-                variant="outline"
-                className="self-start"
-                onClick={() => {
-                  dispatch({ type: 'review' });
-                }}
-              >
-                Review all parameters
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  id="btn-review"
+                  variant="outline"
+                  onClick={() => {
+                    dispatch({ type: 'review' });
+                  }}
+                >
+                  Review all parameters
+                </Button>
+                {fitToBrowser(state.imported.project) && (
+                  <Button id="btn-fit-browser" variant="outline" onClick={() => void fitImported()}>
+                    Fit to the browser
+                  </Button>
+                )}
+              </div>
             )}
           </DialogBody>
         </TabsPanel>
@@ -355,15 +446,54 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   );
 }
 
-function ImportSummary({ fileName, project }: { fileName: string; project: Project }) {
+/** A short note in the form: information, or a warning. */
+function Notice({ id, tone = 'info', className, children }: { id?: string; tone?: 'info' | 'warning'; className?: string; children: React.ReactNode }) {
+  const Icon = tone === 'warning' ? TriangleAlertIcon : InfoIcon;
+  return (
+    <p
+      id={id}
+      role={tone === 'warning' ? 'alert' : undefined}
+      className={cn(
+        'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+        tone === 'warning' ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-border bg-muted/40 text-muted-foreground',
+        className,
+      )}
+    >
+      <Icon className="mt-px size-3.5 shrink-0" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** How the initial cells of a project are made, in words. */
+function initialCells(project: Project): string {
+  const init = project.simulation.initialization;
+  switch (initializationKind(project)) {
+    case 'pif':
+      return `from ${init.pif ?? 'a PIF file'}`;
+    case 'scatter':
+      return 'scattered (generated)';
+    case 'tiling': {
+      const types = cellTypes(project);
+      const split =
+        types.length === 2 && !init.type_fractions ? ` (${String(Math.round(100 * init.dark_fraction))} % ${types[0]!})` : '';
+      return `${String(init.cell_count)}${split}`;
+    }
+  }
+}
+
+function ImportSummary({ fileName, project, issues, fittedFrom }: Imported) {
   const s = project.simulation;
   const rows = [
-    ['Lattice', `${String(s.width)} × ${String(s.height)}`],
-    ['Cells', `${String(s.initialization.cell_count)} (${String(Math.round(100 * s.initialization.dark_fraction))} % dark)`],
+    ['Lattice', `${latticeLabel(s)}${(s.depth ?? 1) > 1 ? ' (3D)' : ''}`],
+    ['Cell types', cellTypes(project).join(', ')],
+    ['Cells', initialCells(project)],
     ['Temperature', String(s.temperature)],
     ['Duration', `${formatTime(project.protocol.simulation_mcs)} MCS`],
     ['Seed', String(s.seed)],
   ];
+  const extras = extraBlocks(project);
+  if (extras.length > 0) rows.push(['Also', extras.join('; ')]);
   return (
     <div id="import-summary" className="flex flex-col gap-2 rounded-lg border border-border p-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -378,6 +508,25 @@ function ImportSummary({ fileName, project }: { fileName: string; project: Proje
           </div>
         ))}
       </dl>
+      {fittedFrom && (
+        <Notice id="import-fitted">
+          Fitted to the browser from {fittedFrom}: the cells keep their size, so there are fewer of them. The description notes the change.
+        </Notice>
+      )}
+      {issues.length > 0 && (
+        <div id="import-issues" role="alert" className="flex flex-col gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <span className="flex items-center gap-2 font-medium">
+            <TriangleAlertIcon className="size-3.5 shrink-0" />
+            The browser cannot run this project
+          </span>
+          <ul className="list-disc pl-5">
+            {issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+          {fitToBrowser(project) && <span>Fit to the browser makes a smaller lattice with cells of the same size.</span>}
+        </div>
+      )}
     </div>
   );
 }

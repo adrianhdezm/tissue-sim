@@ -6,6 +6,7 @@
 
 import init, {
   TissueSimulation,
+  browserIssues,
   defaultProject,
   engineVersion,
   measurementColumns,
@@ -26,7 +27,7 @@ const EXAMPLE_FILES = import.meta.glob<string>('../../../projects/*.yaml', {
 });
 
 /** Examples listed first, in this order; any other file follows alphabetically. */
-const EXAMPLE_ORDER = ['quick-demo', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];
+const EXAMPLE_ORDER = ['quick-demo', 'cell-sorting-3d', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];
 
 interface WorkerScope {
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
@@ -82,6 +83,7 @@ init()
       },
       parseProject: parse,
       projectToYaml: (project: Project) => projectToYaml(JSON.stringify(project)),
+      browserIssues: (project: Project) => browserIssues(JSON.stringify(project)),
       version: engineVersion(),
       columns: measurementColumns(),
     };

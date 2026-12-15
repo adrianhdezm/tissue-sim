@@ -218,7 +218,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, engine: { ...state.engine, phase: 'failed' }, run: { ...state.run, status: 'error' }, notice: { ...state.notice, error: action.message } };
 
     case 'library/add':
-      return { ...state, library: { projects: [...state.library.projects, action.project], activeId: action.project.id } };
+      return { ...state, library: { ...state.library, projects: [...state.library.projects, action.project], activeId: action.project.id } };
     case 'library/open':
       if (!state.library.projects.some((p) => p.id === action.id)) return state;
       return { ...state, library: { ...state.library, activeId: action.id } };
@@ -238,7 +238,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'library/remove': {
       const projects = state.library.projects.filter((p) => p.id !== action.id);
       const activeId = state.library.activeId === action.id ? action.nextActiveId : state.library.activeId;
-      return { ...state, library: { projects, activeId }, dialog: { kind: 'none' } };
+      return { ...state, library: { ...state.library, projects, activeId }, dialog: { kind: 'none' } };
     }
 
     case 'run/load':

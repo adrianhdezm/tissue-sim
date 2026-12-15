@@ -17,7 +17,12 @@ export interface StoredProject {
 export interface Library {
   projects: StoredProject[];
   activeId: string | null;
+  /** Names of the example projects already offered, so that new ones are added once. */
+  examples?: string[];
 }
+
+/** The examples shipped before the library recorded which ones it had offered. */
+const FIRST_EXAMPLES = ['quick-demo', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];
 
 export const STORAGE_KEY = 'tissuesim.library.v1';
 
@@ -47,7 +52,8 @@ export function loadLibrary(store: KeyValueStore | null): Library {
     const parsed = JSON.parse(raw) as Partial<Library>;
     const projects = Array.isArray(parsed.projects) ? parsed.projects.filter(isStoredProject) : [];
     const activeId = projects.some((p) => p.id === parsed.activeId) ? (parsed.activeId ?? null) : (projects[0]?.id ?? null);
-    return { projects, activeId };
+    const examples = Array.isArray(parsed.examples) ? parsed.examples.filter((n): n is string => typeof n === 'string') : undefined;
+    return examples ? { projects, activeId, examples } : { projects, activeId };
   } catch {
     return emptyLibrary();
   }
@@ -93,12 +99,24 @@ export function storedProject(project: Project, parentId: string | null = null):
 
 /**
  * The library the app starts with: the saved one, or — the first time — the example
- * projects shipped with the app, with the first one open.
+ * projects shipped with the app, with the first one open. A saved library also gets the
+ * examples added since it was last opened (once: a removed example stays removed).
  */
 export function seedLibrary(saved: Library, examples: readonly Project[]): Library {
-  if (saved.projects.length > 0) return saved;
-  const projects = examples.map((p) => storedProject(structuredClone(p)));
-  return { projects, activeId: projects[0]?.id ?? null };
+  const names = examples.map((p) => p.name);
+  if (saved.projects.length === 0) {
+    const projects = examples.map((p) => storedProject(structuredClone(p)));
+    return { projects, activeId: projects[0]?.id ?? null, examples: names };
+  }
+  const offered = new Set(saved.examples ?? FIRST_EXAMPLES);
+  const taken = new Set(saved.projects.map((p) => p.project.name));
+  const added = examples.filter((p) => !offered.has(p.name) && !taken.has(p.name));
+  if (added.length === 0 && saved.examples !== undefined) return saved;
+  return {
+    ...saved,
+    projects: [...saved.projects, ...added.map((p) => storedProject(structuredClone(p)))],
+    examples: [...new Set([...offered, ...names])],
+  };
 }
 
 /** Short label for the collapsed sidebar: initials of the name's words, or its digits. */

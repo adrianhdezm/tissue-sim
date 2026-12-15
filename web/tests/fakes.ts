@@ -131,6 +131,7 @@ export function makeFactory(engines: FakeEngine[] = []): EngineFactory & { engin
       return p;
     },
     projectToYaml: (p) => `# TissueSim project\nname: ${p.name}\n`,
+    browserIssues: () => [],
     version: '0.1.0-test',
     columns: Object.keys(measurement(0, 0, 0)),
   };

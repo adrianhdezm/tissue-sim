@@ -6,7 +6,8 @@
 #![cfg(target_arch = "wasm32")]
 
 use tissue_sim_wasm::{
-    TissueSimulation, default_project, parse_project, project_to_yaml, validate_project,
+    TissueSimulation, browser_issues, default_project, parse_project, project_to_yaml,
+    validate_project,
 };
 use wasm_bindgen_test::*;
 
@@ -252,4 +253,21 @@ fn runs_the_immune_cell_blocks_like_the_native_engine() {
         let json = parse_project(yaml).unwrap();
         validate_project(&json).unwrap();
     }
+}
+
+#[wasm_bindgen_test]
+fn browser_issues_name_every_reason() {
+    let fits = parse_project(include_str!("../../../projects/cell-sorting-3d.yaml")).unwrap();
+    assert!(browser_issues(&fits).unwrap().is_empty());
+    assert!(validate_project(&fits).is_ok());
+
+    let tumour = parse_project(include_str!(
+        "../../../projects/shirinifard-2009/shirinifard-2009-no-angiogenesis.yaml"
+    ))
+    .unwrap();
+    let issues = browser_issues(&tumour).unwrap();
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert!(issues[0].contains("180 × 180 × 180") && issues[0].contains("128³"));
+    assert!(issues[1].contains("TumorVasc3D_180x180x180.pif"));
+    assert!(validate_project(&tumour).is_err());
 }

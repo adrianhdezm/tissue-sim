@@ -40,7 +40,7 @@ export interface ControllerEvents {
 
 type Handlers = { [K in keyof ControllerEvents]: ControllerEvents[K][] };
 
-type Reply = SnapshotPayload | ExportPayload | VolumePayload | Project | string;
+type Reply = SnapshotPayload | ExportPayload | VolumePayload | Project | string | string[];
 
 export function createWorker(): WorkerLike {
   return new Worker(new URL('./simulation.worker.ts', import.meta.url), {
@@ -141,6 +141,11 @@ export class SimulationController {
     return this.request({ type: 'SERIALIZE_PROJECT', requestId: this.nextRequestId++, project }) as Promise<string>;
   }
 
+  /** Validates a project in the engine; resolves to why it cannot run in the browser. */
+  browserIssues(project: Project): Promise<string[]> {
+    return this.request({ type: 'CHECK_PROJECT', requestId: this.nextRequestId++, project }) as Promise<string[]>;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.send({ type: 'DISPOSE' });
@@ -222,6 +227,9 @@ export class SimulationController {
         break;
       case 'PROJECT_YAML':
         this.settle(message.requestId, message.yaml);
+        break;
+      case 'PROJECT_ISSUES':
+        this.settle(message.requestId, message.issues);
         break;
       case 'ERROR': {
         // A failed request rejects its own promise; the caller reports it.

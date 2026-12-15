@@ -20,19 +20,26 @@ const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 /// keep their own limits (the configuration's).
 pub const MAX_SITES_WEB: u64 = 128 * 128 * 128;
 
-/// Refuses 3D lattices above [`MAX_SITES_WEB`].
-fn check_browser_size(config: &SimulationConfig) -> Result<(), JsError> {
+/// Why a 3D lattice is too large for the browser (`None` when it fits).
+fn browser_size_issue(config: &SimulationConfig) -> Option<String> {
     let sites = config.width as u64 * config.height as u64 * config.depth.max(1) as u64;
-    if config.depth > 1 && sites > MAX_SITES_WEB {
-        return Err(JsError::new(&format!(
+    (config.depth > 1 && sites > MAX_SITES_WEB).then(|| {
+        format!(
             "simulation: a {} × {} × {} lattice has {sites} sites, more than the browser's \
              limit of 128³ = {MAX_SITES_WEB}; run it with the command-line tool",
             config.width,
             config.height,
             config.depth.max(1)
-        )));
+        )
+    })
+}
+
+/// Refuses 3D lattices above [`MAX_SITES_WEB`].
+fn check_browser_size(config: &SimulationConfig) -> Result<(), JsError> {
+    match browser_size_issue(config) {
+        Some(issue) => Err(JsError::new(&issue)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[wasm_bindgen(start)]
@@ -93,18 +100,36 @@ pub fn project_to_yaml(json: &str) -> Result<String, JsError> {
     Ok(Project::from_json(json).map_err(js_error)?.to_yaml())
 }
 
+/// Why a valid project cannot run in the browser: one message per reason (empty when it
+/// can). The command-line tool runs every valid project.
+fn browser_issue_list(project: &Project) -> Vec<String> {
+    let mut issues = Vec::new();
+    issues.extend(browser_size_issue(&project.simulation));
+    if let Some(pif) = &project.simulation.initialization.pif {
+        issues.push(format!(
+            "initialization.pif: the initial cells come from the PIF file {pif}, which the \
+             browser cannot read; run this project with the command-line tool"
+        ));
+    }
+    issues
+}
+
+/// Validates a project (JSON) and returns why it cannot run in the browser, one message
+/// per reason (an empty array when it can). Throws when the project itself is invalid.
+#[wasm_bindgen(js_name = browserIssues)]
+pub fn browser_issues(json: &str) -> Result<Vec<String>, JsError> {
+    let project = Project::from_json(json).map_err(js_error)?;
+    Ok(browser_issue_list(&project))
+}
+
 /// Validates a project (JSON). Throws with a descriptive message.
 #[wasm_bindgen(js_name = validateProject)]
 pub fn validate_project(json: &str) -> Result<(), JsError> {
     let project = Project::from_json(json).map_err(js_error)?;
-    check_browser_size(&project.simulation)?;
-    if project.simulation.initialization.pif.is_some() {
-        return Err(JsError::new(
-            "initialization.pif: the browser cannot read PIF files; run this project with \
-             the command-line tool",
-        ));
+    match browser_issue_list(&project).into_iter().next() {
+        Some(issue) => Err(JsError::new(&issue)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Measurement times of a protocol (JSON `ProtocolConfig`), as a `Float64Array`.

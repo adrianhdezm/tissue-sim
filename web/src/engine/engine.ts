@@ -355,9 +355,20 @@ export class Engine {
     return uniqueName(/-\d+$/.test(name) ? name : `${name}-2`, library.projects);
   }
 
-  /** Checks a project in the engine (the authoritative validation); resolves to its YAML. */
-  validate(project: Project): Promise<string> {
-    return this.controller.serializeProject(project);
+  /**
+   * Checks a project in the engine (the authoritative validation), including that the
+   * browser can run it; resolves to its YAML.
+   */
+  async validate(project: Project): Promise<string> {
+    const yaml = await this.controller.serializeProject(project);
+    const [issue] = await this.controller.browserIssues(project);
+    if (issue !== undefined) throw new Error(issue);
+    return yaml;
+  }
+
+  /** Validates a project in the engine; resolves to why the browser cannot run it. */
+  browserIssues(project: Project): Promise<string[]> {
+    return this.controller.browserIssues(project);
   }
 
   parse(text: string): Promise<Project> {

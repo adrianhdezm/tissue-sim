@@ -64,6 +64,8 @@ export interface EngineFactory {
   parseProject(text: string): Project;
   /** Serialises a project as a complete YAML document. */
   projectToYaml(project: Project): string;
+  /** Validates a project; returns why it cannot run in the browser (empty when it can). */
+  browserIssues(project: Project): string[];
   readonly version: string;
   readonly columns: string[];
 }
@@ -171,6 +173,9 @@ export class SimulationRunner {
         return;
       case 'SERIALIZE_PROJECT':
         this.post({ type: 'PROJECT_YAML', requestId: command.requestId, yaml: this.factory.projectToYaml(command.project) });
+        return;
+      case 'CHECK_PROJECT':
+        this.post({ type: 'PROJECT_ISSUES', requestId: command.requestId, issues: this.factory.browserIssues(command.project) });
         return;
       case 'FRAME_ACK':
         this.awaitingAck = false;

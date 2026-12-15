@@ -65,8 +65,13 @@ export const GROUPS: readonly { id: Exclude<FieldGroup, 'project'>; label: strin
   { id: 'protocol', label: 'Protocol' },
 ];
 
+/** Id of the adhesion field of matrix entry (row, col): `j-12`, or `j-1-12` past 9. */
+function adhesionId(row: number, col: number): string {
+  return row < 10 && col < 10 ? `j-${row}${col}` : `j-${row}-${col}`;
+}
+
 const J = (row: number, col: number, label: string): FieldSpec => ({
-  id: `j-${row}${col}`,
+  id: adhesionId(row, col),
   label,
   group: 'physics',
   kind: 'float',
@@ -144,7 +149,7 @@ export const FIELDS: readonly FieldSpec[] = [
   },
   {
     id: 'neighborhood', label: 'Neighbourhood', group: 'lattice', kind: 'select', scope: 'model',
-    options: [{ value: 'moore', label: 'Moore (8)' }, { value: 'von_neumann', label: 'von Neumann (4)' }],
+    options: [{ value: 'moore', label: 'Moore (8 in 2D, 18 in 3D)' }, { value: 'von_neumann', label: 'von Neumann (4 in 2D, 6 in 3D)' }],
     help: 'Neighbours used for bonds and copy proposals.',
     get: (p) => p.simulation.neighborhood,
     set: (p, v) => { p.simulation.neighborhood = v as 'moore' | 'von_neumann'; },
@@ -214,11 +219,6 @@ export const FIELDS: readonly FieldSpec[] = [
     min: 1, max: 1000, step: 1, help: 'Copy attempts per site in one MCS.',
     get: (p) => p.simulation.attempts_per_site_per_mcs, set: (p, v) => { p.simulation.attempts_per_site_per_mcs = v as number; },
   },
-  J(1, 1, 'J(dark, dark)'),
-  J(1, 2, 'J(dark, light)'),
-  J(2, 2, 'J(light, light)'),
-  J(0, 1, 'J(dark, medium)'),
-  J(0, 2, 'J(light, medium)'),
   {
     id: 'duration', label: 'Duration', group: 'protocol', kind: 'int', scope: 'model', unit: 'MCS',
     min: 1, max: 1_000_000, step: 1, help: 'The run completes at this time.',
@@ -251,10 +251,59 @@ export const FIELDS: readonly FieldSpec[] = [
   },
 ];
 
+/** Names of a project's cell types (the medium excluded). */
+export function cellTypes(project: Project): string[] {
+  return project.simulation.cell_types ?? ['dark', 'light'];
+}
+
+/**
+ * Adhesion energies of every pair of types: cell–cell pairs first, then each type with
+ * the medium (for `dark`, `light`: dark–dark, dark–light, light–light, dark–medium,
+ * light–medium).
+ */
+export function adhesionFields(types: readonly string[]): FieldSpec[] {
+  const specs: FieldSpec[] = [];
+  for (let i = 1; i <= types.length; i++) {
+    for (let j = i; j <= types.length; j++) specs.push(J(i, j, `J(${types[i - 1]!}, ${types[j - 1]!})`));
+  }
+  for (let i = 1; i <= types.length; i++) specs.push(J(0, i, `J(${types[i - 1]!}, medium)`));
+  return specs;
+}
+
+/** Fields of the tiled initial condition (unused when a PIF file or scatter block gives the cells). */
+const TILING_FIELDS = new Set(['cells', 'dark-fraction', 'equilibration', 'size-jitter']);
+
+/** How a project's initial cells are made. */
+export function initializationKind(project: Project): 'tiling' | 'pif' | 'scatter' {
+  const init = project.simulation.initialization;
+  if (init.pif !== undefined) return 'pif';
+  if (init.scatter !== undefined) return 'scatter';
+  return 'tiling';
+}
+
+/** The fields the form shows for `project`: adhesion by its cell types, tiling only when used. */
+export function fieldsFor(project: Project): FieldSpec[] {
+  const tiling = initializationKind(project) === 'tiling';
+  const fields = FIELDS.filter((f) => tiling || !TILING_FIELDS.has(f.id));
+  // Adhesion goes at the end of the physics fields.
+  let at = 0;
+  fields.forEach((f, i) => {
+    if (f.group === 'physics') at = i + 1;
+  });
+  fields.splice(at, 0, ...adhesionFields(cellTypes(project)));
+  return fields;
+}
+
 export function field(id: string): FieldSpec {
   const spec = FIELDS.find((f) => f.id === id);
-  if (!spec) throw new Error(`Unknown field ${id}`);
-  return spec;
+  if (spec) return spec;
+  const m = /^j-(?:(\d)(\d)|(\d+)-(\d+))$/.exec(id);
+  if (m) {
+    const row = Number(m[1] ?? m[3]);
+    const col = Number(m[2] ?? m[4]);
+    return J(row, col, `J(${String(row)}, ${String(col)})`);
+  }
+  throw new Error(`Unknown field ${id}`);
 }
 
 export type FieldResult = { ok: true; value: Value } | { ok: false; error: string };
@@ -300,7 +349,139 @@ export function formatValue(value: Value): string {
 
 /** Raw input text for every field of `project`. */
 export function fieldTexts(project: Project): Record<string, string> {
-  return Object.fromEntries(FIELDS.map((f) => [f.id, formatValue(f.get(project))]));
+  return Object.fromEntries(fieldsFor(project).map((f) => [f.id, formatValue(f.get(project))]));
+}
+
+/** `W × H`, or `W × H × D` for a 3D lattice. */
+export function latticeLabel(sim: Pick<SimulationConfig, 'width' | 'height' | 'depth'>): string {
+  const depth = sim.depth ?? 1;
+  return depth > 1 ? `${String(sim.width)} × ${String(sim.height)} × ${String(depth)}` : `${String(sim.width)} × ${String(sim.height)}`;
+}
+
+/** What the lattice must satisfy for the project's diffusion kernels. */
+export interface LatticeRules {
+  /** Every dimension must be a multiple of this (1: no constraint). */
+  multipleOf: number;
+  /** Why, for messages (empty when there is no constraint). */
+  reason: string;
+  /** Kernel fields need periodic boundaries on every axis. */
+  periodic: boolean;
+}
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
+/** Lattice rules of a project: kernel solvers work on `coarse_grain`-sided blocks of a periodic lattice. */
+export function latticeRules(project: Project): LatticeRules {
+  let multipleOf = 1;
+  const names: string[] = [];
+  for (const f of project.simulation.fields ?? []) {
+    const kernel = f.solver?.kernel;
+    if (!kernel) continue;
+    names.push(f.name);
+    if (kernel.coarse_grain > 0) multipleOf = (multipleOf * kernel.coarse_grain) / gcd(multipleOf, kernel.coarse_grain);
+  }
+  const fieldNames = names.map((n) => `“${n}”`).join(', ');
+  const reason =
+    names.length === 0
+      ? ''
+      : multipleOf > 1
+        ? `the diffusion kernel of ${fieldNames} works on blocks of ${String(multipleOf)} sites per axis`
+        : `the diffusion kernel of ${fieldNames}`;
+  return { multipleOf, reason, periodic: names.length > 0 };
+}
+
+/**
+ * The largest lattice of the same proportions that the browser runs and that keeps the
+ * kernel rules (every side a multiple of `multipleOf`). `null` for a 2D lattice or one
+ * that already fits.
+ */
+export function browserLattice(project: Project): { width: number; height: number; depth: number } | null {
+  const { width, height, depth = 1 } = project.simulation;
+  const sites = width * height * depth;
+  if (depth <= 1 || sites <= MAX_SITES_WEB) return null;
+  const g = latticeRules(project).multipleOf;
+  const scale = Math.cbrt(MAX_SITES_WEB / sites);
+  const fit = (n: number) => Math.max(g, Math.floor((n * scale) / g) * g);
+  return { width: fit(width), height: fit(height), depth: fit(depth) };
+}
+
+/**
+ * The project shrunk to the browser's lattice limit (see `browserLattice`), keeping the
+ * cell size: the cell count and the initial region shrink with the lattice. `null` when
+ * the project already fits, or when its cells come from a PIF file, a scatter block or
+ * a growing domain, which do not shrink with the lattice.
+ */
+export function fitToBrowser(project: Project): Project | null {
+  const dims = browserLattice(project);
+  if (!dims || initializationKind(project) !== 'tiling' || project.simulation.morphogenesis) return null;
+  const next = structuredClone(project);
+  const sim = next.simulation;
+  const before = latticeLabel(sim);
+  const ratio = { x: dims.width / sim.width, y: dims.height / sim.height, z: dims.depth / (sim.depth ?? 1) };
+  const init = sim.initialization;
+  init.cell_count = Math.max(1, Math.round(init.cell_count * ratio.x * ratio.y * ratio.z));
+  if (init.region) {
+    const r = init.region;
+    init.region = {
+      x: Math.floor(r.x * ratio.x),
+      y: Math.floor(r.y * ratio.y),
+      z: Math.floor((r.z ?? 0) * ratio.z),
+      width: Math.max(1, Math.floor(r.width * ratio.x)),
+      height: Math.max(1, Math.floor(r.height * ratio.y)),
+      depth: Math.max(1, Math.floor((r.depth ?? 1) * ratio.z)),
+    };
+  }
+  sim.width = dims.width;
+  sim.height = dims.height;
+  sim.depth = dims.depth;
+  const note = `Fitted to the browser from ${before}.`;
+  next.description = next.description ? `${next.description} ${note}` : note;
+  return next;
+}
+
+/** Labels of the model blocks the form does not edit (kept as they are in the project). */
+const EXTRA_BLOCKS: Record<string, string> = {
+  target_cell_area_dark: 'target area by type',
+  target_cell_area_light: 'target area by type',
+  target_cell_areas: 'target area by type',
+  temperature_by_type: 'temperature by type',
+  medium_nucleation_probability: 'medium nucleation',
+  volume_constraint: 'volume constraint by type',
+  surface_constraint: 'surface constraint',
+  fields: 'diffusing fields',
+  cell_behaviour: 'growth, type changes and division',
+  death: 'cell death',
+  links: 'links between cells',
+  chemotaxis: 'chemotaxis',
+  morphogenesis: 'morphogenesis',
+  frozen: 'frozen cells',
+  persistence: 'persistent motion',
+  dendrites: 'dendrites',
+};
+const FORM_KEYS = new Set([
+  'width', 'height', 'depth', 'boundary_condition', 'neighborhood', 'neighbor_order', 'proposal_neighbor_order',
+  'cell_types', 'seed', 'temperature', 'lambda_area', 'target_cell_area', 'adhesion_matrix', 'attempts_per_site_per_mcs',
+  'initialization',
+]);
+
+/** The model blocks of a project that the form does not edit, as readable labels. */
+export function extraBlocks(project: Project): string[] {
+  const labels: string[] = [];
+  for (const [key, value] of Object.entries(project.simulation)) {
+    if (FORM_KEYS.has(key) || value === undefined || value === null) continue;
+    let label = EXTRA_BLOCKS[key] ?? key.replaceAll('_', ' ');
+    if (key === 'fields' && Array.isArray(value)) label = `diffusing fields (${(value as { name: string }[]).map((f) => f.name).join(', ')})`;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  const init = project.simulation.initialization;
+  if (init.type_fractions) labels.push('type fractions');
+  if (init.region) labels.push('initial region');
+  if (init.equilibration_adhesion_matrix || init.equilibration_temperature !== undefined || init.equilibration_lambda_area !== undefined) {
+    labels.push('equilibration overrides');
+  }
+  return labels;
 }
 
 /**
@@ -313,7 +494,7 @@ export function applyTexts(
 ): { ok: true; project: Project } | { ok: false; errors: Record<string, string> } {
   const project = structuredClone(base);
   const errors: Record<string, string> = {};
-  for (const spec of FIELDS) {
+  for (const spec of fieldsFor(base)) {
     const raw = texts[spec.id];
     if (raw === undefined) continue;
     const result = parseField(spec, raw);
@@ -321,9 +502,25 @@ export function applyTexts(
     else errors[spec.id] = result.error;
   }
   const { width, height, depth = 1 } = project.simulation;
+  const rules = latticeRules(project);
+  if (rules.multipleOf > 1) {
+    const sides: [string, number][] = [['width', width], ['height', height], ['depth', depth]];
+    for (const [id, n] of sides) {
+      if (texts[id] === undefined || errors[id] || (id === 'depth' && n === 1) || n % rules.multipleOf === 0) continue;
+      const down = Math.max(rules.multipleOf, Math.floor(n / rules.multipleOf) * rules.multipleOf);
+      errors[id] = `Must be a multiple of ${String(rules.multipleOf)} (try ${String(down)}): ${rules.reason}.`;
+    }
+  }
+  if (rules.periodic && texts.boundary !== undefined) {
+    const { xy, z } = boundaries(project.simulation);
+    if (!errors.boundary && xy !== 'periodic') errors.boundary = `Must be periodic: ${rules.reason} needs it.`;
+    if (!errors['boundary-z'] && depth > 1 && z !== 'periodic') errors['boundary-z'] = `Must be periodic: ${rules.reason} needs it.`;
+  }
   const sites = width * height * depth;
-  if (!errors.depth && depth > 1 && sites > MAX_SITES_WEB) {
-    errors.depth = `${width} × ${height} × ${depth} = ${sites.toLocaleString('en-US')} sites; the browser runs at most 128³ = ${MAX_SITES_WEB.toLocaleString('en-US')} (use the command-line tool).`;
+  if (texts.depth !== undefined && !errors.depth && depth > 1 && sites > MAX_SITES_WEB) {
+    const fit = browserLattice(project);
+    const hint = fit ? ` Try ${latticeLabel(fit)}, or run it with the command-line tool.` : ' Run it with the command-line tool.';
+    errors.depth = `${latticeLabel(project.simulation)} = ${sites.toLocaleString('en-US')} sites; the browser runs at most 128³ = ${MAX_SITES_WEB.toLocaleString('en-US')}.${hint}`;
   }
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, project };
 }

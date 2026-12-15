@@ -1,0 +1,37 @@
+# TissueSim project: cell sorting in 3D, small enough to run in the browser in seconds.
+# The adhesion hierarchy of quick-demo: dark cells adhere most strongly to each other and
+# end up in the middle of the aggregate, surrounded by light cells.
+version: 1
+name: cell-sorting-3d
+description: >-
+  216 cells in a cube on a 40 × 40 × 40 lattice sort out in 3D: the dark cells gather
+  in the middle and the light cells envelop them. Open the 3D view to see the aggregate.
+simulation:
+  width: 40
+  height: 40
+  depth: 40
+  boundary_condition: periodic
+  neighborhood: moore
+  neighbor_order: 3              # bonds with the 26 nearest sites: rounder cells in 3D
+  proposal_neighbor_order: 1     # copies from the 6 face neighbours: fewer fragments
+  seed: 7
+  temperature: 8.0
+  lambda_area: 5.0               # volume constraint in 3D
+  target_cell_area: 64           # 4 × 4 × 4 sites
+  adhesion_matrix:               # rows/columns: medium, dark, light
+    - [0.0, 16.0, 16.0]
+    - [16.0, 2.0, 11.0]
+    - [16.0, 11.0, 14.0]
+  attempts_per_site_per_mcs: 1
+  initialization:
+    cell_count: 216              # a 6 × 6 × 6 block of cubes
+    dark_fraction: 0.5
+    equilibration_mcs: 20
+    equilibration_cell_type: dark
+    size_jitter: 0.25
+protocol:
+  simulation_mcs: 2000
+  annealing_mcs: 0
+  snapshot_mcs: [0, 100, 1000, 2000]
+  samples_per_decade: 20
+  sample_interval_mcs: 50
