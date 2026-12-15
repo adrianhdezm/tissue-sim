@@ -122,8 +122,9 @@ export function makeFactory(engines: FakeEngine[] = []): EngineFactory & { engin
       return e;
     },
     sampleTimes: fakeSampleTimes,
-    validateProject: (p) => {
+    validateProject: (p, hasPif) => {
       if (p.name.trim() === '') throw new Error('invalid parameter `name`: must not be empty');
+      if (p.simulation.initialization.pif !== undefined && !hasPif) throw new Error('initialization.pif: add that file to the import');
     },
     parseProject: (text) => {
       const p = JSON.parse(text) as Project;
@@ -131,6 +132,8 @@ export function makeFactory(engines: FakeEngine[] = []): EngineFactory & { engin
       return p;
     },
     projectToYaml: (p) => `# TissueSim project\nname: ${p.name}\n`,
+    browserIssues: (p, hasPif) => (p.simulation.initialization.pif !== undefined && !hasPif ? ['initialization.pif: add that file'] : []),
+    checkPif: (_config, text) => text.split('\n').filter((l) => l.trim() !== '').length,
     version: '0.1.0-test',
     columns: Object.keys(measurement(0, 0, 0)),
   };

@@ -15,24 +15,31 @@ use wasm_bindgen::prelude::*;
 /// Largest integer a JavaScript number represents exactly.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-/// Largest 3D lattice the browser runs: 128³ sites (8 MiB of ids, a few times that in
-/// neighbour data and copies). Larger ones run with the command-line tool. 2D lattices
-/// keep their own limits (the configuration's).
-pub const MAX_SITES_WEB: u64 = 128 * 128 * 128;
+/// Largest 3D lattice the browser runs: 192³ sites (28 MiB of ids; a run of the 180³
+/// Shirinifard et al. project peaks near 500 MB). Larger ones run with the command-line
+/// tool. 2D lattices keep their own limits (the configuration's).
+pub const MAX_SITES_WEB: u64 = 192 * 192 * 192;
 
-/// Refuses 3D lattices above [`MAX_SITES_WEB`].
-fn check_browser_size(config: &SimulationConfig) -> Result<(), JsError> {
+/// Why a 3D lattice is too large for the browser (`None` when it fits).
+fn browser_size_issue(config: &SimulationConfig) -> Option<String> {
     let sites = config.width as u64 * config.height as u64 * config.depth.max(1) as u64;
-    if config.depth > 1 && sites > MAX_SITES_WEB {
-        return Err(JsError::new(&format!(
+    (config.depth > 1 && sites > MAX_SITES_WEB).then(|| {
+        format!(
             "simulation: a {} × {} × {} lattice has {sites} sites, more than the browser's \
-             limit of 128³ = {MAX_SITES_WEB}; run it with the command-line tool",
+             limit of 192³ = {MAX_SITES_WEB}; run it with the command-line tool",
             config.width,
             config.height,
             config.depth.max(1)
-        )));
+        )
+    })
+}
+
+/// Refuses 3D lattices above [`MAX_SITES_WEB`].
+fn check_browser_size(config: &SimulationConfig) -> Result<(), JsError> {
+    match browser_size_issue(config) {
+        Some(issue) => Err(JsError::new(&issue)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[wasm_bindgen(start)]
@@ -93,18 +100,51 @@ pub fn project_to_yaml(json: &str) -> Result<String, JsError> {
     Ok(Project::from_json(json).map_err(js_error)?.to_yaml())
 }
 
-/// Validates a project (JSON). Throws with a descriptive message.
-#[wasm_bindgen(js_name = validateProject)]
-pub fn validate_project(json: &str) -> Result<(), JsError> {
-    let project = Project::from_json(json).map_err(js_error)?;
-    check_browser_size(&project.simulation)?;
-    if project.simulation.initialization.pif.is_some() {
-        return Err(JsError::new(
-            "initialization.pif: the browser cannot read PIF files; run this project with \
-             the command-line tool",
+/// Why a valid project cannot run in the browser: one message per reason (empty when it
+/// can). `has_pif`: the text of the project's PIF file is at hand. The command-line tool
+/// runs every valid project.
+fn browser_issue_list(project: &Project, has_pif: bool) -> Vec<String> {
+    let mut issues = Vec::new();
+    issues.extend(browser_size_issue(&project.simulation));
+    if let Some(pif) = &project.simulation.initialization.pif
+        && !has_pif
+    {
+        issues.push(format!(
+            "initialization.pif: the initial cells come from the PIF file {pif}; add that \
+             file to the import"
         ));
     }
-    Ok(())
+    issues
+}
+
+/// Validates a project (JSON) and returns why it cannot run in the browser, one message
+/// per reason (an empty array when it can). `hasPif`: the text of its PIF file is at
+/// hand. Throws when the project itself is invalid.
+#[wasm_bindgen(js_name = browserIssues)]
+pub fn browser_issues(json: &str, has_pif: bool) -> Result<Vec<String>, JsError> {
+    let project = Project::from_json(json).map_err(js_error)?;
+    Ok(browser_issue_list(&project, has_pif))
+}
+
+/// Validates a project (JSON) for a run in the browser. Throws with a descriptive message.
+#[wasm_bindgen(js_name = validateProject)]
+pub fn validate_project(json: &str, has_pif: bool) -> Result<(), JsError> {
+    let project = Project::from_json(json).map_err(js_error)?;
+    match browser_issue_list(&project, has_pif).into_iter().next() {
+        Some(issue) => Err(JsError::new(&issue)),
+        None => Ok(()),
+    }
+}
+
+/// Reads a PIF text for a configuration (JSON `SimulationConfig`); returns the number of
+/// cells. Throws with the line of the first problem (a box outside the lattice, an
+/// unknown type, a site claimed twice, …).
+#[wasm_bindgen(js_name = checkPif)]
+pub fn check_pif(config_json: &str, pif: &str) -> Result<u32, JsError> {
+    let config = parse_config(config_json)?;
+    let layout =
+        tissue_sim_core::pif::parse(pif, &config.geometry(), &config.types()).map_err(js_error)?;
+    Ok(layout.cell_count())
 }
 
 /// Measurement times of a protocol (JSON `ProtocolConfig`), as a `Float64Array`.
@@ -154,6 +194,21 @@ impl TissueSimulation {
         let config = parse_config(config_json)?;
         Ok(Self {
             initializer: Some(Box::new(Initializer::new(config).map_err(js_error)?)),
+            simulation: None,
+        })
+    }
+
+    /// Creates a simulation whose initial cells come from a PIF text (the file named by
+    /// `initialization.pif`): no tiling or equilibration.
+    #[wasm_bindgen(js_name = fromPif)]
+    pub fn from_pif(config_json: &str, pif: &str) -> Result<TissueSimulation, JsError> {
+        let config = parse_config(config_json)?;
+        let layout = tissue_sim_core::pif::parse(pif, &config.geometry(), &config.types())
+            .map_err(js_error)?;
+        Ok(Self {
+            initializer: Some(Box::new(
+                Initializer::from_layout(config, layout).map_err(js_error)?,
+            )),
             simulation: None,
         })
     }

@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { type Reference, agreement, referenceFor } from '@/reference/case-studies';
 import { useDispatch, useSlice } from '@/state/context';
 import { type TimeAxis, activeProject } from '@/state/store';
-import { CHARTS, type ChartSpec } from '@/visualization/series';
+import { type ChartSpec, boundaryPairs, chartsFor, measured } from '@/visualization/series';
 
 import type { Measurements } from '../simulation/protocol';
 
@@ -23,12 +23,14 @@ export function ChartsView() {
   // The case studies measure annealed copies; raw statistics are not comparable.
   const shownReference = reference && annealed ? reference : null;
   const duration = project?.protocol.simulation_mcs ?? 1;
-  const [hero, ...rest] = CHARTS;
+  const { typeNames } = useSlice('lattice');
+  const charts = useMemo(() => chartsFor(typeNames), [typeNames]);
+  const [hero, ...rest] = charts;
   return (
     <div className="absolute inset-0 overflow-y-auto bg-panel">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 p-5">
         <Toolbar reference={reference} annealed={annealed} count={samples.length} />
-        <Kpis samples={samples} reference={shownReference} />
+        <Kpis samples={samples} reference={shownReference} types={typeNames} />
         {hero && <RunChart spec={hero} samples={samples} reference={shownReference} axis={axis} duration={duration} height={300} />}
         <div className="grid gap-4 lg:grid-cols-2">
           {rest.map((spec) => (
@@ -83,17 +85,23 @@ function Kpi({ id, label, value, detail, tone }: { id: string; label: string; va
   );
 }
 
-function Kpis({ samples, reference }: { samples: readonly Measurements[]; reference: Reference | null }) {
+function Kpis({ samples, reference, types }: { samples: readonly Measurements[]; reference: Reference | null; types: readonly string[] }) {
   const last = samples.at(-1);
   const first = samples[0];
+  // The first heterotypic boundary (dark–light by default), or the first homotypic one with a single type.
+  const pairs = boundaryPairs(types);
+  const pair = pairs.find((p) => p.kind === 'heterotypic') ?? pairs[0];
+  const lastValue = last && pair ? measured(last, pair.key) : undefined;
+  const firstValue = first && pair ? measured(first, pair.key) : undefined;
+  const pairLabel = pair ? pair.label.charAt(0).toUpperCase() + pair.label.slice(1) : 'Boundary';
   const match = useMemo(() => (reference ? agreement(samples, reference.samples) : null), [samples, reference]);
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Kpi
         id="kpi-dl"
-        label="Dark–light boundary"
-        value={last ? last.fraction_dark_light.toFixed(3) : '—'}
-        detail={last && first ? `from ${first.fraction_dark_light.toFixed(3)} at t = ${formatTime(first.mcs)}` : 'fraction of boundary length'}
+        label={`${pairLabel} boundary`}
+        value={lastValue !== undefined ? lastValue.toFixed(3) : '—'}
+        detail={firstValue !== undefined && first ? `from ${firstValue.toFixed(3)} at t = ${formatTime(first.mcs)}` : 'fraction of boundary length'}
       />
       <Kpi id="kpi-energy" label="Energy H" value={last ? formatInt(last.energy_total) : '—'} detail={last ? `at t = ${formatTime(last.mcs)} MCS` : 'total Hamiltonian'} />
       <Kpi id="kpi-acceptance" label="Acceptance" value={last ? formatPercent(last.acceptance_rate) : '—'} detail="accepted / attempted copies" />

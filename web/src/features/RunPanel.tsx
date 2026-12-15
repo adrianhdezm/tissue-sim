@@ -6,6 +6,7 @@ import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from
 import { useEngine, useSlice } from '@/state/context';
 import { type VolumeView, activeProject } from '@/state/store';
 import { type ColorMode, typeLabel } from '@/visualization/palette';
+import { boundaryPairs, measured } from '@/visualization/series';
 
 /** Right-hand panel of the Tissue view: display options, progress and live statistics. */
 export function RunPanel() {
@@ -204,8 +205,14 @@ function StatisticsSection() {
   const engine = useEngine();
   const live = useSlice('live');
   const { annealedStatistics } = useSlice('playback');
+  // Dark / light counts exist for the default types only; other projects show the total.
+  const split = live.darkCells !== null || live.lightCells !== null;
   const cells =
-    live.activeCells === null ? '—' : `${formatInt(live.activeCells)} (${orDash(live.darkCells, formatInt)} / ${orDash(live.lightCells, formatInt)})`;
+    live.activeCells === null
+      ? '—'
+      : split
+        ? `${formatInt(live.activeCells)} (${orDash(live.darkCells, formatInt)} / ${orDash(live.lightCells, formatInt)})`
+        : formatInt(live.activeCells);
   return (
     <Section
       title="Statistics"
@@ -223,7 +230,7 @@ function StatisticsSection() {
       }
     >
       <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-[13px]">
-        <Stat id="stat-cells" label="Cells (dark / light)">
+        <Stat id="stat-cells" label={split || live.activeCells === null ? 'Cells (dark / light)' : 'Cells'}>
           {cells}
         </Stat>
         <Stat id="stat-energy" label="Energy H">
@@ -249,17 +256,24 @@ function StatisticsSection() {
   );
 }
 
-const BOUNDARIES = [
-  { key: 'fraction_dark_light', label: 'dark–light', color: 'var(--chart-hetero)' },
-  { key: 'fraction_dark_dark', label: 'dark–dark', color: 'var(--chart-dark)' },
-  { key: 'fraction_light_light', label: 'light–light', color: 'var(--chart-light)' },
-  { key: 'fraction_dark_medium', label: 'dark–medium', color: 'var(--chart-dark)' },
-  { key: 'fraction_light_medium', label: 'light–medium', color: 'var(--chart-light)' },
-] as const;
+/** Boundary categories shown at most (projects with many types have many pairs). */
+const MAX_BOUNDARIES = 6;
 
 function BoundariesSection() {
   const { samples, annealed } = useSlice('measurements');
+  const { typeNames } = useSlice('lattice');
   const last = samples.at(-1);
+  // Heterotypic pairs first (the sorting signal); with many types, the largest ones.
+  const pairs = boundaryPairs(typeNames);
+  const ordered = [...pairs.filter((p) => p.kind === 'heterotypic'), ...pairs.filter((p) => p.kind !== 'heterotypic')];
+  const shown = last
+    ? ordered
+        .map((p) => ({ ...p, value: measured(last, p.key) }))
+        .filter((p): p is typeof p & { value: number } => p.value !== undefined)
+        .filter((p, _, all) => all.length <= MAX_BOUNDARIES || p.value > 0)
+        .sort((a, b) => (ordered.length <= MAX_BOUNDARIES ? 0 : b.value - a.value))
+        .slice(0, MAX_BOUNDARIES)
+    : [];
   return (
     <Section
       title="Boundary length"
@@ -271,14 +285,14 @@ function BoundariesSection() {
     >
       {last ? (
         <div className="flex flex-col gap-2">
-          {BOUNDARIES.map((b) => (
+          {shown.map((b) => (
             <div key={b.key} className="flex flex-col gap-1">
               <div className="flex justify-between text-xs">
                 <span>{b.label}</span>
-                <span className="font-mono tabular-nums">{last[b.key].toFixed(3)}</span>
+                <span className="font-mono tabular-nums">{b.value.toFixed(3)}</span>
               </div>
               <div className="h-1 overflow-hidden rounded-full bg-muted">
-                <div className="h-full" style={{ width: `${(100 * last[b.key]).toFixed(1)}%`, background: b.color }} />
+                <div className="h-full" style={{ width: `${(100 * b.value).toFixed(1)}%`, background: b.color }} />
               </div>
             </div>
           ))}

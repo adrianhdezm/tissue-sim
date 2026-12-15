@@ -3,12 +3,13 @@ import { LockIcon } from 'lucide-react';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { FIELDS, type FieldGroup, type FieldSpec, formatValue } from '@/project/fields';
+import { type FieldGroup, type FieldSpec, fieldsFor, formatValue } from '@/project/fields';
 
 import type { Project } from '../simulation/protocol';
 
-export function fieldsOf(group: FieldGroup): FieldSpec[] {
-  return FIELDS.filter((f) => f.group === group);
+/** The fields of a tab for `project` (its cell types decide the adhesion fields). */
+export function fieldsOf(group: FieldGroup, project: Project): FieldSpec[] {
+  return fieldsFor(project).filter((f) => f.group === group);
 }
 
 /** One editable field: label, input (with unit), help or error. */
@@ -97,7 +98,7 @@ export function FieldValues({ project, group, title }: { project: Project; group
         {title}
       </h3>
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 rounded-lg border border-border px-3 py-2.5 text-[13px]">
-        {fieldsOf(group).map((spec) => {
+        {fieldsOf(group, project).map((spec) => {
           const raw = spec.get(project);
           const text = spec.options?.find((o) => o.value === raw)?.label ?? formatValue(raw);
           return (

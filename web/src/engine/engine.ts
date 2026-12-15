@@ -6,11 +6,21 @@
  */
 
 import { download, exportMetadata, slug, toCsv } from '../data/history';
+import { type PifStore, browserPifStore } from '../data/pif';
 import { createZip } from '../data/zip';
 import { Recording } from '../replay/recording';
 import { exportVideo, supportedVideoType } from '../replay/video';
 import { SimulationController } from '../simulation/controller';
-import type { FramePayload, Measurements, Project, RunSettings, SimulationStatus, SlicePosition, SnapshotPayload } from '../simulation/protocol';
+import type {
+  FramePayload,
+  Measurements,
+  Project,
+  RunSettings,
+  SimulationConfig,
+  SimulationStatus,
+  SlicePosition,
+  SnapshotPayload,
+} from '../simulation/protocol';
 import {
   type Library,
   type StoredProject,
@@ -35,6 +45,11 @@ export type Dispatch = (action: Action) => void;
 
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 const REPLAY_FPS = 30;
+
+/** The file name of a PIF path (`a/b.pif` → `b.pif`). */
+export function pifFileName(path: string): string {
+  return path.split(/[\\/]/).pop() || 'initial.pif';
+}
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -68,6 +83,7 @@ function xySlice(snapshot: SnapshotPayload): LatticeFrame {
 
 export class Engine {
   private readonly controller: SimulationController;
+  private readonly pifs: PifStore;
   private readonly recording: Recording;
   private renderer: LatticeRenderer | null = null;
   private dispatchFn: Dispatch | null = null;
@@ -98,8 +114,9 @@ export class Engine {
   private volumeInFlight = false;
   private lastVolumeAt = -Infinity;
 
-  constructor(controller: SimulationController = new SimulationController()) {
+  constructor(controller: SimulationController = new SimulationController(), pifs: PifStore = browserPifStore()) {
     this.controller = controller;
+    this.pifs = pifs;
     this.recording = new Recording({
       onIntervalChange: (interval) => {
         controller.setRecordInterval(interval);
@@ -309,7 +326,28 @@ export class Engine {
     this.dispatch({ type: 'run/load', projectId: stored.id });
     const sim = stored.project.simulation;
     this.dispatch({ type: 'lattice/ready', width: sim.width, height: sim.height, depth: sim.depth ?? 1, typeNames: sim.cell_types ?? ['dark', 'light'] });
-    this.controller.load(stored.project, this.settings, autoplay);
+    const key = sim.initialization.pif !== undefined ? stored.pif : undefined;
+    if (key === undefined) {
+      this.controller.load(stored.project, this.settings, autoplay);
+      return;
+    }
+    // The PIF text comes from IndexedDB; a project opened meanwhile wins.
+    void this.pifs.get(key).then(
+      (text) => {
+        if (this.current !== stored) return;
+        if (text === null) {
+          this.dispatch({
+            type: 'notice/error',
+            message: `The PIF file ${sim.initialization.pif ?? ''} of this project is no longer stored in this browser; import the project again with it.`,
+          });
+          return;
+        }
+        this.controller.load(stored.project, this.settings, autoplay, text);
+      },
+      (e: unknown) => {
+        if (this.current === stored) this.report('Could not read the PIF file')(e);
+      },
+    );
   }
 
   openProject(stored: StoredProject): void {
@@ -318,8 +356,8 @@ export class Engine {
   }
 
   /** Adds a new project to the library and opens it (and runs it with `run`). */
-  createProject(project: Project, parentId: string | null, run: boolean): StoredProject {
-    const stored = storedProject(project, parentId);
+  createProject(project: Project, parentId: string | null, run: boolean, pif?: string): StoredProject {
+    const stored = storedProject(project, parentId, pif);
     this.dispatch({ type: 'library/add', project: stored });
     this.dispatch({ type: 'dialog/close' });
     this.load(stored, run);
@@ -339,6 +377,9 @@ export class Engine {
     const wasActive = library.activeId === id;
     const next = wasActive ? (remaining[0] ?? null) : null;
     this.dispatch({ type: 'library/remove', id, nextActiveId: wasActive ? (next?.id ?? null) : library.activeId });
+    // A PIF file no other project uses goes with the project.
+    const pif = library.projects.find((p) => p.id === id)?.pif;
+    if (pif !== undefined && !remaining.some((p) => p.pif === pif)) void this.pifs.delete(pif).catch(() => undefined);
     if (!wasActive) return;
     if (next) {
       this.load(next, false);
@@ -355,9 +396,36 @@ export class Engine {
     return uniqueName(/-\d+$/.test(name) ? name : `${name}-2`, library.projects);
   }
 
-  /** Checks a project in the engine (the authoritative validation); resolves to its YAML. */
-  validate(project: Project): Promise<string> {
-    return this.controller.serializeProject(project);
+  /**
+   * Checks a project in the engine (the authoritative validation), including that the
+   * browser can run it; resolves to its YAML.
+   */
+  async validate(project: Project, pif?: string): Promise<string> {
+    const yaml = await this.controller.serializeProject(project);
+    const [issue] = await this.controller.browserIssues(project, pif !== undefined);
+    if (issue !== undefined) throw new Error(issue);
+    if (pif !== undefined && project.simulation.initialization.pif !== undefined) await this.controller.checkPif(project.simulation, pif);
+    return yaml;
+  }
+
+  /** Validates a project in the engine; resolves to why the browser cannot run it. */
+  browserIssues(project: Project, hasPif = false): Promise<string[]> {
+    return this.controller.browserIssues(project, hasPif);
+  }
+
+  /** Reads a PIF text for a configuration; resolves to its number of cells (rejects on a bad file). */
+  checkPif(simulation: SimulationConfig, text: string): Promise<number> {
+    return this.controller.checkPif(simulation, text);
+  }
+
+  /** Keeps a PIF text in the browser; resolves to its key (for `createProject`). */
+  storePif(text: string): Promise<string> {
+    return this.pifs.put(text);
+  }
+
+  /** The stored PIF text under `key`, or `null`. */
+  pifText(key: string): Promise<string | null> {
+    return this.pifs.get(key);
   }
 
   parse(text: string): Promise<Project> {
@@ -533,6 +601,15 @@ export class Engine {
     return project ? `${slug(project.name)}-seed${project.simulation.seed}` : 'tissuesim';
   }
 
+  /** The open project's PIF file as a zip entry (none without one). */
+  private async pifEntry(stem: string): Promise<{ name: string; data: string }[]> {
+    const name = this.current?.project.simulation.initialization.pif;
+    const key = this.current?.pif;
+    if (name === undefined || key === undefined) return [];
+    const text = await this.pifs.get(key);
+    return text === null ? [] : [{ name: `${stem}/${pifFileName(name)}`, data: text }];
+  }
+
   private report(prefix: string): (e: unknown) => void {
     return (e) => {
       this.dispatch({ type: 'notice/error', message: `${prefix}: ${errorText(e)}` });
@@ -648,7 +725,11 @@ export class Engine {
   async downloadResults(): Promise<void> {
     try {
       const [payload, snapshot] = await Promise.all([this.controller.exportData(), this.controller.requestSnapshot(false)]);
-      const yaml = await this.controller.serializeProject(payload.project);
+      // A PIF initial condition goes in the zip next to the project, which names it.
+      const project = structuredClone(payload.project);
+      const init = project.simulation.initialization;
+      if (init.pif !== undefined) init.pif = pifFileName(init.pif);
+      const yaml = await this.controller.serializeProject(project);
       const png = new Uint8Array(await (await framePng(xySlice(snapshot), this.colorMode, this.outlines)).arrayBuffer());
       const stem = this.fileStem();
       const zip = createZip([
@@ -669,6 +750,7 @@ export class Engine {
           }),
         },
         { name: `${stem}/final_state.png`, data: png },
+        ...(await this.pifEntry(stem)),
       ]);
       download(`${stem}-results.zip`, new Blob([zip as BlobPart], { type: 'application/zip' }));
     } catch (e) {

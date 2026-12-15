@@ -51,9 +51,17 @@ export interface SimulationConfig {
     size_jitter: number;
     typing?: 'random' | 'by_position';
     light_side?: Side;
-    /** Rectangle tiled with the initial cells; omitted means a centred square. */
-    region?: { x: number; y: number; width: number; height: number };
+    /** Fraction of cells of each type (more than two types); overrides `dark_fraction`. */
+    type_fractions?: Record<string, number>;
+    /** Box tiled with the initial cells (`z`, `depth` in 3D); omitted means a centred square (cube). */
+    region?: { x: number; y: number; z?: number; width: number; height: number; depth?: number };
+    /** A CompuCell3D PIF file with the initial cells (command-line tool only). */
+    pif?: string;
+    /** A generated initial condition of rods and cubic cells. */
+    scatter?: unknown;
   };
+  /** Diffusing fields (biology extension); only what the form needs is typed. */
+  fields?: { name: string; solver?: { kernel?: { order: number; coarse_grain: number }; explicit?: { steps_per_mcs: number } } }[];
   /** Multi-model morphogenesis extension (CompuCell); omitted for the plain model. */
   morphogenesis?: MorphogenesisConfig;
 }
@@ -184,7 +192,8 @@ export type SimulationStatus =
 // ---------------------------------------------------------------- commands (main → worker)
 
 export type WorkerCommand =
-  | { type: 'LOAD'; project: Project; settings: RunSettings; autoplay?: boolean }
+  /** `pif`: the text of the PIF file named by `initialization.pif`, when it has one. */
+  | { type: 'LOAD'; project: Project; settings: RunSettings; autoplay?: boolean; pif?: string }
   | { type: 'PLAY' }
   | { type: 'PAUSE' }
   | { type: 'STEP'; mcs: number }
@@ -201,6 +210,8 @@ export type WorkerCommand =
   | { type: 'EXPORT_DATA'; requestId: number }
   | { type: 'PARSE_PROJECT'; requestId: number; text: string }
   | { type: 'SERIALIZE_PROJECT'; requestId: number; project: Project }
+  | { type: 'CHECK_PROJECT'; requestId: number; project: Project; hasPif: boolean }
+  | { type: 'CHECK_PIF'; requestId: number; simulation: SimulationConfig; text: string }
   | { type: 'FRAME_ACK' }
   /** 3D: which slices frames carry (clamped to the lattice). */
   | { type: 'SET_SLICE'; position: SlicePosition }
@@ -329,6 +340,8 @@ export type WorkerResponse =
   | ({ type: 'VOLUME' } & VolumePayload)
   | { type: 'PROJECT'; requestId: number; project: Project }
   | { type: 'PROJECT_YAML'; requestId: number; yaml: string }
+  | { type: 'PROJECT_ISSUES'; requestId: number; issues: string[] }
+  | { type: 'PIF_CHECKED'; requestId: number; cells: number }
   | { type: 'ERROR'; message: string; command: WorkerCommand['type'] | null; requestId?: number };
 
 /** Cell type codes as sent in `cellTypes`. */

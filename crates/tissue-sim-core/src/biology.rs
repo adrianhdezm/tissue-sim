@@ -364,8 +364,12 @@ impl FieldConfig {
                     ));
                 }
                 let b = sim.boundary_condition;
-                let dims = [(sim.width, b.x), (sim.height, b.y), (sim.depth, b.z)];
-                for (n, condition) in dims {
+                let dims = [
+                    ("width", sim.width, b.x),
+                    ("height", sim.height, b.y),
+                    ("depth", sim.depth, b.z),
+                ];
+                for (axis, n, condition) in dims {
                     if n == 1 {
                         continue;
                     }
@@ -378,7 +382,11 @@ impl FieldConfig {
                     if coarse_grain == 0 || n % coarse_grain != 0 {
                         return Err(SimulationError::invalid(
                             format!("{field}.solver.kernel.coarse_grain"),
-                            "must divide every lattice dimension",
+                            format!(
+                                "must divide every lattice dimension, but the {axis} {n} is \
+                                 not a multiple of {coarse_grain} (field `{}`)",
+                                self.name
+                            ),
                         ));
                     }
                 }

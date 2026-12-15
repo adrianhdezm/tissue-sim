@@ -343,7 +343,14 @@ features/*.tsx  ── commands ──►  engine/engine.ts
   lattice crosses only on `REQUEST_VOLUME`, which the 3D view sends at most every
   400 ms while it is open. Snapshots of a 3D run hold every layer plus `depth`; their
   PNG is the xy slice on screen. The engine and the project form refuse 3D lattices
-  above 128³ sites; 2D limits are unchanged.
+  above 192³ sites; 2D limits are unchanged. On large lattices the worker spaces out
+  frames and frame measurements by their own cost, so the simulation keeps most of
+  the worker's time.
+* **PIF files.** A project whose `initialization.pif` names a file is imported with
+  that file (`checkPif` reads it against the lattice). The text is kept in IndexedDB
+  under a hash of its content (`data/pif.ts`); the library entry stores only the key,
+  so adapted projects share the copy. `LOAD` carries the text, and the worker builds
+  the engine with `TissueSimulation.fromPif`. The results zip includes the file.
 * **Projects.** The example projects in `projects/*.yaml` are bundled at build time
   (`import.meta.glob`) and parsed by the engine. Projects created from a file and YAML
   downloads go through `parseProject` and `projectToYaml`, so the browser and the CLI

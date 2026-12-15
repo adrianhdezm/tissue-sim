@@ -6,6 +6,8 @@
 
 import init, {
   TissueSimulation,
+  browserIssues,
+  checkPif,
   defaultProject,
   engineVersion,
   measurementColumns,
@@ -26,7 +28,7 @@ const EXAMPLE_FILES = import.meta.glob<string>('../../../projects/*.yaml', {
 });
 
 /** Examples listed first, in this order; any other file follows alphabetically. */
-const EXAMPLE_ORDER = ['quick-demo', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];
+const EXAMPLE_ORDER = ['quick-demo', 'cell-sorting-3d', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];
 
 interface WorkerScope {
   postMessage(message: WorkerResponse, transfer?: Transferable[]): void;
@@ -75,13 +77,16 @@ init()
   .then(() => {
     const parse = (text: string): Project => JSON.parse(parseProject(text)) as Project;
     const factory: EngineFactory = {
-      create: (config: SimulationConfig) => new TissueSimulation(JSON.stringify(config)),
+      create: (config: SimulationConfig, pif?: string) =>
+        pif === undefined ? new TissueSimulation(JSON.stringify(config)) : TissueSimulation.fromPif(JSON.stringify(config), pif),
       sampleTimes: (protocol: ProtocolConfig) => Array.from(sampleTimes(JSON.stringify(protocol))),
-      validateProject: (project: Project) => {
-        validateProject(JSON.stringify(project));
+      validateProject: (project: Project, hasPif: boolean) => {
+        validateProject(JSON.stringify(project), hasPif);
       },
+      checkPif: (config: SimulationConfig, text: string) => checkPif(JSON.stringify(config), text),
       parseProject: parse,
       projectToYaml: (project: Project) => projectToYaml(JSON.stringify(project)),
+      browserIssues: (project: Project, hasPif: boolean) => browserIssues(JSON.stringify(project), hasPif),
       version: engineVersion(),
       columns: measurementColumns(),
     };
