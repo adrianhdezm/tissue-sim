@@ -1,0 +1,117 @@
+# Project files
+
+A simulation is described by a **project file**: a small YAML document with the
+lattice, the physics, the initial condition, the run protocol and optional analysis.
+The [mathematical model](mathematical-model.md) defines every parameter, and
+[architecture.md](architecture.md) describes how the format is parsed and versioned.
+
+## Format
+
+```yaml
+version: 1
+name: my-sorting-run
+description: Two cell types sorting in a 200 × 200 box.
+simulation:
+  width: 200
+  height: 200
+  boundary_condition: periodic     # or non_periodic
+  neighborhood: moore              # or von_neumann
+  seed: 42
+  temperature: 10.0
+  lambda_area: 1.0
+  target_cell_area: 40
+  adhesion_matrix:                 # rows/columns: medium, dark, light
+    - [0.0, 16.0, 16.0]
+    - [16.0, 2.0, 11.0]
+    - [16.0, 11.0, 14.0]
+  attempts_per_site_per_mcs: 16
+  initialization:
+    cell_count: 400
+    dark_fraction: 0.5
+    equilibration_mcs: 400
+    equilibration_cell_type: dark
+    size_jitter: 0.25
+protocol:
+  simulation_mcs: 10000            # run length
+  annealing_mcs: 2                 # T = 0 annealing of a copy before each measurement
+  snapshot_mcs: [0, 1, 100, 1000, 4000, 10000]
+  samples_per_decade: 20           # logarithmically spaced measurements
+  sample_interval_mcs: 0           # plus an optional linear interval
+analysis:                          # optional; never changes the trajectory
+  log_fits:
+    range_mcs: [5, 4000]
+    columns: [fraction_dark_dark, fraction_light_light, fraction_dark_light]
+  summary_mcs: [1, 10, 100, 1000, 10000]   # times reported by sweep summaries
+```
+
+Only `name` is required. Every other field falls back to the default shown above, and
+`analysis` is off unless given. A few options are omitted from the example because they
+are off by default: per-type target areas (`target_cell_area_dark`,
+`target_cell_area_light`), `medium_nucleation_probability`, equilibration with other
+parameters than the run (`initialization.equilibration_temperature`,
+`equilibration_lambda_area`, `equilibration_adhesion_matrix`) and typing by position
+(`initialization.typing: by_position`, `light_side`); see
+[the model](mathematical-model.md#8-options-for-glazier--graner-1993). The initial
+aggregate can tile a rectangle instead of the centred square
+(`initialization.region: {x, y, width, height}`), and the `simulation.morphogenesis`
+block adds the CompuCell sub-models, each optional: `domain`, `reaction_diffusion`,
+`sam`, `haptotaxis`, `growth` and `differentiation`; see
+[§9 of the model](mathematical-model.md#9-morphogenesis-izaguirre-et-al-2004) and
+the commented [limb project](../projects/izaguirre-2004/izaguirre-2004-limb.yaml).
+`simulation.surface_constraint: {lambda, target: {dark, light}}` adds CompuCell3D's
+surface term ([§10](mathematical-model.md#10-surface-constraint-cickovski-et-al-2005)).
+`simulation.cell_types: [a, b, c]` declares named cell types (default `[dark, light]`):
+the adhesion matrix then has one row per type after the medium, per-type values are maps
+keyed by name (`target_cell_areas`, `initialization.type_fractions`), and measurement
+columns follow the names (`a_cells`, `fraction_a_b`, …).
+`morphogenesis.gradients` and `morphogenesis.type_transitions` add prescribed fields and
+a cell-type map
+([§11](mathematical-model.md#11-named-cell-types-and-the-cell-type-map)).
+`simulation.depth: D` (D ≥ 3) makes the lattice three-dimensional. `neighbor_order`
+(1–4 in 2D, 1–5 in 3D) and `proposal_neighbor_order` set the bond and the copy-source
+neighbourhoods, and `boundary_condition` may be a map `{x, y, z}`
+([§12](mathematical-model.md#12-three-dimensional-lattices)). The morphogenesis
+block runs in 3D too (`proximal_side: front` or `back`, a 3D reaction–diffusion grid),
+and adds `growth.division: long_axis | random_plane` and a density-triggered
+`domain.density_trigger`. `lambda_volume` and `target_cell_volume` are accepted as
+aliases. `initialization.pif: start.pif` starts from a CompuCell3D PIF file (path
+relative to the project) instead of the tiled aggregate; `tissue-sim export` writes PIF
+and VTK ImageData (`.vti`) from any snapshot.
+The CompuCell3D plugins of the tumour model of Shirinifard et al. (2009) are blocks of
+`simulation`, each optional, and they cannot be combined with `morphogenesis`:
+`volume_constraint` and `temperature_by_type` (per-type λ and T), `death` and
+`apoptosis` ([§13](mathematical-model.md#13-per-type-physics-and-cell-death)),
+`fields` (diffusing fields with a kernel or explicit solver, secretion, uptake and fixed
+values; [§14](mathematical-model.md#14-diffusing-fields)), `cell_behaviour`
+(growth, type transitions and division read from the fields;
+[§15](mathematical-model.md#15-cell-behaviour-from-the-fields)), and `links`
+(formed once, or relinked as CompuCell3D's tracker does with `update: compucell3d`) and
+`chemotaxis` ([§16](mathematical-model.md#16-elastic-links-and-chemotaxis)).
+Their observables (cell counts per type, deaths, divisions, field means, ruptured links)
+go to `biology.csv`.
+The T-cell–dendritic-cell model of Beltman et al. (2007) adds four more blocks
+([§17](mathematical-model.md#17-immune-cells-frozen-types-scattered-cells-persistence-and-dendrites-beltman-et-al-2007)):
+`frozen` types (a static reticular network), `initialization.scatter` (cubic cells on a
+grid or at random positions, and random rods), `persistence` (persistent motility from
+a polarity that follows each cell's displacement, with stop signals on contact) and
+`dendrites` (dendritic cells probing with growing and retracting actin bundles).
+`tissue-sim new my.yaml` writes the defaults, and
+`tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
+Optional `reference` and `description` fields document where the parameters come from.
+
+## Example projects
+
+The examples in [`projects/`](../projects):
+
+| Project | Lattice, cells | Length | Purpose |
+|---|---|---|---|
+| [`quick-demo.yaml`](../projects/quick-demo.yaml) | 120², 144 | 2 000 MCS | Sorting in a few seconds; the default in the web app |
+| [`cell-sorting-3d.yaml`](../projects/cell-sorting-3d.yaml) | 40³, 216 | 2 000 MCS | Sorting in 3D in about ten seconds in the browser; open the 3D view |
+| [`graner-glazier-1992-400-cells.yaml`](../projects/graner-glazier-1992-400-cells.yaml) | 200², 400 | 10 000 MCS | The published parameters on a smaller aggregate |
+| [`graner-glazier-1992.yaml`](../projects/graner-glazier-1992.yaml) | 300², 1024 | 10 000 MCS | The published parameters; every value is marked as published or chosen |
+| [`glazier-graner-1993/`](../projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
+| [`izaguirre-2004/izaguirre-2004-limb.yaml`](../projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
+| [`cickovski-2005/`](../projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
+| [`beltman-2007/`](../projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 192³) |
+| [`beltman-2007-topology/`](../projects/beltman-2007-topology/) (6 projects) | 100³, 3030 T cells, 145 DCs, 3000 rods | 2 800 MCS | T-cell migration shaped by lymph node topology (Beltman et al. 2007, *J. Exp. Med.*): persistent T cells, DCs with a large surface, a static network; variants of Δt and network density. Run with the case study's runner; they also load in the web app |
+| [`shirinifard-2009/`](../projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. Run them with the CLI, or import the YAML together with its PIF file in the web app (180³ ≤ 192³; about a second per MCS there) |

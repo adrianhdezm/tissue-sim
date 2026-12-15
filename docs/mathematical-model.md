@@ -2,7 +2,7 @@
 
 TissueSim implements the two-dimensional extended large-Q Potts model, also called the
 Cellular Potts Model, of Graner & Glazier, *Phys. Rev. Lett.* **69**, 2013 (1992).
-Every parameter below is set in the project file (see the [README](../README.md#projects)).
+Every parameter below is set in the project file (see [Project files](project-format.md)).
 The default physics are the published values. Sections 5 and 6 describe the protocol of
 the [`graner-glazier-1992`](../projects/graner-glazier-1992.yaml) example project.
 
