@@ -45,6 +45,7 @@ fn lymph_node(seed: u64, mu_max: f64) -> SimulationConfig {
             interval_mcs: 10,
             rho: 3.0,
             retractions: false,
+            lattice_positions: false,
         }],
         frozen_types: vec!["rn".into()],
         ..Default::default()
@@ -195,6 +196,47 @@ fn headings_follow_the_displacement_with_the_turning_penalty() {
         let expected = 4.0 * (-3.0 * (1.0 - dot(u, *d0))).exp();
         assert!((mu - expected).abs() < 1e-12, "{mu} vs {expected}");
     }
+    sim.verify_invariants().unwrap();
+}
+
+#[test]
+fn lattice_positions_measure_rounded_displacements() {
+    let mut c = lymph_node(9, 4.0);
+    c.persistence[0].lattice_positions = true;
+    let mut sim = Simulation::new(c).unwrap();
+    let t = sim.types().id("t_cell").unwrap();
+    let ids: Vec<CellId> = sim
+        .cells()
+        .ids()
+        .filter(|&i| sim.cells().cell_type(i) == t)
+        .collect();
+    let round = |p: [f64; 3]| p.map(f64::round);
+    let start: Vec<_> = ids
+        .iter()
+        .map(|&i| (round(sim.cell_centre(i).unwrap()), sim.heading(i).unwrap()))
+        .collect();
+    sim.run(10);
+    let mut zero = 0;
+    for (&i, (p, (d0, _))) in ids.iter().zip(&start) {
+        let v = vector(*p, round(sim.cell_centre(i).unwrap()), 30.0);
+        let norm = dot(v, v).sqrt();
+        let (d, mu) = sim.heading(i).unwrap();
+        if norm == 0.0 {
+            // No rounded displacement: direction and μ kept.
+            zero += 1;
+            assert_eq!(d, *d0);
+            continue;
+        }
+        let u = v.map(|x| x / norm);
+        for a in 0..3 {
+            assert!((d[a] - u[a]).abs() < 1e-12);
+        }
+        let expected = 4.0 * (-3.0 * (1.0 - dot(u, *d0))).exp();
+        assert!((mu - expected).abs() < 1e-12);
+        // Rounded displacements are integer vectors.
+        assert!(v.iter().all(|x| (x - x.round()).abs() < 1e-9));
+    }
+    assert!(zero < ids.len());
     sim.verify_invariants().unwrap();
 }
 

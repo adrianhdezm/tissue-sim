@@ -149,6 +149,11 @@ values; [§14](docs/mathematical-model.md#14-diffusing-fields)), `cell_behaviour
 `chemotaxis` ([§16](docs/mathematical-model.md#16-elastic-links-and-chemotaxis)).
 Their observables (cell counts per type, deaths, divisions, field means, ruptured links)
 go to `biology.csv`.
+`persistence` gives the cells of a type a target direction that biases their extensions
+(and retractions) and follows their own displacement, `frozen_types` keeps the cells of
+some types static, and `initialization.scatter` starts from small cubes at random free
+sites among optional random rods (Beltman et al. 2007;
+[§17](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -163,6 +168,7 @@ The examples in [`projects/`](projects):
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
 | [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
+| [`beltman-2007/`](projects/beltman-2007/) (1 project, 21 variants) | 100³, 3030 T cells, 145 DCs, 3000 static rods | 2 800 MCS (40 min) | The lymph node T cell area of Beltman et al. (2007): persistent T cell motility, DCs with a large surface, a frozen reticular network. CLI and the case-study runner |
 | [`shirinifard-2009/`](projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. CLI only (larger than the web app's limit) |
 
 ## Web application
@@ -348,6 +354,16 @@ sensitivity run), sprouts, a peri-tumour network and a cylindrical tumour follow
 the paper up to day 25–30, after which the neovascular cells overgrow. A 75-day run
 takes 12 h on one core; the paper reports 7 days.
 
+## Case study: Beltman et al. (2007)
+
+[`projects/beltman-2007/`](projects/beltman-2007/) is the three-dimensional lymph node
+model of J. B. Beltman et al., *J. Exp. Med.* 204, 771 (2007): 3030 T cells with a
+persistent target direction and 145 dendritic cells in a 100 µm torus packed with a
+static network of 3000 rods. The [case study](docs/case-studies/beltman-2007/) runs it
+at full scale and compares T cell motility, streams, contact durations and scanning
+rates with the paper's Figs. 1–5. It adds `persistence`, `frozen_types` and
+`initialization.scatter` ([§17 of the model](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
+
 ## Known limitations
 
 * At most 15 cell types plus medium.
@@ -367,7 +383,6 @@ takes 12 h on one core; the paper reports 7 days.
 
 These are possible future extensions:
 
-* motility independent of the fields (a persistent random walk)
 * perimeter and connectivity constraints
 * polarity
 * other reaction–diffusion systems
@@ -392,6 +407,7 @@ elastic links and chemotaxis are available through the blocks of §13–16 of th
 * [Case study: Izaguirre et al. (2004)](docs/case-studies/izaguirre-2004/)
 * [Case study: Cickovski et al. (2005), the 3D limb](docs/case-studies/cickovski-2005/)
 * [Case study: Shirinifard et al. (2009), a vascular tumour](docs/case-studies/shirinifard-2009/)
+* [Case study: Beltman et al. (2007), the lymph node T cell area](docs/case-studies/beltman-2007/)
 
 ## License
 

@@ -128,6 +128,8 @@ pub(crate) enum Step {
 pub(crate) struct Persist {
     /// (μ_max, Δt in MCS, ρ) of each motile type.
     pub rules: [Option<(f64, u64, f64)>; CellType::MAX],
+    /// Whether displacements are measured between centres rounded to sites.
+    pub lattice_positions: [bool; CellType::MAX],
     /// Whether the lattice is 3D (2D directions stay in the xy plane).
     pub three_d: bool,
 }
@@ -155,9 +157,18 @@ impl Persist {
             (Some((mu_max, _, _)), Some(last)) => super::terms::Heading {
                 direction: self.random_direction(rng),
                 mu: mu_max,
-                last,
+                last: self.position(state.cells.cell_type(id), last),
             },
             _ => Default::default(),
+        }
+    }
+
+    /// A centre as the update reads it: exact, or rounded to the nearest site.
+    fn position(&self, t: CellType, p: [f64; 3]) -> [f64; 3] {
+        if self.lattice_positions[t.index()] {
+            p.map(libm::round)
+        } else {
+            p
         }
     }
 
@@ -189,11 +200,13 @@ impl Persist {
             let Some(now) = centre.centre(id) else {
                 continue;
             };
+            let now = self.position(editor.cells().cell_type(id), now);
             let h = &mut world.headings[id.index()];
             let v = centre.vector(h.last, now);
             h.last = now;
             let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             if norm == 0.0 {
+                // No displacement: the cell keeps its direction and μ.
                 continue;
             }
             let v = v.map(|x| x / norm);

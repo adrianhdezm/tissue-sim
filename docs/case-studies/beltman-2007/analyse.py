@@ -2,7 +2,7 @@
 """Observables of the Beltman et al. (2007) case study from one run of
 `examples/beltman_2007.rs`, written as one JSON file.
 
-    python3 analyse.py RUN_DIR OUT.json [--window MIN]
+    python3 analyse.py RUN_DIR OUT.json [--window MIN] [--from MIN] [--to MIN] [--fast]
 
 Units: µm, s (rates per hour, velocities in µm/min). Time 0 is the start of the
 measurements (MCS 400). The observables follow the paper's Methods:
@@ -30,7 +30,9 @@ measurements (MCS 400). The observables follow the paper's Methods:
   over the first 64 points and over all points (Fig. 5B).
 
 `--window` limits the contact and scanning statistics to the first MIN minutes (the
-paper's Fig. 4 runs last 15 min).
+paper's Fig. 4 runs last 15 min). `--from` and `--to` restrict the tracks (and so every
+motility and correlation observable) to that part of the run, with time counted from
+`--from`; `--fast` skips the correlations and the velocity series.
 """
 
 import csv
@@ -244,6 +246,15 @@ def main():
         window_min = float(sys.argv[sys.argv.index("--window") + 1])
     info = json.loads((run / "run.json").read_text())
     times, cells, p = load_tracks(run)
+
+    def option(name):
+        return float(sys.argv[sys.argv.index(name) + 1]) if name in sys.argv else None
+
+    lo, hi = option("--from"), option("--to")
+    if lo is not None or hi is not None:
+        keep = (times >= (lo or 0) * 60) & (times <= (hi if hi is not None else 1e9) * 60)
+        p = p[:, keep]
+        times = times[keep] - times[keep][0]
     m = msd(times, p)
     result = {
         "run": info["name"],
@@ -251,6 +262,7 @@ def main():
         "t_cells": info["t_cells"],
         "dcs": info["dcs"],
         "duration_min": float(times[-1] / 60),
+        "track_window_min": [option("--from"), option("--to")],
         "msd": m,
         "motility": motility(times, p, m),
     }

@@ -2,7 +2,7 @@
 """Figures of the Beltman et al. (2007) case study, against the paper's values
 (`data/paper.json`).
 
-    python3 plot.py OUT_DIR DATA_DIR
+    python3 plot.py OUT_DIR DATA_DIR [RUN_DIR]
 
 DATA_DIR holds the JSON files written by `analyse.py`, named by run:
 
@@ -14,7 +14,12 @@ DATA_DIR holds the JSON files written by `analyse.py`, named by run:
 * `surface{8000..24000}-s*.json` DC target surface, 15 min (Fig. 4D, E)
 
 Several seeds of a run are averaged. Writes fig2.png, fig3.png, fig4.png, fig5.png and
-summary.json into OUT_DIR. Needs numpy and matplotlib.
+summary.json into OUT_DIR, and with RUN_DIR (a run directory of the default model,
+with its tracks and views) fig1.png: the top view of the labelled cells (Fig. 1A), the
+slice z = 50 µm at 18:00 (Fig. 1B) and 10-min tracks of the labelled T cells (Fig. 2C).
+Needs numpy and matplotlib.
+
+The contact statistics are those of `CONTACTS` (see analyse.py).
 """
 
 import glob
@@ -29,6 +34,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 HERE = Path(__file__).parent
+# The contact definition compared with Fig. 4 (see analyse.py and the case study).
+CONTACTS = "contacts_sampled_10s"
 PAPER = json.loads((HERE / "data" / "paper.json").read_text())
 OURS = dict(color="C0", lw=1.6)
 THEIRS = dict(color="k", ls="none", marker="o", mfc="white", ms=5)
@@ -120,11 +127,15 @@ def fig3(data, out, summary):
             continue
         x = np.array(runs[0]["angles_space"]["distance_diam"])
         y = mean_curve(runs, "angles_space", "angle_deg")
+        # Bins with few pairs (cells much closer than a diameter) are noise.
+        y[np.array(runs[0]["angles_space"]["pairs"]) < 2000] = np.nan
         axes[0].plot(x, y, color=colors[key], lw=1.2, label=f"{key[4:]} rods")
         axes[0].plot(ref_a["x"], ref_a[key], color=colors[key], ls="none", marker="o",
                      mfc="white", ms=5)
         lag = np.array(runs[0]["angles_time"]["lag_s"]) / 60
         yb = mean_curve(runs, "angles_time", "angle_deg")
+        # Lag 0 holds only pairs of different cells at the same time: not plotted.
+        yb[0] = np.nan
         axes[1].plot(lag, yb, color=colors[key], lw=1.2)
         axes[1].plot(ref_b["x_min"], ref_b[key], color=colors[key], ls="none", marker="o",
                      mfc="white", ms=5)
@@ -161,7 +172,7 @@ def fig4(data, out, summary):
     runs = load(data, "default")
     ref = PAPER["fig4a_contact_duration_histogram"]
     if runs:
-        hist = np.sum([r["contacts"]["duration_hist_10s"] for r in runs], 0)
+        hist = np.sum([r[CONTACTS]["duration_hist_10s"] for r in runs], 0)
         hist = hist / hist.sum()
         edges = np.arange(len(hist)) * 10
         ax.bar(edges + 5, hist, width=9, color="C0", label="TissueSim")
@@ -173,9 +184,9 @@ def fig4(data, out, summary):
         ax.set_ylabel("fraction of contacts")
         ax.legend(fontsize=8, frameon=False)
         summary["fig4a"] = {
-            "mean_min": mean_value(runs, "contacts", "duration_mean_min"),
-            "mean_over_1min_min": mean_value(runs, "contacts", "duration_mean_over_1min_min"),
-            "max_min": mean_value(runs, "contacts", "duration_max_min"),
+            "mean_min": mean_value(runs, CONTACTS, "duration_mean_min"),
+            "mean_over_1min_min": mean_value(runs, CONTACTS, "duration_mean_over_1min_min"),
+            "max_min": mean_value(runs, CONTACTS, "duration_max_min"),
             "paper_mean_min": ref["mean_min_text"],
             "paper_mean_over_1min_min": ref["mean_over_1min_min_text"],
             "t_cells_per_dc": mean_value(runs, "dc_contact", "t_cells_per_dc"),
@@ -202,7 +213,7 @@ def fig4(data, out, summary):
             else:
                 xs.append(float(name.replace("surface", "")))
             for k in cols:
-                cols[k].append(mean_value(runs, "contacts", k)[0])
+                cols[k].append(mean_value(runs, CONTACTS, k)[0])
         for col, who in enumerate(["dc", "t"]):
             ax = axes[row, col]
             if xs:
@@ -250,10 +261,59 @@ def fig5(data, out):
     plt.close(fig)
 
 
+def fig1(run, out):
+    """Fig. 1A (top view of 30 labelled T cells and 10 labelled DCs), Fig. 1B (slice at
+    18:00) and Fig. 2C (10-min tracks of the labelled T cells, starts aligned)."""
+    info = json.loads((run / "run.json").read_text())
+    start = info["start_mcs"]
+    fig, axes = plt.subplots(1, 4, figsize=(16, 4.3))
+    view = np.genfromtxt(run / f"projection_{start}.csv", delimiter=",", names=True)
+    img = np.zeros((100, 100, 3))
+    for x, y, t in zip(view["x"].astype(int), view["y"].astype(int), view["type"].astype(int)):
+        img[y, x] = (0.9, 0.1, 0.1) if t == 1 else (0.1, 0.8, 0.1)
+    axes[0].imshow(img, origin="lower")
+    axes[0].set_title("A  Top view, labelled cells, 00:00", loc="left", fontsize=10)
+    t18 = start + 1080
+    if (run / f"slice_{t18}.csv").exists():
+        sl = np.loadtxt(run / f"slice_{t18}.csv", delimiter=",").astype(int)
+        palette = np.array([(0, 0, 0), (0.1, 0.1, 0.85), (0.95, 0.85, 0.1), (1, 1, 1)])
+        axes[1].imshow(palette[sl], origin="lower")
+        axes[1].set_title("B  Slice z = 50 µm, 18:00", loc="left", fontsize=10)
+    times, cells, p = _tracks(run)
+    n = min(int(600 / 10) + 1, p.shape[1])
+    for k in range(30):
+        tr = p[k, :n] - p[k, 0]
+        axes[2].plot(tr[:, 0], tr[:, 1], lw=0.8)
+        axes[3].plot(tr[:, 0], tr[:, 2], lw=0.8)
+    for ax, lab in [(axes[2], "C  Tracks, xy (10 min)"), (axes[3], "D  Tracks, xz (10 min)")]:
+        ax.set_xlim(-100, 100)
+        ax.set_ylim(-100, 100)
+        ax.set_aspect("equal")
+        ax.axhline(0, color="k", lw=0.5)
+        ax.axvline(0, color="k", lw=0.5)
+        ax.set_title(lab, loc="left", fontsize=10)
+        ax.set_xlabel("µm")
+    for ax in axes[:2]:
+        ax.set_xticks([])
+        ax.set_yticks([])
+    fig.tight_layout()
+    fig.savefig(out / "fig1.png", dpi=150)
+    plt.close(fig)
+
+
+def _tracks(run):
+    sys.path.insert(0, str(HERE))
+    from analyse import load_tracks  # noqa: E402
+
+    return load_tracks(run)
+
+
 def main():
     out, data = Path(sys.argv[1]), Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     summary = {}
+    if len(sys.argv) > 3:
+        fig1(Path(sys.argv[3]), out)
     fig2(data, out, summary)
     fig3(data, out, summary)
     fig4(data, out, summary)

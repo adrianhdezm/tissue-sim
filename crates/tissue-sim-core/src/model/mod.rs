@@ -478,10 +478,12 @@ impl Model {
             let mut motile = [false; CellType::MAX];
             let mut retract = [false; CellType::MAX];
             let mut rules = [None; CellType::MAX];
+            let mut lattice_positions = [false; CellType::MAX];
             for r in &sim.persistence {
                 let t = ty(&r.cell_type).index();
                 motile[t] = true;
                 retract[t] = r.retractions;
+                lattice_positions[t] = r.lattice_positions;
                 rules[t] = Some((r.mu_max, r.interval_mcs as u64, r.rho));
             }
             terms.push(Term::Persistence {
@@ -490,6 +492,7 @@ impl Model {
             });
             steps.push(Step::Persistence(Box::new(steppables::Persist {
                 rules,
+                lattice_positions,
                 three_d: sim.is_3d(),
             })));
         }

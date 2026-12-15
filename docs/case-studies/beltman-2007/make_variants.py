@@ -9,6 +9,8 @@ where the paper says:
   DCs and μ_max = 4 × 10⁶ (Fig. 3, legend).
 * `mu{0..6}`: μ_max = 0, 1, …, 6 × 10⁶ (Fig. 4B, C).
 * `surface{8000..24000}`: DC target surface 8000 to 24 000 in steps of 2000 (Fig. 4D, E).
+* `lattice-dt{5,10,15,20}`: displacements measured between centres rounded to sites
+  (`lattice_positions: true`), Δt = 5 to 20 s (Fig. 2A; see the case study).
 
     python3 make_variants.py
 """
@@ -49,6 +51,12 @@ def main():
     for k in range(7):
         variant(f"mu{k}", f"mu_max = {k} x 10^6 (Fig. 4B, C).",
                 [(mu, f"      mu_max: {k * 1e6:.1f}\n")])
+    retract = "      retractions: true             # [A] retractions are biased too; see the case study\n"
+    for dt in (5, 10, 15, 20):
+        subs = [(retract, retract + "      lattice_positions: true       # [A] Fig. 2A experiment\n")]
+        if dt != 20:
+            subs.append(("      interval_mcs: 20\n", f"      interval_mcs: {dt}\n"))
+        variant(f"lattice-dt{dt}", f"centres rounded to sites for the direction update, dt = {dt} s (Fig. 2A).", subs)
     for s in range(8000, 24001, 2000):
         variant(f"surface{s}", f"DC target surface {s} (Fig. 4D, E).",
                 [("target: {t_cell: 0.0, dc: 12000.0, rn: 0.0}",

@@ -20,8 +20,11 @@
 //!   circle in 2D) and μ = μ_max. Every `interval_mcs` MCS its displacement over the
 //!   period (centre now minus centre at the last update, minimum image) becomes the new
 //!   target direction, and μ = μ_max·exp(−ρ(1 − cos β)), with β the angle between that
-//!   displacement and the previous target direction. A cell that did not move keeps its
-//!   direction and μ.
+//!   displacement and the previous target direction. A cell whose displacement is zero
+//!   keeps its direction and μ. With `lattice_positions: true` the displacement is
+//!   measured between centres rounded to the nearest site, as a program that stores
+//!   positions as integers would: short periods then give coarse, often zero,
+//!   displacements.
 
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +51,12 @@ pub struct PersistenceRule {
     /// default): only extensions.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub retractions: bool,
+    /// Whether the displacement that renews the target direction is measured between
+    /// centres rounded to the nearest site (integer positions) instead of exact centres.
+    /// A cell whose rounded displacement is zero keeps its direction and μ. `false`
+    /// (the default): exact centres.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lattice_positions: bool,
 }
 
 impl Default for PersistenceRule {
@@ -58,6 +67,7 @@ impl Default for PersistenceRule {
             interval_mcs: 20,
             rho: 0.0,
             retractions: false,
+            lattice_positions: false,
         }
     }
 }
