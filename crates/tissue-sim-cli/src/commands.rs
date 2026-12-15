@@ -341,7 +341,11 @@ fn lattice_record(project: &Project, sim: &tissue_sim_core::Simulation) -> Value
         "proposal_neighbor_order": c.proposal_order(),
         "neighbor_lookup": if sim.uses_neighbor_table() { "table" } else { "offsets" },
         "neighbor_memory_bytes": sim.neighbor_memory(),
-        "initial_condition": if c.initialization.pif.is_some() { "pif" } else { "tiling" },
+        "initial_condition": match (&c.initialization.pif, &c.initialization.scatter) {
+            (Some(_), _) => "pif",
+            (None, Some(_)) => "scatter",
+            (None, None) => "tiling",
+        },
     })
 }
 

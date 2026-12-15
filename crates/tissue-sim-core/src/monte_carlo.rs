@@ -157,7 +157,8 @@ pub enum AttemptOutcome {
     Rejected,
     /// Move evaluated and accepted.
     Accepted,
-    /// The target site lies outside the domain cells may occupy (morphogenesis domain).
+    /// A constraint refused the copy: the target site lies outside the domain cells may
+    /// occupy (morphogenesis domain), or the copy would change a cell of a frozen type.
     OutsideDomain,
 }
 
@@ -374,7 +375,7 @@ impl State {
         if old == new {
             return AttemptOutcome::SameCell;
         }
-        if C::ACTIVE && !coupling.allows(target) {
+        if C::ACTIVE && !coupling.allows(self, target, old, new) {
             return AttemptOutcome::OutsideDomain;
         }
         let around = lookup.around(target, buf);
@@ -411,8 +412,8 @@ impl State {
 pub(crate) trait Coupling {
     /// Whether the coupling does anything; `false` removes it at compile time.
     const ACTIVE: bool;
-    /// Whether a copy into `site` is allowed.
-    fn allows(&self, site: usize) -> bool;
+    /// Whether copying `new` into `site` (currently `old`) is allowed.
+    fn allows(&self, state: &State, site: usize, old: CellId, new: CellId) -> bool;
     /// Energy change, beyond the core Hamiltonian, of copying `new` from `source` into
     /// `site` (currently `old`); `around` are the bond neighbours of `site`. `source` is
     /// `site` itself when the medium spin is nucleated.
@@ -437,7 +438,7 @@ pub(crate) struct Uncoupled;
 impl Coupling for Uncoupled {
     const ACTIVE: bool = false;
     #[inline(always)]
-    fn allows(&self, _site: usize) -> bool {
+    fn allows(&self, _: &State, _: usize, _: CellId, _: CellId) -> bool {
         true
     }
     #[inline(always)]

@@ -119,6 +119,90 @@ pub(crate) enum Step {
     Division(Box<Divide>),
     /// Links at least `max` long (or to a cell with no site) break for good.
     Ruptures { max: f64 },
+    /// Renews the target direction and μ of every motile cell (Beltman et al. 2007).
+    Persistence(Box<Persist>),
+}
+
+/// `persistence`, resolved to type indices.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Persist {
+    /// (μ_max, Δt in MCS, ρ) of each motile type.
+    pub rules: [Option<(f64, u64, f64)>; CellType::MAX],
+    /// Whether the lattice is 3D (2D directions stay in the xy plane).
+    pub three_d: bool,
+}
+
+impl Persist {
+    /// A uniformly random unit direction: on the sphere (z = 2u − 1, φ = 2πu′) in 3D, on
+    /// the circle (φ = 2πu) in 2D.
+    fn random_direction(&self, rng: &mut SimRng) -> [f64; 3] {
+        if self.three_d {
+            let z = 2.0 * uniform_unit(rng) - 1.0;
+            let phi = 2.0 * std::f64::consts::PI * uniform_unit(rng);
+            let s = libm::sqrt((1.0 - z * z).max(0.0));
+            [s * libm::cos(phi), s * libm::sin(phi), z]
+        } else {
+            let phi = 2.0 * std::f64::consts::PI * uniform_unit(rng);
+            [libm::cos(phi), libm::sin(phi), 0.0]
+        }
+    }
+
+    /// A fresh heading for cell `id` (zero for a cell that is not motile or has no site).
+    fn fresh(&self, id: CellId, state: &State, rng: &mut SimRng) -> super::terms::Heading {
+        let rule = self.rules[state.cells.cell_type(id).index()];
+        let centre = state.trackers.centre.as_ref().expect("centre tracker");
+        match (rule, centre.centre(id)) {
+            (Some((mu_max, _, _)), Some(last)) => super::terms::Heading {
+                direction: self.random_direction(rng),
+                mu: mu_max,
+                last,
+            },
+            _ => Default::default(),
+        }
+    }
+
+    /// The headings at t = 0, in id order (the medium's is zero).
+    pub fn begin(&self, state: &State, rng: &mut SimRng) -> Vec<super::terms::Heading> {
+        let mut headings = vec![Default::default(); state.cells.len()];
+        for id in state.cells.ids() {
+            headings[id.index()] = self.fresh(id, state, rng);
+        }
+        headings
+    }
+
+    fn step(&self, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut SimRng) {
+        // Cells born since the last step start with a fresh heading.
+        while world.headings.len() < editor.cells().len() {
+            let id = CellId::new(world.headings.len() as u32);
+            let h = self.fresh(id, editor.state, rng);
+            world.headings.push(h);
+        }
+        let centre = editor.centre();
+        for id in editor.cells().ids() {
+            let Some((mu_max, interval, rho)) = self.rules[editor.cells().cell_type(id).index()]
+            else {
+                continue;
+            };
+            if world.steps % interval != 0 {
+                continue;
+            }
+            let Some(now) = centre.centre(id) else {
+                continue;
+            };
+            let h = &mut world.headings[id.index()];
+            let v = centre.vector(h.last, now);
+            h.last = now;
+            let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if norm == 0.0 {
+                continue;
+            }
+            let v = v.map(|x| x / norm);
+            let d = h.direction;
+            let cos_beta = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+            h.mu = mu_max * libm::exp(-rho * (1.0 - cos_beta));
+            h.direction = v;
+        }
+    }
 }
 
 /// `cell_behaviour` growth and transitions, resolved to type indices.
@@ -188,6 +272,7 @@ pub(crate) struct RandomTransition {
 impl Steppable for Step {
     fn step(&self, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut SimRng) {
         match self {
+            Step::Persistence(p) => p.step(world, editor, rng),
             Step::DomainGrowth(domain) => {
                 let elapsed = world.steps.saturating_sub(domain.start_mcs) as f64;
                 let prescribed = domain.initial_length as f64 + domain.growth_per_mcs * elapsed;

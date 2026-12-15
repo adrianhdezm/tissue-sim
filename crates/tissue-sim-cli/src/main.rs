@@ -319,9 +319,22 @@ fn new_project(path: &Path, name: Option<String>, force: bool) -> Result<(), Cli
 
 fn summary(p: &Project) -> String {
     let s = &p.simulation;
-    let cells = match &s.initialization.pif {
-        Some(pif) => format!("cells from {pif}"),
-        None => format!("{} cells", s.initialization.cell_count),
+    let cells = match (&s.initialization.pif, &s.initialization.scatter) {
+        (Some(pif), _) => format!("cells from {pif}"),
+        (None, Some(scatter)) => {
+            let n: u64 = scatter
+                .counts
+                .entries()
+                .iter()
+                .map(|(_, n)| *n as u64)
+                .sum();
+            let rods = scatter
+                .rods
+                .as_ref()
+                .map_or(String::new(), |r| format!(" among {} rods", r.count));
+            format!("{n} scattered cells{rods}")
+        }
+        (None, None) => format!("{} cells", s.initialization.cell_count),
     };
     format!(
         "{}: {cells} on a {} lattice, T = {}, seed {}, {} MCS",

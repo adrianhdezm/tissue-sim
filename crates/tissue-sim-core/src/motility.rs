@@ -1,0 +1,84 @@
+//! Persistent motility: a target direction per cell that biases its extensions
+//! (Beltman et al., *J. Exp. Med.* **204**, 771 (2007), eq. 2).
+//!
+//! ```yaml
+//! persistence:
+//!   - type: t_cell
+//!     mu_max: 6.0e6          # maximum directional propensity μ_max
+//!     interval_mcs: 20       # Δt: the target direction is renewed every 20 MCS
+//!     rho: 3.0               # ρ: how fast μ falls when the cell turns
+//! ```
+//!
+//! * **Energy.** A copy that extends a cell σ of a listed type into a site s adds
+//!   ΔH = −μ_σ cos α, with α the angle between σ's target direction and the vector from
+//!   σ's centre of mass (before the copy) to s, by the minimum image across periodic
+//!   edges. Retractions add nothing. It is not a potential: it has no share in H.
+//! * **Update.** At t = 0 each such cell takes a direction uniform on the sphere (the
+//!   circle in 2D) and μ = μ_max. Every `interval_mcs` MCS its displacement over the
+//!   period (centre now minus centre at the last update, minimum image) becomes the new
+//!   target direction, and μ = μ_max·exp(−ρ(1 − cos β)), with β the angle between that
+//!   displacement and the previous target direction. A cell that did not move keeps its
+//!   direction and μ.
+
+use serde::{Deserialize, Serialize};
+
+use crate::biology::resolve;
+use crate::config::SimulationConfig;
+use crate::error::{Result, SimulationError};
+
+/// Persistent motility of one cell type (see the module documentation).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PersistenceRule {
+    /// The motile cell type.
+    #[serde(rename = "type")]
+    pub cell_type: String,
+    /// Maximum directional propensity μ_max (energy units).
+    pub mu_max: f64,
+    /// Δt: MCS between updates of the target direction.
+    pub interval_mcs: u32,
+    /// ρ: decay of μ with the turning angle (0: μ = μ_max always).
+    pub rho: f64,
+}
+
+impl Default for PersistenceRule {
+    fn default() -> Self {
+        Self {
+            cell_type: String::new(),
+            mu_max: 0.0,
+            interval_mcs: 20,
+            rho: 0.0,
+        }
+    }
+}
+
+impl PersistenceRule {
+    pub(crate) fn validate(&self, k: usize, sim: &SimulationConfig) -> Result<()> {
+        let at = format!("persistence[{k}]");
+        let types = sim.types();
+        if resolve(&types, &format!("{at}.type"), &self.cell_type)? == 0 {
+            return Err(SimulationError::invalid(
+                format!("{at}.type"),
+                "cannot be the medium",
+            ));
+        }
+        if sim.persistence[..k]
+            .iter()
+            .any(|r| r.cell_type == self.cell_type)
+        {
+            return Err(SimulationError::invalid(
+                format!("{at}.type"),
+                format!("`{}` has two persistence rows", self.cell_type),
+            ));
+        }
+        crate::biology::finite_non_negative(&format!("{at}.mu_max"), self.mu_max)?;
+        crate::biology::finite_non_negative(&format!("{at}.rho"), self.rho)?;
+        if self.interval_mcs == 0 {
+            return Err(SimulationError::invalid(
+                format!("{at}.interval_mcs"),
+                "must be at least 1",
+            ));
+        }
+        Ok(())
+    }
+}

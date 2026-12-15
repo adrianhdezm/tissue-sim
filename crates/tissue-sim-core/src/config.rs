@@ -17,9 +17,11 @@ use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
 use crate::lattice::Geometry;
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
+use crate::motility::PersistenceRule;
 use crate::neighborhood::{
     Boundaries, BoundaryCondition, MAX_ORDER_2D, MAX_ORDER_3D, NeighborLookup, Neighborhood,
 };
+use crate::scatter::ScatterConfig;
 use crate::type_map::TypeMap;
 
 /// Default `initialization.equilibration_cell_type`; it stands for the first declared
@@ -142,6 +144,14 @@ pub struct SimulationConfig {
     /// Chemotaxis up the fields (see [`ChemotaxisRule`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chemotaxis: Vec<ChemotaxisRule>,
+    /// Persistent motility: a target direction per cell that biases its extensions
+    /// (Beltman et al. 2007; see [`PersistenceRule`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub persistence: Vec<PersistenceRule>,
+    /// Types whose cells never change: no copy into or out of their sites (static
+    /// obstacles such as the reticular network of Beltman et al. 2007).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub frozen_types: Vec<String>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -305,6 +315,12 @@ pub struct InitializationConfig {
     /// The file is read by the caller: see [`crate::pif`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pif: Option<String>,
+    /// Cells as small cubes at random free sites, optionally among static rods (see
+    /// [`ScatterConfig`]). With it, the tiling, the equilibration and the typing are
+    /// skipped (`cell_count`, `region`, the fractions and `equilibration_*` are not
+    /// used).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scatter: Option<ScatterConfig>,
 }
 
 /// When a run ends and when it is measured.
@@ -360,6 +376,8 @@ impl Default for SimulationConfig {
             cell_behaviour: None,
             links: None,
             chemotaxis: Vec::new(),
+            persistence: Vec::new(),
+            frozen_types: Vec::new(),
         }
     }
 }
@@ -380,6 +398,7 @@ impl Default for InitializationConfig {
             light_side: Side::Top,
             region: None,
             pif: None,
+            scatter: None,
         }
     }
 }
@@ -493,6 +512,9 @@ impl SimulationConfig {
         }
         if !self.initialization.type_fractions.is_empty() {
             self.initialization.type_fractions.normalize(&types);
+        }
+        if let Some(s) = &mut self.initialization.scatter {
+            s.counts.normalize(&types);
         }
     }
 
@@ -677,6 +699,8 @@ impl SimulationConfig {
             || self.cell_behaviour.is_some()
             || self.links.is_some()
             || !self.chemotaxis.is_empty()
+            || !self.persistence.is_empty()
+            || !self.frozen_types.is_empty()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.
@@ -694,7 +718,8 @@ impl SimulationConfig {
             return Err(SimulationError::invalid(
                 "morphogenesis",
                 "cannot be combined with temperature_by_type, volume_constraint, death, \
-                 apoptosis, fields, cell_behaviour, links or chemotaxis",
+                 apoptosis, fields, cell_behaviour, links, chemotaxis, persistence or \
+                 frozen_types",
             ));
         }
         self.temperature_by_type
@@ -720,6 +745,23 @@ impl SimulationConfig {
         }
         for (k, rule) in self.chemotaxis.iter().enumerate() {
             rule.validate(k, self)?;
+        }
+        for (k, rule) in self.persistence.iter().enumerate() {
+            rule.validate(k, self)?;
+        }
+        for (k, name) in self.frozen_types.iter().enumerate() {
+            if resolve(&types, "frozen_types", name)? == 0 {
+                return Err(SimulationError::invalid(
+                    "frozen_types",
+                    "the medium cannot be frozen",
+                ));
+            }
+            if self.frozen_types[..k].contains(name) {
+                return Err(SimulationError::invalid(
+                    "frozen_types",
+                    format!("`{name}` is listed twice"),
+                ));
+            }
         }
         self.death.check_names("death", &types)?;
         for (name, rule) in self.death.entries() {
@@ -870,7 +912,7 @@ impl SimulationConfig {
             ));
         }
         if init.type_fractions.is_empty() {
-            if types.len() > 2 && init.pif.is_none() {
+            if types.len() > 2 && init.pif.is_none() && init.scatter.is_none() {
                 return Err(SimulationError::invalid(
                     "initialization.type_fractions",
                     "is required with more than two cell types",
@@ -904,6 +946,15 @@ impl SimulationConfig {
                 "initialization.size_jitter",
                 "must lie in [0, 0.5]",
             ));
+        }
+        if let Some(scatter) = &init.scatter {
+            if init.pif.is_some() {
+                return Err(SimulationError::invalid(
+                    "initialization.scatter",
+                    "cannot be combined with initialization.pif",
+                ));
+            }
+            return scatter.validate(self);
         }
         if let Some(pif) = &init.pif {
             if pif.trim().is_empty() {

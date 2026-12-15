@@ -280,6 +280,29 @@ impl CentreTracker {
         Some(self.reduce(t, after))
     }
 
+    /// The vector from `p` to `q`, by the minimum image along periodic axes.
+    #[inline]
+    pub fn vector(&self, p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+        std::array::from_fn(|a| {
+            let mut d = q[a] - p[a];
+            if self.periodic[a] {
+                let n = self.dims[a] as f64;
+                if 2.0 * d > n {
+                    d -= n;
+                } else if 2.0 * d < -n {
+                    d += n;
+                }
+            }
+            d
+        })
+    }
+
+    /// The vector from `p` to the centre of `site`, by the minimum image.
+    #[inline]
+    pub fn to_site(&self, p: [f64; 3], site: usize) -> [f64; 3] {
+        self.vector(p, self.coords(site).map(|v| v as f64))
+    }
+
     /// Distance between two positions, by the minimum image along periodic axes.
     #[inline]
     pub fn distance(&self, p: [f64; 3], q: [f64; 3]) -> f64 {

@@ -86,6 +86,25 @@ pub(crate) enum Term {
     },
     /// Chemotaxis by CompuCell3D's `merks` rule (not a potential: no share of the full H).
     Chemotaxis(Vec<Chemotaxis>),
+    /// Persistent motility (Beltman et al. 2007, eq. 2): an extension of a cell of a
+    /// listed type into a site adds −μ cos α, with α between the cell's target direction
+    /// in [`World::headings`] and the vector from its centre to the site (not a
+    /// potential: no share of the full H).
+    Persistence {
+        /// The motile types.
+        types: [bool; CellType::MAX],
+    },
+}
+
+/// The target direction of one motile cell and what its next update needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Heading {
+    /// Unit target direction (zero for a cell that is not motile).
+    pub direction: [f64; 3],
+    /// Directional propensity μ.
+    pub mu: f64,
+    /// Centre of mass at the last update.
+    pub last: [f64; 3],
 }
 
 /// One chemotaxis row, resolved.
@@ -216,6 +235,7 @@ impl Term {
             Term::Volume { .. } => "area",
             Term::Links { .. } => "links",
             Term::Chemotaxis(_) => "chemotaxis",
+            Term::Persistence { .. } => "persistence",
         }
     }
 }
@@ -233,6 +253,28 @@ impl EnergyTerm for Term {
         new: CellId,
     ) -> f64 {
         match self {
+            Term::Persistence { types } => {
+                if new.is_medium() || !types[state.cells.cell_type(new).index()] {
+                    return 0.0;
+                }
+                let Some(h) = world.headings.get(new.index()) else {
+                    return 0.0;
+                };
+                if h.mu == 0.0 {
+                    return 0.0;
+                }
+                let centre = state.trackers.centre.as_ref().expect("centre watcher");
+                let Some(p) = centre.centre(new) else {
+                    return 0.0;
+                };
+                let v = centre.to_site(p, site);
+                let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                if norm == 0.0 {
+                    return 0.0;
+                }
+                let d = h.direction;
+                -h.mu * (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / norm
+            }
             Term::Links {
                 lambda,
                 target,
@@ -397,7 +439,7 @@ impl EnergyTerm for Term {
                 }
                 e
             }
-            Term::Chemotaxis(_) => 0.0,
+            Term::Chemotaxis(_) | Term::Persistence { .. } => 0.0,
             Term::Haptotaxis { mu } => {
                 if world.sam.is_empty() {
                     return 0.0;
@@ -445,14 +487,27 @@ impl EnergyTerm for Term {
 pub(crate) enum Constraint {
     /// Cells may only occupy sites whose distal distance is below the domain length.
     Domain,
+    /// Cells of these types never gain or lose a site.
+    Frozen([bool; CellType::MAX]),
 }
 
 impl Constraint {
-    /// Whether a copy into `site` is allowed.
+    /// Whether copying `new` into `site` (currently `old`) is allowed.
     #[inline]
-    pub fn allows(&self, world: &World, site: usize) -> bool {
+    pub fn allows(
+        &self,
+        world: &World,
+        state: &State,
+        site: usize,
+        old: CellId,
+        new: CellId,
+    ) -> bool {
         match self {
             Constraint::Domain => world.distal[site] < world.limit,
+            Constraint::Frozen(frozen) => {
+                let cells = &state.cells;
+                !frozen[cells.cell_type(old).index()] && !frozen[cells.cell_type(new).index()]
+            }
         }
     }
 }

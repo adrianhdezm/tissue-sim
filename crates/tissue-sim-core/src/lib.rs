@@ -39,11 +39,13 @@ pub mod measurements;
 pub(crate) mod model;
 pub mod monte_carlo;
 pub mod morphogenesis;
+pub mod motility;
 pub mod neighborhood;
 pub mod pif;
 pub mod project;
 mod reaction_diffusion;
 pub mod regression;
+pub mod scatter;
 pub mod simulation;
 pub mod snapshot;
 pub mod type_map;
@@ -70,8 +72,10 @@ pub use morphogenesis::{
     GradientConfig, GradientOrigin, GrowthConfig, MorphogenesisConfig, MorphogenesisMeasurements,
     ReactionDiffusionConfig, SamConfig, TransitionConfig, TypeValues,
 };
+pub use motility::PersistenceRule;
 pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
+pub use scatter::{RodsConfig, ScatterConfig};
 pub use simulation::Simulation;
 pub use snapshot::{SimulationSnapshot, TypeComponents};
 pub use type_map::TypeMap;

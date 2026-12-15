@@ -1,0 +1,272 @@
+//! Tests of persistent motility, frozen types and the scattered initial condition
+//! (Beltman et al. 2007).
+
+use super::Simulation;
+use crate::biology::VolumeConstraintConfig;
+use crate::cell::CellId;
+use crate::config::{SimulationConfig, SurfaceConstraintConfig};
+use crate::hamiltonian::AdhesionMatrix;
+use crate::motility::PersistenceRule;
+use crate::scatter::{RodsConfig, ScatterConfig};
+use crate::type_map::{TypeMap, TypeValues};
+
+/// A small lymph-node-like lattice: T cells, DCs and frozen rods in a 30³ torus, with
+/// the paper's energies scaled down by 10⁵.
+fn lymph_node(seed: u64, mu_max: f64) -> SimulationConfig {
+    let mut c = SimulationConfig {
+        width: 30,
+        height: 30,
+        depth: 30,
+        neighbor_order: Some(3),
+        seed,
+        temperature: 5.0,
+        attempts_per_site_per_mcs: 1,
+        cell_types: vec!["t_cell".into(), "dc".into(), "rn".into()],
+        // Medium (ECM), T cell, DC, RN.
+        adhesion_matrix: AdhesionMatrix::new([
+            [0.0, 5.0, 0.05, 0.0],
+            [5.0, 10.0, 5.03, 5.0],
+            [0.05, 5.03, 0.1, 0.05],
+            [0.0, 5.0, 0.05, 0.0],
+        ]),
+        target_cell_areas: TypeMap::from_pairs([("t_cell", 60), ("dc", 400), ("rn", 1)]),
+        volume_constraint: Some(VolumeConstraintConfig {
+            lambda: TypeValues::from_pairs([("t_cell", 5.0), ("dc", 5.0), ("rn", 0.0)]),
+        }),
+        surface_constraint: Some(SurfaceConstraintConfig {
+            lambda: 0.0,
+            target: TypeValues::from_pairs([("t_cell", 0.0), ("dc", 2000.0), ("rn", 0.0)]),
+            lambda_by_type: TypeValues::from_pairs([("dc", 0.006)]),
+            neighbor_order: None,
+        }),
+        persistence: vec![PersistenceRule {
+            cell_type: "t_cell".into(),
+            mu_max,
+            interval_mcs: 10,
+            rho: 3.0,
+        }],
+        frozen_types: vec!["rn".into()],
+        ..Default::default()
+    };
+    c.initialization.scatter = Some(ScatterConfig {
+        side: 3,
+        counts: TypeMap::from_pairs([("t_cell", 40), ("dc", 3)]),
+        rods: Some(RodsConfig {
+            cell_type: "rn".into(),
+            count: 60,
+            radius: 1.0,
+            length: 8.0,
+        }),
+    });
+    c.normalize();
+    c
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Minimum-image vector from `p` to `q` on a periodic cube of side `n`.
+fn vector(p: [f64; 3], q: [f64; 3], n: f64) -> [f64; 3] {
+    std::array::from_fn(|a| {
+        let mut d = q[a] - p[a];
+        if 2.0 * d > n {
+            d -= n;
+        } else if 2.0 * d < -n {
+            d += n;
+        }
+        d
+    })
+}
+
+#[test]
+fn scattered_start_is_typed_at_t0_and_valid() {
+    let sim = Simulation::new(lymph_node(1, 4.0)).unwrap();
+    sim.verify_invariants().unwrap();
+    assert_eq!(sim.mcs(), 0.0);
+    let types = sim.types();
+    let (t, dc) = (types.id("t_cell").unwrap(), types.id("dc").unwrap());
+    let cells = sim.cells();
+    assert_eq!(cells.ids().filter(|&i| cells.cell_type(i) == t).count(), 40);
+    assert_eq!(cells.ids().filter(|&i| cells.cell_type(i) == dc).count(), 3);
+    for id in cells.ids().take(43) {
+        assert_eq!(cells.area(id), 27);
+        let (d, mu) = sim.heading(id).unwrap();
+        if cells.cell_type(id) == t {
+            assert!((dot(d, d) - 1.0).abs() < 1e-12);
+            assert_eq!(mu, 4.0);
+        } else {
+            assert_eq!((d, mu), ([0.0; 3], 0.0));
+        }
+    }
+}
+
+#[test]
+fn persistence_adds_minus_mu_cos_alpha_to_extensions_only() {
+    // At t = 0 two projects that differ only in μ_max have the same lattice and the same
+    // directions, so their ΔH differ by exactly the persistence term.
+    let (mu, base) = (
+        Simulation::new(lymph_node(5, 3.5)).unwrap(),
+        Simulation::new(lymph_node(5, 0.0)).unwrap(),
+    );
+    assert_eq!(mu.lattice().sites(), base.lattice().sites());
+    let t = mu.types().id("t_cell").unwrap();
+    let n = mu.lattice().len();
+    let (mut extensions, mut others) = (0, 0);
+    for k in 0..4000 {
+        let site = (k * 7919) % n;
+        let new = CellId::new((k % mu.cells().len()) as u32);
+        let old = mu.lattice().get(site);
+        if old == new {
+            continue;
+        }
+        let got = mu.delta_energy(site, new) - base.delta_energy(site, new);
+        let expected = if !new.is_medium() && mu.cells().cell_type(new) == t {
+            extensions += 1;
+            let (d, m) = mu.heading(new).unwrap();
+            let p = mu.cell_centre(new).unwrap();
+            let (x, y, z) = mu.lattice().coords3(site);
+            let v = vector(p, [x as f64, y as f64, z as f64], 30.0);
+            -m * dot(v, d) / dot(v, v).sqrt()
+        } else {
+            others += 1;
+            0.0
+        };
+        assert!((got - expected).abs() < 1e-9, "{got} vs {expected}");
+    }
+    assert!(extensions > 100 && others > 100);
+}
+
+#[test]
+fn headings_follow_the_displacement_with_the_turning_penalty() {
+    let mut sim = Simulation::new(lymph_node(7, 4.0)).unwrap();
+    let t = sim.types().id("t_cell").unwrap();
+    let ids: Vec<CellId> = sim
+        .cells()
+        .ids()
+        .filter(|&i| sim.cells().cell_type(i) == t)
+        .collect();
+    let before: Vec<_> = ids
+        .iter()
+        .map(|&i| (sim.cell_centre(i).unwrap(), sim.heading(i).unwrap()))
+        .collect();
+    sim.run(9);
+    // Not yet renewed.
+    for (&i, (_, h)) in ids.iter().zip(&before) {
+        assert_eq!(sim.heading(i).unwrap(), *h);
+    }
+    sim.run(1);
+    for (&i, (p, (d0, _))) in ids.iter().zip(&before) {
+        let v = vector(*p, sim.cell_centre(i).unwrap(), 30.0);
+        let norm = dot(v, v).sqrt();
+        let (d, mu) = sim.heading(i).unwrap();
+        if norm == 0.0 {
+            continue;
+        }
+        let u = v.map(|x| x / norm);
+        for a in 0..3 {
+            assert!((d[a] - u[a]).abs() < 1e-12);
+        }
+        let expected = 4.0 * (-3.0 * (1.0 - dot(u, *d0))).exp();
+        assert!((mu - expected).abs() < 1e-12, "{mu} vs {expected}");
+    }
+    sim.verify_invariants().unwrap();
+}
+
+#[test]
+fn frozen_rods_never_change_and_motile_cells_move_further() {
+    let travel = |mu_max: f64| {
+        let mut sim = Simulation::new(lymph_node(11, mu_max)).unwrap();
+        let rn = sim.types().id("rn").unwrap();
+        let rods: Vec<(usize, CellId)> = sim
+            .lattice()
+            .sites()
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| !id.is_medium() && sim.cells().cell_type(**id) == rn)
+            .map(|(s, &id)| (s, id))
+            .collect();
+        assert!(rods.len() > 500);
+        let t = sim.types().id("t_cell").unwrap();
+        let ids: Vec<CellId> = sim
+            .cells()
+            .ids()
+            .filter(|&i| sim.cells().cell_type(i) == t)
+            .collect();
+        // Track every T cell through 10-MCS steps, unwrapping by the minimum image.
+        let mut pos: Vec<[f64; 3]> = ids.iter().map(|&i| sim.cell_centre(i).unwrap()).collect();
+        let mut unwrapped = pos.clone();
+        for _ in 0..12 {
+            sim.run(10);
+            for (k, &i) in ids.iter().enumerate() {
+                let now = sim.cell_centre(i).unwrap();
+                let v = vector(pos[k], now, 30.0);
+                for a in 0..3 {
+                    unwrapped[k][a] += v[a];
+                }
+                pos[k] = now;
+            }
+        }
+        for &(s, id) in &rods {
+            assert_eq!(sim.lattice().get(s), id);
+        }
+        sim.verify_invariants().unwrap();
+        let start: Vec<[f64; 3]> = {
+            let fresh = Simulation::new(lymph_node(11, mu_max)).unwrap();
+            ids.iter().map(|&i| fresh.cell_centre(i).unwrap()).collect()
+        };
+        let mut sum = 0.0;
+        for (p, q) in start.iter().zip(&unwrapped) {
+            let v = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+            sum += dot(v, v);
+        }
+        sum / ids.len() as f64
+    };
+    let (still, motile) = (travel(0.0), travel(60.0));
+    assert!(motile > 4.0 * still, "MSD {motile} vs {still}");
+}
+
+#[test]
+fn a_resumed_motile_run_continues_exactly() {
+    let mut whole = Simulation::new(lymph_node(3, 4.0)).unwrap();
+    whole.run(15);
+    let bytes = whole.checkpoint().unwrap();
+    let mut resumed = Simulation::resume(&bytes).unwrap();
+    assert_eq!(resumed.state_hash(), whole.state_hash());
+    whole.run(12);
+    resumed.run(12);
+    assert_eq!(resumed.state_hash(), whole.state_hash());
+    resumed.verify_invariants().unwrap();
+}
+
+#[test]
+fn validation_rejects_bad_blocks() {
+    let ok = lymph_node(1, 1.0);
+    ok.validate().unwrap();
+    let mut c = ok.clone();
+    c.frozen_types = vec!["medium".into()];
+    assert!(c.validate().is_err());
+    let mut c = ok.clone();
+    c.persistence[0].interval_mcs = 0;
+    assert!(c.validate().is_err());
+    let mut c = ok.clone();
+    c.persistence.push(c.persistence[0].clone());
+    assert!(c.validate().is_err());
+    let mut c = ok.clone();
+    c.depth = 1;
+    assert!(c.validate().is_err(), "rods need 3D");
+    let mut c = ok;
+    c.initialization.pif = Some("x.pif".into());
+    assert!(c.validate().is_err());
+}
+
+#[test]
+fn project_round_trips_through_yaml() {
+    let project = crate::Project {
+        name: "lymph".into(),
+        simulation: lymph_node(1, 2.0),
+        ..Default::default()
+    };
+    let yaml = project.to_yaml();
+    assert_eq!(crate::Project::from_yaml(&yaml).unwrap(), project, "{yaml}");
+}

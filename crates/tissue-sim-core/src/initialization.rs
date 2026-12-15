@@ -284,6 +284,16 @@ impl Initializer {
             ));
         }
         let mut rng = SimRng::seed_from_u64(config.seed);
+        if config.initialization.scatter.is_some() {
+            let state = crate::scatter::build(&config, &mut rng)?;
+            let mut simulation = Simulation::from_parts(config, state, rng);
+            simulation.begin_sorting();
+            return Ok(Self {
+                simulation,
+                total: 0,
+                remaining: 0,
+            });
+        }
         let state = tile_square_aggregate(&config, &mut rng);
         let total = config.initialization.equilibration_mcs as u64 * config.attempts_per_mcs();
         let mut simulation = Simulation::from_parts(config, state, rng);
@@ -375,8 +385,9 @@ impl Initializer {
 
     /// Completes equilibration, assigns cell types and resets the clock to t = 0.
     pub fn finish(mut self) -> Simulation {
-        if self.simulation.config().initialization.pif.is_some() {
-            // Built by `from_layout`: already typed and at t = 0.
+        let init = &self.simulation.config().initialization;
+        if init.pif.is_some() || init.scatter.is_some() {
+            // Built by `from_layout` or scattered: already typed and at t = 0.
             return self.simulation;
         }
         self.advance(self.remaining);

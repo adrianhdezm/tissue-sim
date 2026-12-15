@@ -91,6 +91,8 @@ pub(crate) struct World {
     pub links: Vec<Vec<u32>>,
     /// Links removed for being too long.
     pub ruptured_links: u64,
+    /// Target direction of every cell, by id (empty without `persistence`).
+    pub headings: Vec<terms::Heading>,
 }
 
 impl World {
@@ -191,6 +193,7 @@ impl Model {
             surface_base: [0.0; CellType::MAX],
             links: Vec::new(),
             ruptured_links: 0,
+            headings: Vec::new(),
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -471,6 +474,23 @@ impl Model {
                     .collect(),
             ));
         }
+        if !sim.persistence.is_empty() {
+            let mut motile = [false; CellType::MAX];
+            let mut rules = [None; CellType::MAX];
+            for r in &sim.persistence {
+                let t = ty(&r.cell_type).index();
+                motile[t] = true;
+                rules[t] = Some((r.mu_max, r.interval_mcs as u64, r.rho));
+            }
+            terms.push(Term::Persistence { types: motile });
+            steps.push(Step::Persistence(Box::new(steppables::Persist {
+                rules,
+                three_d: sim.is_3d(),
+            })));
+        }
+        if !sim.frozen_types.is_empty() {
+            constraints.push(Constraint::Frozen(mask(&sim.frozen_types)));
+        }
         let linked = sim.links.as_ref().map(|l| mask(&l.types));
         if linked.is_some() && link_faces.is_none() {
             world.links = vec![Vec::new(); cells.len()];
@@ -548,6 +568,12 @@ impl Model {
                 w.u32(b);
             }
         }
+        let headings: Vec<f64> = x
+            .headings
+            .iter()
+            .flat_map(|h| h.direction.into_iter().chain([h.mu]).chain(h.last))
+            .collect();
+        w.f64s(&headings);
     }
 
     /// Reads what [`Model::write_checkpoint`] wrote.
@@ -590,7 +616,24 @@ impl Model {
                 (0..k).map(|_| r.u32()).collect()
             })
             .collect::<crate::error::Result<_>>()?;
+        let headings = r.f64s(limit)?;
+        if headings.len() % 7 != 0 {
+            return Err(bad());
+        }
+        x.headings = headings
+            .chunks(7)
+            .map(|h| terms::Heading {
+                direction: [h[0], h[1], h[2]],
+                mu: h[3],
+                last: [h[4], h[5], h[6]],
+            })
+            .collect();
         Ok(())
+    }
+
+    /// The heading of a cell (`None` without persistence).
+    pub fn heading(&self, id: CellId) -> Option<terms::Heading> {
+        self.world.headings.get(id.index()).copied()
     }
 
     /// The energy terms, for tests.
@@ -622,7 +665,12 @@ impl Model {
                 self.world.links.clone(),
             ));
         }
-        if self.linked.is_some() || self.steps.iter().any(|s| matches!(s, Step::Behaviour(_))) {
+        if self.linked.is_some()
+            || self
+                .steps
+                .iter()
+                .any(|s| matches!(s, Step::Behaviour(_) | Step::Persistence(_)))
+        {
             let l = &state.lattice;
             let b = self.world.boundary;
             trackers.centre = Some(CentreTracker::new(
@@ -665,6 +713,12 @@ impl Model {
         }
         if let Some(rd) = &mut self.world.rd {
             rd.perturb(rng);
+        }
+        if let Some(p) = self.steps.iter().find_map(|s| match s {
+            Step::Persistence(p) => Some(p),
+            _ => None,
+        }) {
+            self.world.headings = p.begin(state, rng);
         }
     }
 
@@ -956,6 +1010,13 @@ impl Model {
                 }
             }
         }
+        if w.headings.len() > cells.len()
+            || w.headings.iter().any(|h| {
+                !(h.mu.is_finite() && h.direction.iter().chain(&h.last).all(|x| x.is_finite()))
+            })
+        {
+            return Err("headings out of step with the cell list, or not finite".into());
+        }
         for (name, targets) in [("volume", &w.volume_target), ("surface", &w.surface_target)] {
             if !targets.is_empty() && targets.len() != cells.len() {
                 return Err(format!("{name} targets out of step with the cell list"));
@@ -1001,6 +1062,11 @@ impl Model {
             for &b in list {
                 write(&(a as u32).to_le_bytes());
                 write(&b.to_le_bytes());
+            }
+        }
+        for h in &w.headings {
+            for x in h.direction.iter().chain([&h.mu]) {
+                write(&x.to_le_bytes());
             }
         }
         if self.morphogenesis.is_none() {
@@ -1060,9 +1126,12 @@ impl Coupling for ModelCoupling<'_> {
     const ACTIVE: bool = true;
 
     #[inline]
-    fn allows(&self, site: usize) -> bool {
+    fn allows(&self, state: &State, site: usize, old: CellId, new: CellId) -> bool {
         let world = &self.model.world;
-        self.model.constraints.iter().all(|c| c.allows(world, site))
+        self.model
+            .constraints
+            .iter()
+            .all(|c| c.allows(world, state, site, old, new))
     }
 
     #[inline]

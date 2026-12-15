@@ -134,7 +134,7 @@ impl Simulation {
     pub(crate) fn begin_sorting(&mut self) {
         self.params = Parameters::from_config(&self.config);
         let init = &self.config.initialization;
-        let from_file = init.pif.is_some();
+        let from_file = init.pif.is_some() || init.scatter.is_some();
         match init.typing {
             _ if from_file => {}
             CellTyping::Random => {
@@ -304,7 +304,7 @@ impl Simulation {
                     "surface" => energy.surface = value,
                     "area" => energy.area = value,
                     "links" => energy.links = value,
-                    "chemotaxis" => {}
+                    "chemotaxis" | "persistence" => {}
                     _ => unreachable!("every term has a breakdown field"),
                 }
             }
@@ -346,6 +346,21 @@ impl Simulation {
             &self.config.types(),
             self.config.has_biology(),
         )
+    }
+
+    /// Centre of mass of a cell, in lattice coordinates (x, y, z), wrapped into the
+    /// lattice along periodic axes. `None` for a cell with no site, or when the model
+    /// keeps no centres (only projects with `persistence`, `links` or `cell_behaviour`
+    /// growth and transitions do).
+    pub fn cell_centre(&self, id: CellId) -> Option<[f64; 3]> {
+        self.state.trackers.centre.as_ref()?.centre(id)
+    }
+
+    /// Target direction and directional propensity μ of a motile cell (`persistence`);
+    /// `None` without persistence.
+    pub fn heading(&self, id: CellId) -> Option<([f64; 3], f64)> {
+        let h = self.model.as_ref()?.heading(id)?;
+        Some((h.direction, h.mu))
     }
 
     /// Names of the fields of the model, in a fixed order: those of the morphogenesis
@@ -1076,3 +1091,7 @@ mod tests {
 #[cfg(test)]
 #[path = "biology_tests.rs"]
 mod biology_tests;
+
+#[cfg(test)]
+#[path = "motility_tests.rs"]
+mod motility_tests;
