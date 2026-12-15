@@ -8,8 +8,8 @@ DATA_DIR holds the JSON files written by `analyse.py`, named by run:
 
 * `default-s*.json`              the default model (Figs. 1, 2, 4A, 5)
 * `dt{5,10,15}-s*.json`          target-direction intervals (Fig. 2A)
-* `rods{0,1000}-s*.json`         reticular network densities (Fig. 3, Fig. S1);
-                                 the default model is `rods3000`
+* `long-{default,rods1000,rods0}-late-s*.json`  minutes 60–100 of 100-min runs with
+                                 3000, 1000 and no rods (Fig. 3, Fig. S1A)
 * `mu{0..6}-s*.json`             μ_max = 0..6 × 10⁶, 15 min (Fig. 4B, C)
 * `surface{8000..24000}-s*.json` DC target surface, 15 min (Fig. 4D, E)
 
@@ -112,10 +112,12 @@ def fig2(data, out, summary):
 
 
 def fig3(data, out, summary):
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4))
     ref_a, ref_b = PAPER["fig3a_angle_vs_distance_deg"], PAPER["fig3b_angle_vs_lag_deg"]
     colors = {"rods3000": "C2", "rods1000": "C3", "rods0": "C0"}
-    for key, name in [("rods3000", "default"), ("rods1000", "rods1000"), ("rods0", "rods0")]:
+    # The late window (60-100 min) of the 100-min runs: the streams in steady state.
+    for key, name in [("rods3000", "long-default-late"), ("rods1000", "long-rods1000-late"),
+                      ("rods0", "long-rods0-late")]:
         runs = load(data, name)
         if not runs or "angles_space" not in runs[0]:
             continue
@@ -137,13 +139,18 @@ def fig3(data, out, summary):
         def at(xs, ys, x0):
             return float(np.nanmean(ys[(xs >= x0 - 0.15) & (xs <= x0 + 0.15)]))
 
+        t = np.array(runs[0]["msd"]["t_s"]) / 60
+        md = mean_curve(runs, "msd", "mean_displacement")
+        keep = t <= 25.01
+        axes[2].plot(np.sqrt(t[keep]), md[keep], color=colors[key], lw=1.6,
+                     label=f"{key[4:]} rods, {mean_value(runs, 'motility', 'mean_speed_um_per_min')[0]:.1f} µm/min")
         summary.setdefault("fig3", {})[key] = {
             "space": {str(x0): at(x, y, x0) for x0 in ref_a["x"]},
             "time": {str(x0): at(lag, yb, x0) for x0 in ref_b["x_min"]},
             "paper_space": dict(zip(map(str, ref_a["x"]), ref_a[key])),
             "paper_time": dict(zip(map(str, ref_b["x_min"]), ref_b[key])),
         }
-    for ax in axes:
+    for ax in axes[:2]:
         ax.axhline(90, color="k", ls="--", lw=0.8)
         ax.set_ylim(0, 100)
         ax.set_ylabel("angle between displacement vectors (°)")
@@ -153,8 +160,14 @@ def fig3(data, out, summary):
     axes[0].set_xlabel("spatial distance (cell diameters)")
     axes[1].set_xlim(0, 15)
     axes[1].set_xlabel("temporal distance (min)")
-    axes[0].set_title("A  Spatial correlation (Fig. 3A)", loc="left", fontsize=10)
-    axes[1].set_title("B  Temporal correlation (Fig. 3B)", loc="left", fontsize=10)
+    axes[0].set_title("A  Spatial correlation (Fig. 3A), 60–100 min", loc="left", fontsize=10)
+    axes[1].set_title("B  Temporal correlation (Fig. 3B), 60–100 min", loc="left", fontsize=10)
+    axes[2].set_title("C  Displacement and network density (Fig. S1A)", loc="left", fontsize=10)
+    axes[2].set_xlabel("square root of time (min$^{1/2}$)")
+    axes[2].set_ylabel("mean displacement (µm)")
+    axes[2].set_xlim(0, 5)
+    axes[2].set_ylim(bottom=0)
+    axes[2].legend(fontsize=8, frameon=False)
     fig.tight_layout()
     fig.savefig(out / "fig3.png", dpi=150)
     plt.close(fig)

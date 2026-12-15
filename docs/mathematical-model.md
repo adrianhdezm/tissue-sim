@@ -694,6 +694,13 @@ eq. 2) **[P]**:
 
 The term is not the gradient of a potential, so it has no share in the full H (like
 chemotaxis, §16.2). The headings are saved in checkpoints and fed into the state digest.
+
+Cells may fragment (there is no connectivity constraint), and among frozen obstacles a
+motile cell can leave a site behind in a pocket of the obstacles. A cell spanning more
+than half the lattice along a periodic axis has no defined centre. With `persistence`,
+the centres are therefore rebuilt from the lattice once per MCS (each cell unwrapped
+around its first site in index order), so that they depend only on the current state
+**[A]**; within an MCS they are kept incrementally, as everywhere else.
 `Simulation::cell_centre` and `Simulation::heading` read the centres and the headings.
 
 ### 17.2 Frozen types
