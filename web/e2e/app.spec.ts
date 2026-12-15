@@ -405,20 +405,22 @@ test('a 3D project runs with slices, a type filter, a 3D view, replay and export
   // Lattices above the browser limit are refused before they reach the engine.
   await page.getByRole('button', { name: 'New project' }).click();
   await page.locator('#field-name').fill('huge');
-  await fill(page, 'lattice', { width: '200', height: '200', depth: '60' });
-  await expect(page.locator('#error-depth')).toHaveText(/128³/);
+  await fill(page, 'lattice', { width: '200', height: '200', depth: '200' });
+  await expect(page.locator('#error-depth')).toHaveText(/192³/);
   await expect(page.locator('#btn-create')).toBeDisabled();
 });
 
-test('imported 3D projects show their own lattice and say why the browser cannot run them', async ({ page }) => {
+test('imported 3D projects show their own lattice, take their PIF file and run', async ({ page }) => {
   await openApp(page);
-  const tumour = readFileSync(fileURLToPath(new URL('../../projects/shirinifard-2009/shirinifard-2009-no-angiogenesis.yaml', import.meta.url)));
+  const dir = '../../projects/shirinifard-2009/';
+  const tumour = readFileSync(fileURLToPath(new URL(`${dir}shirinifard-2009-no-angiogenesis.yaml`, import.meta.url)));
+  const pif = readFileSync(fileURLToPath(new URL(`${dir}TumorVasc3D_180x180x180.pif`, import.meta.url)));
   await page.getByRole('button', { name: 'New project' }).click();
   await page.locator('#tab-import').click();
   await page.locator('#file-input').setInputFiles({ name: 'tumour.yaml', mimeType: 'application/x-yaml', buffer: tumour });
   await expect(page.locator('#import-summary')).toContainText('180 × 180 × 180 (3D)');
-  await expect(page.locator('#import-issues')).toContainText('128³');
   await expect(page.locator('#import-issues')).toContainText('TumorVasc3D_180x180x180.pif');
+  await expect(page.locator('#import-large')).toContainText('5,832,000 sites');
   await expect(page.locator('#btn-create')).toBeDisabled();
   await expect(page.locator('#btn-fit-browser')).toHaveCount(0);
 
@@ -426,7 +428,7 @@ test('imported 3D projects show their own lattice and say why the browser cannot
   await page.locator('#btn-review').click();
   await expect(page.locator('#notice-pif')).toBeVisible();
   await expect(page.locator('#field-depth')).toHaveValue('180');
-  await expect(page.locator('#error-depth')).toContainText('Try 126 × 126 × 126');
+  await expect(page.locator('#error-depth')).toHaveCount(0);
   await page.locator('#field-width').fill('128');
   await expect(page.locator('#error-width')).toContainText('multiple of 3');
   await page.locator('#group-physics').click();
@@ -434,24 +436,35 @@ test('imported 3D projects show their own lattice and say why the browser cannot
   await expect(page.getByText('J(normal, normal)')).toBeVisible();
   await expect(page.locator('#notice-physics')).toContainText('diffusing fields (oxygen, vegf_short)');
   await expect(page.locator('#btn-create')).toBeDisabled();
-  await page.keyboard.press('Escape');
+
+  // With its PIF file the project runs in the browser, and keeps the file after a reload.
+  await page.locator('#tab-import').click();
+  await page.locator('#pif-input').setInputFiles({ name: 'TumorVasc3D_180x180x180.pif', mimeType: 'text/plain', buffer: pif });
+  await expect(page.locator('#import-summary')).toContainText('1,675 from TumorVasc3D_180x180x180.pif');
+  await expect(page.locator('#import-issues')).toHaveCount(0);
+  await page.locator('#btn-create').click();
+  await expect(page.locator('#project-name')).toHaveText('shirinifard-2009-no-angiogenesis');
+  await waitStatus(page, 'Ready', 0);
+  await expect(page.locator('#stat-cells')).toHaveText('1,675');
+  await page.reload();
+  await expect(page.locator('#project-name')).toHaveText('shirinifard-2009-no-angiogenesis');
+  await waitStatus(page, 'Ready', 0);
+  await expect(page.locator('#stat-cells')).toHaveText('1,675');
 
   // A tiled 3D project that is too large can be fitted to the browser.
   const big = readFileSync(fileURLToPath(new URL('../../projects/cell-sorting-3d.yaml', import.meta.url)), 'utf8')
     .replace('name: cell-sorting-3d', 'name: big-cube')
-    .replace(/width: 40/, 'width: 160')
-    .replace(/height: 40/, 'height: 160')
-    .replace(/depth: 40/, 'depth: 160');
+    .replace(/width: 40/, 'width: 240')
+    .replace(/height: 40/, 'height: 240')
+    .replace(/depth: 40/, 'depth: 240');
   await page.getByRole('button', { name: 'New project' }).click();
   await page.locator('#tab-import').click();
   await page.locator('#file-input').setInputFiles({ name: 'big.yaml', mimeType: 'application/x-yaml', buffer: Buffer.from(big) });
-  await expect(page.locator('#import-issues')).toContainText('128³');
+  await expect(page.locator('#import-issues')).toContainText('192³');
   await page.locator('#btn-fit-browser').click();
-  await expect(page.locator('#import-summary')).toContainText('128 × 128 × 128 (3D)');
-  await expect(page.locator('#import-fitted')).toContainText('160 × 160 × 160');
+  await expect(page.locator('#import-summary')).toContainText('192 × 192 × 192 (3D)');
+  await expect(page.locator('#import-fitted')).toContainText('240 × 240 × 240');
   await expect(page.locator('#import-issues')).toHaveCount(0);
-  await page.locator('#btn-create').click();
-  await expect(page.locator('#project-name')).toHaveText('big-cube');
 });
 
 test('the 3D example runs in the browser', async ({ page }) => {

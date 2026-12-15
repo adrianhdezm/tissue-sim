@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { intervalAcceptance, toCsv } from '../src/data/history';
-import { CHARTS, timelinePosition, timelineTime, visiblePoints } from '../src/visualization/series';
+import { CHARTS, chartsFor, timelinePosition, timelineTime, visiblePoints } from '../src/visualization/series';
 import { measurement } from './fakes';
 
 describe('CSV export', () => {
@@ -37,6 +37,16 @@ describe('plot series', () => {
     const s = [measurement(1, 10, 1), measurement(2, 20, 2)];
     const internal = CHARTS.find((c) => c.id === 'internal')!;
     expect(internal.series.map((t) => t.label)).toEqual(['dark–light', 'dark–dark', 'light–light']);
+    expect(chartsFor(['normal', 'vascular', 'necrotic']).find((c) => c.id === 'internal')!.series.map((t) => t.label)).toEqual([
+      'normal–vascular',
+      'normal–necrotic',
+      'vascular–necrotic',
+      'normal–normal',
+      'vascular–vascular',
+      'necrotic–necrotic',
+    ]);
+    // Columns a project does not measure are skipped, not plotted as gaps.
+    expect(chartsFor(['a', 'b']).find((c) => c.id === 'internal')!.series[0]!.points(s)).toEqual([]);
     expect(internal.series[0]!.points(s)).toEqual([
       { x: 1, y: 0.2 },
       { x: 2, y: 0.2 },

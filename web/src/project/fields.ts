@@ -10,7 +10,9 @@
 import type { BoundaryCondition, Project, SimulationConfig } from '../simulation/protocol';
 
 /** Largest 3D lattice the browser runs (the engine refuses larger ones too). */
-export const MAX_SITES_WEB = 128 ** 3;
+export const MAX_SITES_WEB = 192 ** 3;
+/** Above this, 3D lattices run slowly in the browser and use hundreds of MB. */
+export const LARGE_SITES_WEB = 128 ** 3;
 
 /** Boundary conditions of a configuration along (x and y, z). */
 function boundaries(sim: SimulationConfig): { xy: BoundaryCondition; z: BoundaryCondition } {
@@ -124,7 +126,7 @@ export const FIELDS: readonly FieldSpec[] = [
   },
   {
     id: 'depth', label: 'Depth', group: 'lattice', kind: 'int', scope: 'model', unit: 'sites',
-    min: 1, max: 2048, step: 1, help: 'Layers: 1 is a 2D lattice, more makes it 3D (at most 128³ sites in the browser).',
+    min: 1, max: 2048, step: 1, help: 'Layers: 1 is a 2D lattice, more makes it 3D (at most 192³ sites in the browser).',
     get: (p) => p.simulation.depth ?? 1,
     set: (p, v) => {
       const { xy, z } = boundaries(p.simulation);
@@ -358,6 +360,16 @@ export function latticeLabel(sim: Pick<SimulationConfig, 'width' | 'height' | 'd
   return depth > 1 ? `${String(sim.width)} × ${String(sim.height)} × ${String(depth)}` : `${String(sim.width)} × ${String(sim.height)}`;
 }
 
+/**
+ * A warning for 3D lattices that the browser runs, but slowly: above 128³ sites a
+ * Monte Carlo step takes about a second and the run needs hundreds of MB. `null` otherwise.
+ */
+export function largeLatticeNote(sim: Pick<SimulationConfig, 'width' | 'height' | 'depth'>): string | null {
+  const sites = sim.width * sim.height * (sim.depth ?? 1);
+  if ((sim.depth ?? 1) <= 1 || sites <= LARGE_SITES_WEB || sites > MAX_SITES_WEB) return null;
+  return `Large lattice (${sites.toLocaleString('en-US')} sites): it runs in the browser, but slowly (around a second per MCS) and with several hundred MB of memory. Long runs are faster with the command-line tool.`;
+}
+
 /** What the lattice must satisfy for the project's diffusion kernels. */
 export interface LatticeRules {
   /** Every dimension must be a multiple of this (1: no constraint). */
@@ -520,7 +532,7 @@ export function applyTexts(
   if (texts.depth !== undefined && !errors.depth && depth > 1 && sites > MAX_SITES_WEB) {
     const fit = browserLattice(project);
     const hint = fit ? ` Try ${latticeLabel(fit)}, or run it with the command-line tool.` : ' Run it with the command-line tool.';
-    errors.depth = `${latticeLabel(project.simulation)} = ${sites.toLocaleString('en-US')} sites; the browser runs at most 128³ = ${MAX_SITES_WEB.toLocaleString('en-US')}.${hint}`;
+    errors.depth = `${latticeLabel(project.simulation)} = ${sites.toLocaleString('en-US')} sites; the browser runs at most 192³ = ${MAX_SITES_WEB.toLocaleString('en-US')}.${hint}`;
   }
   return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, project };
 }

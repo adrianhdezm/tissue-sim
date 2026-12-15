@@ -192,7 +192,8 @@ export type SimulationStatus =
 // ---------------------------------------------------------------- commands (main → worker)
 
 export type WorkerCommand =
-  | { type: 'LOAD'; project: Project; settings: RunSettings; autoplay?: boolean }
+  /** `pif`: the text of the PIF file named by `initialization.pif`, when it has one. */
+  | { type: 'LOAD'; project: Project; settings: RunSettings; autoplay?: boolean; pif?: string }
   | { type: 'PLAY' }
   | { type: 'PAUSE' }
   | { type: 'STEP'; mcs: number }
@@ -209,7 +210,8 @@ export type WorkerCommand =
   | { type: 'EXPORT_DATA'; requestId: number }
   | { type: 'PARSE_PROJECT'; requestId: number; text: string }
   | { type: 'SERIALIZE_PROJECT'; requestId: number; project: Project }
-  | { type: 'CHECK_PROJECT'; requestId: number; project: Project }
+  | { type: 'CHECK_PROJECT'; requestId: number; project: Project; hasPif: boolean }
+  | { type: 'CHECK_PIF'; requestId: number; simulation: SimulationConfig; text: string }
   | { type: 'FRAME_ACK' }
   /** 3D: which slices frames carry (clamped to the lattice). */
   | { type: 'SET_SLICE'; position: SlicePosition }
@@ -339,6 +341,7 @@ export type WorkerResponse =
   | { type: 'PROJECT'; requestId: number; project: Project }
   | { type: 'PROJECT_YAML'; requestId: number; yaml: string }
   | { type: 'PROJECT_ISSUES'; requestId: number; issues: string[] }
+  | { type: 'PIF_CHECKED'; requestId: number; cells: number }
   | { type: 'ERROR'; message: string; command: WorkerCommand['type'] | null; requestId?: number };
 
 /** Cell type codes as sent in `cellTypes`. */

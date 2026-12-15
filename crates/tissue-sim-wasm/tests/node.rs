@@ -6,7 +6,7 @@
 #![cfg(target_arch = "wasm32")]
 
 use tissue_sim_wasm::{
-    TissueSimulation, browser_issues, default_project, parse_project, project_to_yaml,
+    TissueSimulation, browser_issues, check_pif, default_project, parse_project, project_to_yaml,
     validate_project,
 };
 use wasm_bindgen_test::*;
@@ -156,11 +156,11 @@ fn slices_a_3d_lattice_and_enforces_the_browser_limit() {
     assert_eq!(sim.get_slice(2, 99).to_vec(), full[7 * 120..]);
     assert!(sim.get_field_slice("activator", 2, 0).is_none());
 
-    config["width"] = 129.into();
-    config["height"] = 128.into();
-    config["depth"] = 128.into();
+    config["width"] = 193.into();
+    config["height"] = 192.into();
+    config["depth"] = 192.into();
     assert!(TissueSimulation::new(&config.to_string()).is_err());
-    config["width"] = 128.into();
+    config["width"] = 192.into();
     assert!(TissueSimulation::new(&config.to_string()).is_ok());
 }
 
@@ -196,7 +196,7 @@ fn loads_the_cickovski_2005_projects() {
     ];
     for (variant, yaml) in projects {
         let json = parse_project(yaml).unwrap();
-        validate_project(&json).unwrap();
+        validate_project(&json, false).unwrap();
         if variant.starts_with("3d") {
             continue;
         }
@@ -251,23 +251,54 @@ fn runs_the_immune_cell_blocks_like_the_native_engine() {
         include_str!("../../../projects/beltman-2007/beltman-2007-stop-adhesion-500-slow.yaml"),
     ] {
         let json = parse_project(yaml).unwrap();
-        validate_project(&json).unwrap();
+        validate_project(&json, false).unwrap();
     }
 }
 
 #[wasm_bindgen_test]
 fn browser_issues_name_every_reason() {
     let fits = parse_project(include_str!("../../../projects/cell-sorting-3d.yaml")).unwrap();
-    assert!(browser_issues(&fits).unwrap().is_empty());
-    assert!(validate_project(&fits).is_ok());
+    assert!(browser_issues(&fits, false).unwrap().is_empty());
+    assert!(validate_project(&fits, false).is_ok());
 
     let tumour = parse_project(include_str!(
         "../../../projects/shirinifard-2009/shirinifard-2009-no-angiogenesis.yaml"
     ))
     .unwrap();
-    let issues = browser_issues(&tumour).unwrap();
-    assert_eq!(issues.len(), 2, "{issues:?}");
-    assert!(issues[0].contains("180 × 180 × 180") && issues[0].contains("128³"));
-    assert!(issues[1].contains("TumorVasc3D_180x180x180.pif"));
-    assert!(validate_project(&tumour).is_err());
+    // 180³ fits the browser; only the PIF file is missing.
+    let issues = browser_issues(&tumour, false).unwrap();
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(issues[0].contains("TumorVasc3D_180x180x180.pif"));
+    assert!(validate_project(&tumour, false).is_err());
+    assert!(browser_issues(&tumour, true).unwrap().is_empty());
+
+    let mut big: serde_json::Value = serde_json::from_str(&tumour).unwrap();
+    big["simulation"]["width"] = 240.into();
+    big["simulation"]["height"] = 240.into();
+    big["simulation"]["depth"] = 240.into();
+    let issues = browser_issues(&big.to_string(), true).unwrap();
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert!(issues[0].contains("240 × 240 × 240") && issues[0].contains("192³"));
+}
+
+#[wasm_bindgen_test]
+fn reads_pif_initial_conditions() {
+    let tumour: serde_json::Value = serde_json::from_str(
+        &parse_project(include_str!(
+            "../../../projects/shirinifard-2009/shirinifard-2009-no-angiogenesis.yaml"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let config = tumour["simulation"].to_string();
+    let pif = include_str!("../../../projects/shirinifard-2009/TumorVasc3D_180x180x180.pif");
+    // 1 tumour cell, 1620 vascular and 54 inactive neovascular cells.
+    assert_eq!(check_pif(&config, pif).unwrap(), 1675);
+    let mut sim = TissueSimulation::from_pif(&config, pif).unwrap();
+    while !sim.advance_initialization(1e9).unwrap() {}
+    assert_eq!(sim.depth(), 180);
+    let lattice = sim.get_lattice().to_vec();
+    assert_eq!(lattice.iter().copied().max(), Some(1675));
+    assert!(check_pif(&config, "1 Unknown 0 0 0 0 0 0\n").is_err());
+    assert!(check_pif(&config, "1 Normal 0 200 0 0 0 0\n").is_err());
 }

@@ -56,16 +56,19 @@ export interface Engine {
 
 /** Creates engines and exposes engine-level helpers (all backed by Rust in production). */
 export interface EngineFactory {
-  create(config: SimulationConfig): Engine;
+  /** An engine for `config`; with `pif`, its initial cells come from that PIF text. */
+  create(config: SimulationConfig, pif?: string): Engine;
   sampleTimes(protocol: ProtocolConfig): number[];
-  /** Throws with a descriptive message if the project is invalid. */
-  validateProject(project: Project): void;
+  /** Throws with a descriptive message if the project is invalid or the browser cannot run it. */
+  validateProject(project: Project, hasPif: boolean): void;
   /** Parses a YAML/JSON project document into a complete, validated project. */
   parseProject(text: string): Project;
   /** Serialises a project as a complete YAML document. */
   projectToYaml(project: Project): string;
   /** Validates a project; returns why it cannot run in the browser (empty when it can). */
-  browserIssues(project: Project): string[];
+  browserIssues(project: Project, hasPif: boolean): string[];
+  /** Reads a PIF text for a configuration; returns its number of cells (throws on a bad file). */
+  checkPif(config: SimulationConfig, text: string): number;
   readonly version: string;
   readonly columns: string[];
 }
@@ -102,6 +105,14 @@ export class SimulationRunner {
   private awaitingAck = false;
   private lastFrameAt = -Infinity;
   private lastFrameMeasurementAt = -Infinity;
+  /**
+   * Wall-clock cost of the last frame and of the last frame measurement. On large 3D
+   * lattices (millions of sites) both take long, so they are spaced out to keep the
+   * simulation itself at least ~80% of the worker's time.
+   */
+  private frameCostMs = 0;
+  private measurementCostMs = 0;
+  private lastStateHash = '';
 
   private attemptsPerMs = 2000;
   private elapsedMs = 0;
@@ -142,7 +153,7 @@ export class SimulationRunner {
   private dispatch(command: WorkerCommand): void {
     switch (command.type) {
       case 'LOAD':
-        this.load(command.project, command.settings, command.autoplay ?? false);
+        this.load(command.project, command.settings, command.autoplay ?? false, command.pif);
         return;
       case 'PLAY':
         this.play();
@@ -175,7 +186,10 @@ export class SimulationRunner {
         this.post({ type: 'PROJECT_YAML', requestId: command.requestId, yaml: this.factory.projectToYaml(command.project) });
         return;
       case 'CHECK_PROJECT':
-        this.post({ type: 'PROJECT_ISSUES', requestId: command.requestId, issues: this.factory.browserIssues(command.project) });
+        this.post({ type: 'PROJECT_ISSUES', requestId: command.requestId, issues: this.factory.browserIssues(command.project, command.hasPif) });
+        return;
+      case 'CHECK_PIF':
+        this.post({ type: 'PIF_CHECKED', requestId: command.requestId, cells: this.factory.checkPif(command.simulation, command.text) });
         return;
       case 'FRAME_ACK':
         this.awaitingAck = false;
@@ -196,11 +210,11 @@ export class SimulationRunner {
   }
 
   /** (Re)initialises from `project`; with `autoplay` the run starts once it is ready. */
-  private load(project: Project, settings: RunSettings, autoplay: boolean): void {
+  private load(project: Project, settings: RunSettings, autoplay: boolean, pif?: string): void {
     validateSettings(settings);
-    this.factory.validateProject(project);
+    this.factory.validateProject(project, pif !== undefined);
     // Build the new engine first so that a configuration error leaves the old one intact.
-    const engine = this.factory.create(project.simulation);
+    const engine = this.factory.create(project.simulation, project.simulation.initialization.pif !== undefined ? pif : undefined);
     this.engine?.free();
     this.engine = engine;
     this.generation++;
@@ -212,6 +226,9 @@ export class SimulationRunner {
     this.elapsedMs = 0;
     this.rateWindow = [];
     this.awaitingAck = false;
+    this.frameCostMs = 0;
+    this.measurementCostMs = 0;
+    this.lastStateHash = '';
     this.recordInterval = 1;
     this.nextRecordMcs = 0;
     this.lastRecordedMcs = -1;
@@ -611,16 +628,22 @@ export class SimulationRunner {
     const engine = this.engine;
     if (!engine) return;
     const now = this.clock();
-    if (!force && (this.awaitingAck || now - this.lastFrameAt < FRAME_INTERVAL_MS)) return;
+    if (!force && (this.awaitingAck || now - this.lastFrameAt < Math.max(FRAME_INTERVAL_MS, 4 * this.frameCostMs))) return;
     this.awaitingAck = true;
     this.lastFrameAt = now;
     const lattice = this.picture(engine);
     const cellTypes = engine.getCellTypes();
     const ready = engine.isReady();
     let measurements: Measurements | null = null;
-    if (ready && (force || now - this.lastFrameMeasurementAt >= FRAME_MEASUREMENT_INTERVAL_MS)) {
+    if (ready && (force || now - this.lastFrameMeasurementAt >= Math.max(FRAME_MEASUREMENT_INTERVAL_MS, 10 * this.measurementCostMs))) {
+      const t0 = this.clock();
       measurements = engine.getMeasurements();
+      // The state hash reads the whole lattice too: refresh it with the measurements.
+      this.lastStateHash = engine.stateHash();
+      this.measurementCostMs = this.clock() - t0;
       this.lastFrameMeasurementAt = now;
+    } else if (!ready || this.lastStateHash === '') {
+      this.lastStateHash = engine.stateHash();
     }
     const fields: Partial<Record<FieldName, Float32Array>> = {};
     const transfer: Transferable[] = [lattice.buffer, cellTypes.buffer];
@@ -682,12 +705,13 @@ export class SimulationRunner {
         elapsedSeconds: this.elapsedMs / 1000,
         measurements,
         initializing: !ready,
-        stateHash: engine.stateHash(),
+        stateHash: this.lastStateHash,
         ...(hasFields ? { fields } : {}),
         ...(volume ? { volume } : {}),
       },
       transfer,
     );
+    this.frameCostMs = this.clock() - now;
   }
 }
 

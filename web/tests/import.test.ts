@@ -13,8 +13,10 @@ import {
   latticeRules,
 } from '../src/project/fields';
 import type { Project } from '../src/simulation/protocol';
+import { memoryPifStore, pifKey } from '../src/data/pif';
+import { SimulationRunner } from '../src/simulation/runner';
 import { seedLibrary, storedProject } from '../src/state/library';
-import { project } from './fakes';
+import { Harness, makeFactory, project, settings } from './fakes';
 
 /** A project like the Shirinifard et al. (2009) tumour: 180³, six types, an oxygen kernel of coarse grain 3, a PIF file. */
 function tumour(): Project {
@@ -73,10 +75,12 @@ describe('importing 3D projects', () => {
   it('checks the lattice against the imported kernel, not the defaults', () => {
     const p = tumour();
     expect(latticeRules(p)).toMatchObject({ multipleOf: 3, periodic: true });
-    // The imported lattice fits the kernel but not the browser; the message suggests a size that fits both.
-    const imported = applyTexts(p, fieldTexts(p));
-    expect(!imported.ok && imported.errors.depth).toMatch(/180 × 180 × 180 = 5,832,000 sites.*Try 126 × 126 × 126/);
-    expect(!imported.ok && imported.errors.width).toBeUndefined();
+    // The imported 180³ lattice fits the kernel and the browser.
+    expect(applyTexts(p, fieldTexts(p)).ok).toBe(true);
+    // A larger one fits the kernel but not the browser; the message suggests a size that fits both.
+    const big = applyTexts(p, { ...fieldTexts(p), width: '240', height: '240', depth: '240' });
+    expect(!big.ok && big.errors.depth).toMatch(/240 × 240 × 240 = 13,824,000 sites.*Try 192 × 192 × 192/);
+    expect(!big.ok && big.errors.width).toBeUndefined();
     const odd = applyTexts(p, { ...fieldTexts(p), width: '128', height: '128', depth: '128' });
     expect(!odd.ok && odd.errors.width).toMatch(/multiple of 3 \(try 126\).*oxygen/);
     expect(!odd.ok && odd.errors.depth).toMatch(/multiple of 3/);
@@ -88,16 +92,18 @@ describe('importing 3D projects', () => {
 
   it('fits tiled projects to the browser, keeping the cell size and the kernel rules', () => {
     const p = tumour();
-    expect(browserLattice(p)).toEqual({ width: 126, height: 126, depth: 126 });
+    expect(browserLattice(p)).toBeNull(); // 180³ fits
+    Object.assign(p.simulation, { width: 240, height: 240, depth: 240 });
+    expect(browserLattice(p)).toEqual({ width: 192, height: 192, depth: 192 });
     expect(fitToBrowser(p)).toBeNull(); // its cells come from a PIF file
     delete p.simulation.initialization.pif;
     p.simulation.initialization.cell_count = 1000;
     const fitted = fitToBrowser(p)!;
     const s = fitted.simulation;
-    expect([s.width, s.height, s.depth]).toEqual([126, 126, 126]);
+    expect([s.width, s.height, s.depth]).toEqual([192, 192, 192]);
     expect(s.width * s.height * s.depth!).toBeLessThanOrEqual(MAX_SITES_WEB);
-    expect(s.initialization.cell_count).toBe(Math.round(1000 * 0.7 ** 3));
-    expect(fitted.description).toContain('Fitted to the browser from 180 × 180 × 180.');
+    expect(s.initialization.cell_count).toBe(Math.round(1000 * 0.8 ** 3));
+    expect(fitted.description).toContain('Fitted to the browser from 240 × 240 × 240.');
     expect(fitToBrowser(fitted)).toBeNull();
   });
 });
@@ -116,5 +122,43 @@ describe('example projects', () => {
     // Removing it later does not bring it back.
     const removed = { ...seeded, projects: seeded.projects.filter((p) => p.project.name !== 'cell-sorting-3d') };
     expect(seedLibrary(removed, now)).toBe(removed);
+  });
+});
+
+describe('PIF files', () => {
+  it('are kept once per content, by key', async () => {
+    const store = memoryPifStore();
+    const key = await store.put('1 normal 0 1 0 1 0 1\n');
+    expect(key).toBe(await pifKey('1 normal 0 1 0 1 0 1\n'));
+    expect(await store.put('1 normal 0 1 0 1 0 1\n')).toBe(key);
+    expect(await store.get(key)).toBe('1 normal 0 1 0 1 0 1\n');
+    await store.delete(key);
+    expect(await store.get(key)).toBeNull();
+  });
+
+  it('are linked to the projects that name one', () => {
+    expect(storedProject(tumour(), null, 'k').pif).toBe('k');
+    expect(storedProject(project(), null, 'k').pif).toBeUndefined();
+  });
+
+  it('give the initial cells when a project is loaded with one', () => {
+    const factory = makeFactory();
+    const created: (string | undefined)[] = [];
+    const create = factory.create.bind(factory);
+    factory.create = (config, pif) => {
+      created.push(pif);
+      return create(config, pif);
+    };
+    const h = new Harness();
+    const runner = new SimulationRunner(factory, h.post, h.clock, h.schedule);
+    const p = project();
+    p.simulation.initialization.pif = 'cells.pif';
+    runner.handle({ type: 'LOAD', project: p, settings: settings() });
+    expect(h.messages.some((m) => m.type === 'ERROR' && m.message.includes('add that file'))).toBe(true);
+    runner.handle({ type: 'LOAD', project: p, settings: settings(), pif: '1 dark 0 1 0 1 0 0\n' });
+    expect(created).toEqual(['1 dark 0 1 0 1 0 0\n']);
+    // A project without `initialization.pif` ignores a stray text.
+    runner.handle({ type: 'LOAD', project: project(), settings: settings(), pif: 'x' });
+    expect(created).toEqual(['1 dark 0 1 0 1 0 0\n', undefined]);
   });
 });

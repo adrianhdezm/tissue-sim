@@ -10,6 +10,7 @@ import type {
   Project,
   RecordPayload,
   RunSettings,
+  SimulationConfig,
   SimulationStatus,
   SlicePosition,
   SnapshotPayload,
@@ -40,7 +41,7 @@ export interface ControllerEvents {
 
 type Handlers = { [K in keyof ControllerEvents]: ControllerEvents[K][] };
 
-type Reply = SnapshotPayload | ExportPayload | VolumePayload | Project | string | string[];
+type Reply = SnapshotPayload | ExportPayload | VolumePayload | Project | string | string[] | number;
 
 export function createWorker(): WorkerLike {
   return new Worker(new URL('./simulation.worker.ts', import.meta.url), {
@@ -80,8 +81,8 @@ export class SimulationController {
   }
 
   /** Builds the initial condition of `project`; with `autoplay` the run starts when ready. */
-  load(project: Project, settings: RunSettings, autoplay = false): void {
-    this.send({ type: 'LOAD', project, settings, autoplay });
+  load(project: Project, settings: RunSettings, autoplay = false, pif?: string): void {
+    this.send(pif === undefined ? { type: 'LOAD', project, settings, autoplay } : { type: 'LOAD', project, settings, autoplay, pif });
   }
 
   play(): void {
@@ -142,8 +143,13 @@ export class SimulationController {
   }
 
   /** Validates a project in the engine; resolves to why it cannot run in the browser. */
-  browserIssues(project: Project): Promise<string[]> {
-    return this.request({ type: 'CHECK_PROJECT', requestId: this.nextRequestId++, project }) as Promise<string[]>;
+  browserIssues(project: Project, hasPif = false): Promise<string[]> {
+    return this.request({ type: 'CHECK_PROJECT', requestId: this.nextRequestId++, project, hasPif }) as Promise<string[]>;
+  }
+
+  /** Reads a PIF text for a configuration in the engine; resolves to its number of cells. */
+  checkPif(simulation: SimulationConfig, text: string): Promise<number> {
+    return this.request({ type: 'CHECK_PIF', requestId: this.nextRequestId++, simulation, text }) as Promise<number>;
   }
 
   dispose(): void {
@@ -230,6 +236,9 @@ export class SimulationController {
         break;
       case 'PROJECT_ISSUES':
         this.settle(message.requestId, message.issues);
+        break;
+      case 'PIF_CHECKED':
+        this.settle(message.requestId, message.cells);
         break;
       case 'ERROR': {
         // A failed request rejects its own promise; the caller reports it.

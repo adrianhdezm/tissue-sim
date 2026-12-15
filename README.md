@@ -170,9 +170,9 @@ The examples in [`projects/`](projects):
 | [`glazier-graner-1993/`](projects/glazier-graner-1993/) (10 projects) | 300², 1024 | 200–13 500 MCS | The experiments of Glazier & Graner (1993): checkerboard, sorting, engulfment, position reversal, partial sorting, dispersal, vacancy nucleation. Not built-in examples in the web app; import them |
 | [`izaguirre-2004/izaguirre-2004-limb.yaml`](projects/izaguirre-2004/izaguirre-2004-limb.yaml) | 100 × 300, 113 → ≈ 800 | 10 000 MCS | Avian limb skeletal patterning with the CompuCell model (morphogenesis block). Import it in the web app |
 | [`cickovski-2005/`](projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
-| [`beltman-2007/`](projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 128³) |
+| [`beltman-2007/`](projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 192³) |
 | [`beltman-2007-topology/`](projects/beltman-2007-topology/) (6 projects) | 100³, 3030 T cells, 145 DCs, 3000 rods | 2 800 MCS | T-cell migration shaped by lymph node topology (Beltman et al. 2007, *J. Exp. Med.*): persistent T cells, DCs with a large surface, a static network; variants of Δt and network density. Run with the case study's runner; they also load in the web app |
-| [`shirinifard-2009/`](projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. CLI only: larger than the web app's limit, and its cells come from a PIF file the browser cannot read (the import dialog says so) |
+| [`shirinifard-2009/`](projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. Run them with the CLI, or import the YAML together with its PIF file in the web app (180³ ≤ 192³; about a second per MCS there) |
 
 ## Web application
 
@@ -203,7 +203,7 @@ into actions.
   or grayscale, and a boundary overlay. Projects with a morphogenesis block can also be
   coloured by the activator or SAM field. The side panel shows progress, live statistics
   (with a state digest) and the boundary fractions.
-* **3D projects** (`depth` > 1, up to 128³ sites in the browser). The tissue view shows
+* **3D projects** (`depth` > 1, up to 192³ sites in the browser; above 128³ they run slowly). The tissue view shows
   three linked orthogonal slices: the xy slice large, with the xz and yz slices beside
   it, each placed with a slider. Switches hide cell types in every view, and colouring
   by a field works per slice. *3D* swaps the slices for a WebGL2 view of the cell
@@ -394,9 +394,11 @@ runs take about 30 min on four cores.
 ## Known limitations
 
 * At most 15 cell types plus medium.
-* The web app runs 3D lattices of at most 128³ sites, records only the xy slice on
+* The web app runs 3D lattices of at most 192³ sites (above 128³, slowly: the 180³
+  Shirinifard project takes about a second per MCS), records only the xy slice on
   screen for replay and video, and its 3D view shows the live state, not the replay.
-  A PIF initial condition is read by the CLI only.
+  A PIF initial condition is imported together with its project file and kept in the
+  browser (IndexedDB).
 * The morphogenesis fields are not stored in the web app's replay recording; a replay
   shows cell colours only.
 * Bitwise reproducibility holds within a version, not across versions that change the

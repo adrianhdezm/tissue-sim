@@ -101,10 +101,10 @@ describe('3D state and editor', () => {
 
   it('refuses 3D lattices above the browser limit, but not large 2D ones', () => {
     const base = project();
-    const big = applyTexts(base, { width: '200', height: '200', depth: '60' });
+    const big = applyTexts(base, { width: '200', height: '200', depth: '200' });
     expect(big.ok).toBe(false);
-    expect(!big.ok && big.errors.depth).toContain('128³');
-    expect(200 * 200 * 60).toBeGreaterThan(MAX_SITES_WEB);
+    expect(!big.ok && big.errors.depth).toContain('192³');
+    expect(200 * 200 * 200).toBeGreaterThan(MAX_SITES_WEB);
     expect(applyTexts(base, { width: '2048', height: '2048' }).ok).toBe(true);
   });
 

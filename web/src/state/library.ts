@@ -12,6 +12,8 @@ export interface StoredProject {
   /** The project this one was adapted from, if any. */
   parentId: string | null;
   createdAt: string;
+  /** Key of the PIF file named by `initialization.pif`, in the PIF store (see data/pif). */
+  pif?: string;
 }
 
 export interface Library {
@@ -93,8 +95,10 @@ export function newId(): string {
     : `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function storedProject(project: Project, parentId: string | null = null): StoredProject {
-  return { id: newId(), project, parentId, createdAt: new Date().toISOString() };
+export function storedProject(project: Project, parentId: string | null = null, pif?: string): StoredProject {
+  const stored: StoredProject = { id: newId(), project, parentId, createdAt: new Date().toISOString() };
+  if (pif !== undefined && project.simulation.initialization.pif !== undefined) stored.pif = pif;
+  return stored;
 }
 
 /**

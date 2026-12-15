@@ -6,7 +6,7 @@
 import { FileUpIcon, GitBranchIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
 import { useReducer } from 'react';
 
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -26,6 +26,7 @@ import {
   fitToBrowser,
   formatValue,
   initializationKind,
+  largeLatticeNote,
   latticeLabel,
   latticeRules,
   parseField,
@@ -63,6 +64,16 @@ interface Imported {
   issues: string[];
   /** The lattice before it was fitted to the browser, when it was. */
   fittedFrom?: string;
+  /** The PIF file added for `initialization.pif`, read by the engine. */
+  pif?: AddedPif;
+  /** Why the added PIF file could not be read. */
+  pifError?: string;
+}
+
+interface AddedPif {
+  fileName: string;
+  text: string;
+  cells: number;
 }
 
 type FormAction =
@@ -117,7 +128,14 @@ function formReducer(state: FormState, action: FormAction): FormState {
     case 'imported':
       return {
         ...state,
-        imported: { fileName: action.fileName, project: action.project, issues: action.issues, fittedFrom: action.fittedFrom },
+        imported: {
+          fileName: action.fileName,
+          project: action.project,
+          issues: action.issues,
+          fittedFrom: action.fittedFrom,
+          pif: action.pif,
+          pifError: action.pifError,
+        },
         importError: null,
         submitError: null,
       };
@@ -189,26 +207,41 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
     dispatch({ type: 'start', startFrom: id, base, name });
   }
 
+  /**
+   * Where the PIF file of the form's project comes from: the file added at import (for a
+   * reviewed import), or the project it is adapted from (its stored copy).
+   */
+  function formPif(): { text: string } | { key: string } | null {
+    if (state.base.simulation.initialization.pif === undefined) return null;
+    if (state.startFrom === DEFAULTS && state.imported?.pif && state.imported.project === state.base) return { text: state.imported.pif.text };
+    if (parent?.pif !== undefined) return { key: parent.pif };
+    return null;
+  }
+
   /** Validates (fields here, physics in the engine) and adds the project. */
-  async function create(project: Project, parentId: string | null, run: boolean) {
+  async function create(project: Project, parentId: string | null, run: boolean, pif: { text: string } | { key: string } | null) {
     if (library.projects.some((p) => p.project.name === project.name)) {
       if (state.tab === 'parameters') dispatch({ type: 'invalid', errors: { name: 'A project with this name already exists.' } });
       else dispatch({ type: 'failed', message: `A project named “${project.name}” already exists.` });
       return;
     }
     dispatch({ type: 'busy' });
+    let key: string | undefined;
     try {
-      await engine.validate(project);
+      const text = pif === null ? undefined : 'text' in pif ? pif.text : ((await engine.pifText(pif.key)) ?? undefined);
+      await engine.validate(project, text);
+      if (pif !== null) key = 'key' in pif ? pif.key : await engine.storePif(pif.text);
     } catch (e) {
       dispatch({ type: 'failed', message: errorText(e) });
       return;
     }
-    engine.createProject(project, parentId, run);
+    engine.createProject(project, parentId, run, key);
   }
 
   function submit(run: boolean) {
     if (state.tab === 'import') {
-      if (state.imported) void create(state.imported.project, null, run);
+      const imported = state.imported;
+      if (imported) void create(imported.project, null, run, imported.pif ? { text: imported.pif.text } : null);
       return;
     }
     const result = applyTexts(state.base, state.texts);
@@ -216,17 +249,54 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
       dispatch({ type: 'invalid', errors: result.errors });
       return;
     }
-    void create(result.project, parent?.id ?? null, run);
+    void create(result.project, parent?.id ?? null, run, formPif());
   }
 
-  async function importFile(file: File | undefined) {
-    if (!file) return;
+  /** Reads a PIF file for `project`; the error text when the engine refuses it. */
+  async function readPif(project: Project, file: File): Promise<{ pif?: AddedPif; pifError?: string }> {
+    const text = await file.text();
     try {
-      const parsed = await engine.parse(await file.text());
-      const project = { ...parsed, name: uniqueName(parsed.name, library.projects) };
-      dispatch({ type: 'imported', fileName: file.name, project, issues: await engine.browserIssues(project) });
+      return { pif: { fileName: file.name, text, cells: await engine.checkPif(project.simulation, text) } };
     } catch (e) {
-      dispatch({ type: 'importFailed', message: `Could not open ${file.name}: ${errorText(e)}` });
+      return { pifError: `Could not read ${file.name}: ${errorText(e)}` };
+    }
+  }
+
+  /** The imported project with `pif` (or without one): re-checks what the browser can run. */
+  async function withPif(base: Imported, added: { pif?: AddedPif; pifError?: string }): Promise<Imported> {
+    const issues = await engine.browserIssues(base.project, added.pif !== undefined);
+    return { ...base, ...added, issues };
+  }
+
+  /** Imports a project file and, if given or needed, its PIF file (several files may be dropped at once). */
+  async function importFiles(files: FileList | File[] | null | undefined) {
+    const list = Array.from(files ?? []);
+    if (list.length === 0) return;
+    const isPif = (f: File) => /\.pif$/i.test(f.name);
+    const projectFile = list.find((f) => !isPif(f));
+    const pifFile = list.find(isPif);
+    let imported = state.imported;
+    if (projectFile) {
+      try {
+        const parsed = await engine.parse(await projectFile.text());
+        const project = { ...parsed, name: uniqueName(parsed.name, library.projects) };
+        imported = { fileName: projectFile.name, project, issues: [] };
+      } catch (e) {
+        dispatch({ type: 'importFailed', message: `Could not open ${projectFile.name}: ${errorText(e)}` });
+        return;
+      }
+    }
+    if (!imported) {
+      dispatch({ type: 'importFailed', message: 'Open the project file (.yaml) first, or drop it together with its PIF file.' });
+      return;
+    }
+    try {
+      const needsPif = imported.project.simulation.initialization.pif !== undefined;
+      // A new project file drops the PIF file of the previous one.
+      const added = pifFile && needsPif ? await readPif(imported.project, pifFile) : projectFile ? {} : { pif: imported.pif, pifError: imported.pifError };
+      dispatch({ type: 'imported', ...(await withPif(imported, added)) });
+    } catch (e) {
+      dispatch({ type: 'importFailed', message: `Could not open ${(projectFile ?? pifFile)?.name ?? 'the file'}: ${errorText(e)}` });
     }
   }
 
@@ -246,9 +316,12 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   const draft = applyTexts(state.base, state.texts);
   const unchangedModel = parent !== null && draft.ok && sameModel(draft.project, parent.project);
   const pif = state.base.simulation.initialization.pif;
+  const pifSource = formPif();
   const canSubmit =
     !state.busy &&
-    (state.tab === 'parameters' ? Object.keys(state.errors).length === 0 && pif === undefined : state.imported !== null && state.imported.issues.length === 0);
+    (state.tab === 'parameters'
+      ? Object.keys(state.errors).length === 0 && (pif === undefined || pifSource !== null)
+      : state.imported !== null && state.imported.issues.length === 0 && state.imported.pifError === undefined);
   const groupErrors = (group: Group) => fieldsOf(group, state.base).some((f) => f.id in state.errors);
   const extras = extraBlocks(state.base);
   const rules = latticeRules(state.base);
@@ -282,10 +355,9 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
         )}
         <TabsPanel value="parameters" className="flex min-h-0 flex-1 flex-col outline-none">
           <DialogBody className="flex flex-col gap-5">
-            {pif !== undefined && (
+            {pif !== undefined && pifSource === null && (
               <Notice id="notice-pif" tone="warning">
-                The initial cells come from the PIF file {pif}, which the browser cannot read. You can review the parameters here; run this project
-                with the command-line tool.
+                The initial cells come from the PIF file {pif}, which has not been added. Import the project together with that file to run it here.
               </Notice>
             )}
             <div className="grid grid-cols-2 gap-4">
@@ -319,6 +391,11 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
               </TabsList>
               {[...GROUPS.map((g) => g.id), 'project' as const].map((group) => (
                 <TabsPanel key={group} value={group} className="grid grid-cols-2 gap-x-4 gap-y-4 pt-5 outline-none">
+                  {group === 'lattice' && draft.ok && largeLatticeNote(draft.project.simulation) && (
+                    <Notice id="notice-large" tone="warning" className="col-span-2">
+                      {largeLatticeNote(draft.project.simulation)}
+                    </Notice>
+                  )}
                   {group === 'lattice' && rules.multipleOf > 1 && (
                     <Notice id="notice-lattice" className="col-span-2">
                       Every side must be a multiple of {rules.multipleOf}, with periodic boundaries: {rules.reason}.
@@ -327,7 +404,7 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
                   {group === 'cells' && initializationKind(state.base) !== 'tiling' && (
                     <Notice id="notice-cells" className="col-span-2">
                       {pif !== undefined
-                        ? `The initial cells and their types come from the PIF file ${pif}.`
+                        ? `The initial cells and their types come from the PIF file ${pif}${pifSource ? '' : ' (not added)'}. The lattice must keep the size the file was written for.`
                         : 'The initial cells and their types come from the scatter block of the project file.'}{' '}
                       Cell types: {cellTypes(state.base).join(', ')}.
                     </Notice>
@@ -373,20 +450,23 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
               }}
               onDrop={(e) => {
                 e.preventDefault();
-                void importFile(e.dataTransfer.files[0]);
+                void importFiles(e.dataTransfer.files);
               }}
               className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-zinc-600 px-6 py-10 text-center hover:bg-accent/40"
             >
               <FileUpIcon className="size-6 text-muted-foreground" />
               <span className="text-sm font-medium">Drop a project file here, or click to choose</span>
-              <span className="text-xs text-muted-foreground">TissueSim project (.yaml or .json), as exported from a project or used by the CLI</span>
+              <span className="text-xs text-muted-foreground">
+                TissueSim project (.yaml or .json), as exported from a project or used by the CLI, with its PIF file (.pif) if it names one
+              </span>
               <input
                 id="file-input"
                 type="file"
-                accept=".yaml,.yml,.json,application/x-yaml,text/yaml,application/json"
+                multiple
+                accept=".yaml,.yml,.json,.pif,application/x-yaml,text/yaml,application/json"
                 className="sr-only"
                 onChange={(e) => {
-                  void importFile(e.target.files?.[0]);
+                  void importFiles(e.target.files);
                   e.target.value = '';
                 }}
               />
@@ -408,6 +488,21 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
                 >
                   Review all parameters
                 </Button>
+                {state.imported.project.simulation.initialization.pif !== undefined && (
+                  <label id="btn-add-pif" htmlFor="pif-input" className={cn(buttonVariants({ variant: 'outline' }), 'cursor-pointer')}>
+                    {state.imported.pif ? 'Replace PIF file' : 'Add PIF file'}
+                    <input
+                      id="pif-input"
+                      type="file"
+                      accept=".pif,text/plain"
+                      className="sr-only"
+                      onChange={(e) => {
+                        void importFiles(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                )}
                 {fitToBrowser(state.imported.project) && (
                   <Button id="btn-fit-browser" variant="outline" onClick={() => void fitImported()}>
                     Fit to the browser
@@ -466,11 +561,13 @@ function Notice({ id, tone = 'info', className, children }: { id?: string; tone?
 }
 
 /** How the initial cells of a project are made, in words. */
-function initialCells(project: Project): string {
+function initialCells(project: Project, pif?: AddedPif): string {
   const init = project.simulation.initialization;
   switch (initializationKind(project)) {
     case 'pif':
-      return `from ${init.pif ?? 'a PIF file'}`;
+      return pif
+        ? `${pif.cells.toLocaleString('en-US')} from ${pif.fileName}`
+        : `from ${init.pif ?? 'a PIF file'} (not added yet)`;
     case 'scatter':
       return 'scattered (generated)';
     case 'tiling': {
@@ -482,12 +579,12 @@ function initialCells(project: Project): string {
   }
 }
 
-function ImportSummary({ fileName, project, issues, fittedFrom }: Imported) {
+function ImportSummary({ fileName, project, issues, fittedFrom, pif, pifError }: Imported) {
   const s = project.simulation;
   const rows = [
     ['Lattice', `${latticeLabel(s)}${(s.depth ?? 1) > 1 ? ' (3D)' : ''}`],
     ['Cell types', cellTypes(project).join(', ')],
-    ['Cells', initialCells(project)],
+    ['Cells', initialCells(project, pif)],
     ['Temperature', String(s.temperature)],
     ['Duration', `${formatTime(project.protocol.simulation_mcs)} MCS`],
     ['Seed', String(s.seed)],
@@ -512,6 +609,16 @@ function ImportSummary({ fileName, project, issues, fittedFrom }: Imported) {
         <Notice id="import-fitted">
           Fitted to the browser from {fittedFrom}: the cells keep their size, so there are fewer of them. The description notes the change.
         </Notice>
+      )}
+      {largeLatticeNote(s) && (
+        <Notice id="import-large" tone="warning">
+          {largeLatticeNote(s)}
+        </Notice>
+      )}
+      {pifError && (
+        <p id="pif-error" role="alert" className="text-xs text-destructive">
+          {pifError}
+        </p>
       )}
       {issues.length > 0 && (
         <div id="import-issues" role="alert" className="flex flex-col gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
