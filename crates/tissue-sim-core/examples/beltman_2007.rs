@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p tissue-sim-core --example beltman_2007 -- \
-//!     PROJECT.yaml OUT_DIR [--seed N] [--mcs N] [--start N] [--contact-order 1|3]
+//!     PROJECT.yaml OUT_DIR [--seed N] [--mcs N] [--start N]
 //! ```
 //!
 //! 1 site = 1 µm, 1 MCS = 1 s. Measurements start at MCS `start` (default 400, the
@@ -14,10 +14,10 @@
 //!   the centre of mass unwrapped across the periodic edges (minimum image between
 //!   consecutive samples), in µm; `t_s` counts from `start`.
 //! * `contacts.csv`: `dc,t_cell,start_s,end_s,censored`, one row per contact: a T cell
-//!   and a DC are in contact while a site of one has a site of the other among its
-//!   neighbours of `contact-order` (default 3: the 26 neighbours of the Hamiltonian),
-//!   checked every MCS. A contact lasts `end_s − start_s` seconds (at least 1);
-//!   `censored` is 1 when it was still open at the end of the run.
+//!   and a DC are in contact while a site of one has a site of the other among its 26
+//!   neighbours (those of the Hamiltonian), checked every MCS. A contact lasts
+//!   `end_s − start_s` seconds (at least 1); `censored` is 1 when it was still open at
+//!   the end of the run. `contacts_faces.csv`: the same with face neighbours only.
 //! * `dc_surface.csv`: `t_s,t_cells_per_dc,surface_fraction_t,dc_surface` every 10 s:
 //!   the mean number of T cells touching a DC, the fraction of the DCs' surface (bonds
 //!   of the 26-neighbourhood to other cells) made of bonds to T cells, and the mean DC
@@ -26,6 +26,8 @@
 //!   `start` + 1080 (the paper's 18:00, Fig. 1B) and the end; `projection_<t>.csv`:
 //!   for each (x, y) the type and id seen first along z by a top view of 30 T cells and
 //!   10 DCs (Fig. 1A; other cells are transparent).
+//! * `headings.csv`: `t_s,mu_mean,mu_p10,mu_p50,mu_p90` every 10 s: the directional
+//!   propensity μ of the T cells (mean and quantiles).
 //! * `run.json`: the parameters as run, wall time and engine version.
 
 use std::collections::HashMap;
@@ -42,7 +44,6 @@ struct Options {
     seed: Option<u64>,
     mcs: Option<u64>,
     start: u64,
-    contact_order: u32,
 }
 
 fn parse() -> Result<Options, Error> {
@@ -60,7 +61,6 @@ fn parse() -> Result<Options, Error> {
         seed: None,
         mcs: None,
         start: 400,
-        contact_order: 3,
     };
     let mut i = 2;
     while i < args.len() {
@@ -69,15 +69,61 @@ fn parse() -> Result<Options, Error> {
             "--seed" => o.seed = Some(value.parse()?),
             "--mcs" => o.mcs = Some(value.parse()?),
             "--start" => o.start = value.parse()?,
-            "--contact-order" => o.contact_order = value.parse()?,
             other => return Err(format!("unknown option {other}").into()),
         }
         i += 2;
     }
-    if o.contact_order != 1 && o.contact_order != 3 {
-        return Err("--contact-order must be 1 or 3".into());
-    }
     Ok(o)
+}
+
+/// The contacts of one definition: the pairs in contact now, the open contacts and
+/// their start, and the file of finished contacts.
+struct ContactLog {
+    now: Vec<(u32, u32)>,
+    open: HashMap<(u32, u32), u64>,
+    file: BufWriter<std::fs::File>,
+}
+
+impl ContactLog {
+    fn create(path: &std::path::Path) -> Result<Self, Error> {
+        let mut file = BufWriter::new(std::fs::File::create(path)?);
+        writeln!(file, "dc,t_cell,start_s,end_s,censored")?;
+        Ok(Self {
+            now: Vec::new(),
+            open: HashMap::new(),
+            file,
+        })
+    }
+
+    /// Closes the contacts absent from `now` (sorted) at time `t`, opens the new ones.
+    fn advance(&mut self, t: u64) -> Result<(), Error> {
+        let mut ended: Vec<((u32, u32), u64)> = self
+            .open
+            .iter()
+            .filter(|(pair, _)| self.now.binary_search(pair).is_err())
+            .map(|(&pair, &start)| (pair, start))
+            .collect();
+        ended.sort_unstable();
+        for (pair, start) in ended {
+            self.open.remove(&pair);
+            writeln!(self.file, "{},{},{start},{t},0", pair.0, pair.1)?;
+        }
+        for &pair in &self.now {
+            self.open.entry(pair).or_insert(t);
+        }
+        Ok(())
+    }
+
+    /// Writes the contacts still open at `t` as censored.
+    fn finish(self, t: u64) -> Result<(), Error> {
+        let Self { open, mut file, .. } = self;
+        let mut rest: Vec<_> = open.into_iter().collect();
+        rest.sort_unstable();
+        for ((a, b), start) in rest {
+            writeln!(file, "{a},{b},{start},{t},1")?;
+        }
+        Ok(())
+    }
 }
 
 /// Offsets of the faces (order 1) or of all 26 neighbours (order 3).
@@ -135,7 +181,6 @@ fn main() -> Result<(), Error> {
     let geo = Geometry::new([l.width() as i64, l.height() as i64, l.depth() as i64]);
     let size = geo.dims.map(|n| n as f64);
     let all26 = offsets(3);
-    let contact = offsets(o.contact_order);
 
     // T cells and DCs, in id order.
     let tracked: Vec<(CellId, &str)> = sim
@@ -151,17 +196,17 @@ fn main() -> Result<(), Error> {
 
     let mut tracks = BufWriter::new(std::fs::File::create(o.out.join("tracks.csv"))?);
     writeln!(tracks, "t_s,id,type,x,y,z")?;
-    let mut contacts = BufWriter::new(std::fs::File::create(o.out.join("contacts.csv"))?);
-    writeln!(contacts, "dc,t_cell,start_s,end_s,censored")?;
+    let mut contacts = ContactLog::create(&o.out.join("contacts.csv"))?;
+    let mut faces = ContactLog::create(&o.out.join("contacts_faces.csv"))?;
     let mut surface = BufWriter::new(std::fs::File::create(o.out.join("dc_surface.csv"))?);
     writeln!(surface, "t_s,t_cells_per_dc,surface_fraction_t,dc_surface")?;
+    let mut headings = BufWriter::new(std::fs::File::create(o.out.join("headings.csv"))?);
+    writeln!(headings, "t_s,mu_mean,mu_p10,mu_p50,mu_p90")?;
 
     // Last wrapped centre and unwrapped position of each tracked cell (`None` until it
     // has a site; a cell that loses its last site stops being tracked).
     let mut last: Vec<Option<[f64; 3]>> = vec![None; tracked.len()];
     let mut unwrapped: Vec<[f64; 3]> = vec![[0.0; 3]; tracked.len()];
-    let mut open: HashMap<(u32, u32), u64> = HashMap::new();
-    let mut now_pairs: Vec<(u32, u32)> = Vec::new();
     let slices = [o.start, o.start + 1080, end];
 
     sim.run_until_mcs(o.start.min(end));
@@ -172,7 +217,8 @@ fn main() -> Result<(), Error> {
         let cells = sim.cells();
         // Contacts (every MCS) and the DC surface (every 10 s).
         let sample = t % 10 == 0;
-        now_pairs.clear();
+        contacts.now.clear();
+        faces.now.clear();
         let (mut bonds, mut bonds_t) = (0u64, 0u64);
         let [w, h, _] = geo.dims.map(|n| n as usize);
         for (s, &id) in sites.iter().enumerate() {
@@ -180,10 +226,13 @@ fn main() -> Result<(), Error> {
                 continue;
             }
             let at = [s % w, (s / w) % h, s / (w * h)];
-            for &d in &contact {
+            for &d in &all26 {
                 let other = sites[geo.neighbour(at, d)];
                 if !other.is_medium() && cells.cell_type(other) == t_cell {
-                    now_pairs.push((id.get(), other.get()));
+                    contacts.now.push((id.get(), other.get()));
+                    if d[0].abs() + d[1].abs() + d[2].abs() == 1 {
+                        faces.now.push((id.get(), other.get()));
+                    }
                 }
             }
             if sample {
@@ -198,31 +247,41 @@ fn main() -> Result<(), Error> {
                 }
             }
         }
-        now_pairs.sort_unstable();
-        now_pairs.dedup();
+        contacts.now.sort_unstable();
+        contacts.now.dedup();
+        faces.now.sort_unstable();
+        faces.now.dedup();
         if sample {
             let n_dc = tracked.iter().filter(|(_, k)| *k == "dc").count().max(1) as f64;
             writeln!(
                 surface,
                 "{t},{:.4},{:.5},{:.1}",
-                now_pairs.len() as f64 / n_dc,
+                contacts.now.len() as f64 / n_dc,
                 bonds_t as f64 / bonds.max(1) as f64,
                 bonds as f64 / n_dc
             )?;
         }
-        // Close the contacts that ended, open the new ones.
-        let mut ended: Vec<((u32, u32), u64)> = open
-            .iter()
-            .filter(|(pair, _)| now_pairs.binary_search(pair).is_err())
-            .map(|(&pair, &start)| (pair, start))
-            .collect();
-        ended.sort_unstable();
-        for (pair, start) in ended {
-            open.remove(&pair);
-            writeln!(contacts, "{},{},{start},{t},0", pair.0, pair.1)?;
-        }
-        for &pair in &now_pairs {
-            open.entry(pair).or_insert(t);
+        contacts.advance(t)?;
+        faces.advance(t)?;
+        // Directional propensity μ of the T cells.
+        if sample {
+            let mut mu: Vec<f64> = tracked
+                .iter()
+                .filter(|(_, k)| *k == "t")
+                .filter_map(|(id, _)| sim.heading(*id).map(|h| h.1))
+                .collect();
+            if !mu.is_empty() {
+                mu.sort_by(f64::total_cmp);
+                let q = |f: f64| mu[((mu.len() - 1) as f64 * f).round() as usize];
+                let mean = mu.iter().sum::<f64>() / mu.len() as f64;
+                writeln!(
+                    headings,
+                    "{t},{mean:.6e},{:.6e},{:.6e},{:.6e}",
+                    q(0.1),
+                    q(0.5),
+                    q(0.9)
+                )?;
+            }
         }
         // Tracks.
         if sample {
@@ -271,12 +330,8 @@ fn main() -> Result<(), Error> {
             );
         }
     }
-    let t_end = end - o.start;
-    let mut rest: Vec<_> = open.into_iter().collect();
-    rest.sort_unstable();
-    for ((a, b), start) in rest {
-        writeln!(contacts, "{a},{b},{start},{t_end},1")?;
-    }
+    contacts.finish(end - o.start)?;
+    faces.finish(end - o.start)?;
     sim.verify_invariants()?;
     let info = serde_json::json!({
         "project": o.project,
@@ -284,7 +339,6 @@ fn main() -> Result<(), Error> {
         "seed": project.simulation.seed,
         "start_mcs": o.start,
         "end_mcs": end,
-        "contact_order": o.contact_order,
         "t_cells": tracked.iter().filter(|(_, k)| *k == "t").count(),
         "dcs": tracked.iter().filter(|(_, k)| *k == "dc").count(),
         "vanished_cells": tracked

@@ -21,8 +21,11 @@ measurements (MCS 400). The observables follow the paper's Methods:
   time difference, in 10-s bins (Fig. 3B).
 * `contacts`: durations (10-s histogram, mean, mean of those > 1 min) of the contacts
   that start and end within the window; scanning rates per hour: total contacts that
-  start in the window, and distinct partners, per DC and per T cell (Fig. 4); the same
-  with contacts sampled every 10 s instead of every second.
+  start in the window, and distinct partners, per DC and per T cell (Fig. 4).
+  `contacts` counts a contact while the cells touch through any of the 26
+  neighbours, checked every second; `contacts_sampled_10s` checks every 10 s (a
+  contact is then the run of samples it covers, and one that covers none is missed);
+  `contacts_faces` and `contacts_faces_10s` count face neighbours only.
 * `velocity_series`: speeds over 10-s steps of six T cells and their autocorrelation
   over the first 64 points and over all points (Fig. 5B).
 
@@ -176,9 +179,11 @@ def angles_time(p, radius=3.0, max_lag_s=900):
     }
 
 
-def contacts(run, window_s, n_dc, n_t, sample=1):
+def contacts(run, window_s, n_dc, n_t, sample=1, name="contacts.csv"):
     rows = []
-    with open(run / "contacts.csv") as f:
+    if not (run / name).exists():
+        return None
+    with open(run / name) as f:
         r = csv.reader(f)
         next(r)
         for row in r:
@@ -258,6 +263,9 @@ def main():
     window_s = int((window_min or times[-1] / 60) * 60)
     result["contacts"] = contacts(run, window_s, info["dcs"], info["t_cells"])
     result["contacts_sampled_10s"] = contacts(run, window_s, info["dcs"], info["t_cells"], 10)
+    faces = "contacts_faces.csv"
+    result["contacts_faces"] = contacts(run, window_s, info["dcs"], info["t_cells"], 1, faces)
+    result["contacts_faces_10s"] = contacts(run, window_s, info["dcs"], info["t_cells"], 10, faces)
     result["contacts"]["window_min"] = window_s / 60
     if "--fast" not in sys.argv:
         result["angles_space"] = angles_space(p)

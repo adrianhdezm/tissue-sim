@@ -49,6 +49,7 @@ simulation:
       mu_max: 6000000.0
       interval_mcs: 20
       rho: 3.0
+      retractions: true             # [A] retractions are biased too; see the case study
   frozen_types: [rn]                # [P] "a static network"
 protocol:
   simulation_mcs: 2800              # [A] 400 s of growth, then 40 min (Fig. 5 uses 20–40 min)
