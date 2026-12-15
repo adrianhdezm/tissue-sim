@@ -40,7 +40,7 @@ use crate::reaction_diffusion::ReactionDiffusion;
 
 use steppables::{CellEditor, Condition, FieldRef, RandomTransition, Step, Steppable, Transition};
 use terms::{Constraint, EnergyTerm, Term};
-use watchers::{CentreTracker, LinkTracker, SurfaceTracker, Trackers};
+use watchers::{CellWatcher, CentreTracker, LinkTracker, SurfaceTracker, Trackers};
 
 /// State shared by the parts of a model: geometry, domain, fields and per-cell
 /// bookkeeping. Parts communicate only through it.
@@ -740,7 +740,16 @@ impl Model {
     pub fn step(&mut self, state: &mut State, rng: &mut SimRng) {
         self.world.steps += 1;
         if let Some(centre) = &mut state.trackers.centre {
-            centre.recentre();
+            if self.steps.iter().any(|s| matches!(s, Step::Persistence(_))) {
+                // Motile cells among frozen obstacles fragment, and a fragment more than
+                // half the lattice away has no defined centre: adding and later removing
+                // it around references that moved in between would leave the sum off by
+                // a period. Rebuilt from the lattice, every centre depends only on the
+                // current state (and a resumed run sees the same centres).
+                centre.rebuild(&state.lattice, &state.cells, &state.neighbors);
+            } else {
+                centre.recentre();
+            }
         }
         let mut editor = CellEditor::new(state);
         for step in &self.steps {

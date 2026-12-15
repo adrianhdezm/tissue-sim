@@ -369,8 +369,14 @@ impl CentreTracker {
     /// sites were first seen, so the two may differ by whole periods of the lattice, and
     /// only that is accepted.
     pub fn agrees_with(&self, fresh: &Self, lattice: &Lattice) -> bool {
+        self.disagreement(fresh, lattice).is_none()
+    }
+
+    /// The first cell whose centre disagrees with `fresh` (see
+    /// [`CentreTracker::agrees_with`]), with a description.
+    pub fn disagreement(&self, fresh: &Self, lattice: &Lattice) -> Option<String> {
         if self.count != fresh.count {
-            return false;
+            return Some("site counts differ".into());
         }
         for i in 0..self.count.len() {
             if self.count[i] == 0 {
@@ -382,15 +388,17 @@ impl CentreTracker {
                     continue;
                 }
                 let n = self.dims[axis];
-                if !self.periodic[axis]
-                    || (a[axis] - b[axis]).rem_euclid(n) != 0
-                    || 2 * self.span(i, axis, lattice) <= n
-                {
-                    return false;
+                let span = self.span(i, axis, lattice);
+                if !self.periodic[axis] || (a[axis] - b[axis]).rem_euclid(n) != 0 || 2 * span <= n {
+                    return Some(format!(
+                        "cell {i}: position sum {} instead of {} along axis {axis} \
+                         (span {span} of {n}, {} sites)",
+                        a[axis], b[axis], self.count[i]
+                    ));
                 }
             }
         }
-        true
+        None
     }
 
     /// The extent of cell `i` along `axis` on the ring of the lattice: its length minus
@@ -656,12 +664,22 @@ impl Trackers {
     ) -> Result<(), String> {
         let mut fresh = self.clone();
         fresh.rebuild(lattice, cells, neighbors);
-        let centres = match (&self.centre, &fresh.centre) {
-            (Some(a), Some(b)) => a.agrees_with(b, lattice),
-            (a, b) => a.is_none() && b.is_none(),
-        };
-        if fresh.surface != self.surface || fresh.links != self.links || !centres {
-            return Err("a cell watcher is out of step with the lattice".into());
+        if fresh.surface != self.surface {
+            return Err("the surface watcher is out of step with the lattice".into());
+        }
+        if fresh.links != self.links {
+            return Err("the link watcher is out of step with the lattice".into());
+        }
+        match (&self.centre, &fresh.centre) {
+            (Some(a), Some(b)) => {
+                if let Some(e) = a.disagreement(b, lattice) {
+                    return Err(format!(
+                        "the centre watcher is out of step with the lattice: {e}"
+                    ));
+                }
+            }
+            (None, None) => {}
+            _ => return Err("the centre watcher is missing".into()),
         }
         Ok(())
     }

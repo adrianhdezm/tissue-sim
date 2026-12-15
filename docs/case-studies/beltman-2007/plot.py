@@ -68,50 +68,44 @@ def mean_value(runs, *keys):
 
 
 def fig2(data, out, summary):
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-    ax = axes[0]
+    """Fig. 2A twice: the Δt series with exact centres (the default model) and with
+    centres rounded to sites (`lattice-dt*`, the experiment on the switch)."""
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
     ref = PAPER["fig2a_mean_displacement_um"]
     colors = {"dt5": "k", "dt10": "C3", "dt15": "C2", "dt20": "C0"}
-    for key, name in [("dt5", "dt5"), ("dt10", "dt10"), ("dt15", "dt15"), ("dt20", "default")]:
-        runs = load(data, name)
-        if not runs:
-            continue
-        t = np.array(runs[0]["msd"]["t_s"]) / 60
-        y = mean_curve(runs, "msd", "mean_displacement")
-        n = min(len(t), len(y))
-        keep = t[:n] <= 25.01
-        ax.plot(np.sqrt(t[:n][keep]), y[keep], color=colors[key], lw=1.6,
-                label=f"Δt = {key[2:]} s (TissueSim)")
-        ax.plot(ref["sqrt_t"], ref[key], color=colors[key], ls="none", marker="o",
-                mfc="white", ms=5)
-        summary.setdefault("fig2a", {})[key] = {
-            "M_slope": mean_value(runs, "motility", "M_slope"),
-            "M_msd_10_25min": mean_value(runs, "motility", "M_msd_10_25min"),
-            "displacement_25min": mean_value(runs, "motility", "mean_displacement_25min"),
-            "speed": mean_value(runs, "motility", "mean_speed_um_per_min"),
-            "persistence_min": mean_value(runs, "motility", "furth_P_min"),
-            "paper_M": PAPER["fig2a_motility_coefficient_um2_per_min"][key],
-            "paper_displacement_25min": ref[key][-1],
-        }
-    ax.plot([], [], **THEIRS, label="paper (Fig. 2A)")
-    ax.set_xlabel("square root of time (min$^{1/2}$)")
-    ax.set_ylabel("mean displacement (µm)")
-    ax.set_xlim(0, 5)
-    ax.legend(fontsize=8, frameon=False)
-    ax.set_title("A  Mean displacement (Fig. 2A)", loc="left", fontsize=10)
-    # Tracks (Fig. 2C) are drawn from the default run's velocity series: one panel of
-    # speeds instead, the distribution over all 10-s steps.
-    ax = axes[1]
-    runs = load(data, "default")
-    if runs:
-        rows = [mean_value(load(data, n), "motility", "mean_speed_um_per_min")[0]
-                if load(data, n) else np.nan for n in ["dt5", "dt10", "dt15", "default"]]
-        ax.bar(["5", "10", "15", "20"], rows, color="C0")
-        ax.set_xlabel("Δt (s)")
-        ax.set_ylabel("mean T cell speed (µm/min)")
-        ax.axhspan(9, 12, color="0.85", zorder=0, label="9–12 µm/min (paper, text)")
-        ax.legend(fontsize=8, frameon=False)
-        ax.set_title("B  Mean speed over 10-s steps", loc="left", fontsize=10)
+    for ax, prefix, title in [
+        (axes[0], "", "A  Exact centres (default model)"),
+        (axes[1], "lattice-", "B  Centres rounded to sites"),
+    ]:
+        for key in ["dt5", "dt10", "dt15", "dt20"]:
+            name = "default" if (key == "dt20" and not prefix) else prefix + key
+            runs = load(data, name)
+            ax.plot(ref["sqrt_t"], ref[key], color=colors[key], ls="none", marker="o",
+                    mfc="white", ms=5)
+            if not runs:
+                continue
+            t = np.array(runs[0]["msd"]["t_s"]) / 60
+            y = mean_curve(runs, "msd", "mean_displacement")
+            n = min(len(t), len(y))
+            keep = t[:n] <= 25.01
+            ax.plot(np.sqrt(t[:n][keep]), y[keep], color=colors[key], lw=1.6,
+                    label=f"Δt = {key[2:]} s")
+            summary.setdefault("fig2a" + ("_lattice" if prefix else ""), {})[key] = {
+                "M_slope": mean_value(runs, "motility", "M_slope"),
+                "M_msd_10_25min": mean_value(runs, "motility", "M_msd_10_25min"),
+                "displacement_25min": mean_value(runs, "motility", "mean_displacement_25min"),
+                "speed": mean_value(runs, "motility", "mean_speed_um_per_min"),
+                "persistence_min": mean_value(runs, "motility", "furth_P_min"),
+                "paper_M": PAPER["fig2a_motility_coefficient_um2_per_min"][key],
+                "paper_displacement_25min": ref[key][-1],
+            }
+        ax.plot([], [], **THEIRS, label="paper (Fig. 2A)")
+        ax.set_xlabel("square root of time (min$^{1/2}$)")
+        ax.set_xlim(0, 5)
+        ax.set_ylim(0, 120)
+        ax.legend(fontsize=8, frameon=False, loc="upper left")
+        ax.set_title(title, loc="left", fontsize=10)
+    axes[0].set_ylabel("mean displacement (µm)")
     fig.tight_layout()
     fig.savefig(out / "fig2.png", dpi=150)
     plt.close(fig)
@@ -173,6 +167,10 @@ def fig4(data, out, summary):
     ref = PAPER["fig4a_contact_duration_histogram"]
     if runs:
         hist = np.sum([r[CONTACTS]["duration_hist_10s"] for r in runs], 0)
+        if CONTACTS.endswith("10s"):
+            # Sampled every 10 s, a contact seen in k samples lasts 10k s; the paper's
+            # first bar holds the shortest contacts, so bar k is "seen in k + 1 samples".
+            hist = hist[1:]
         hist = hist / hist.sum()
         edges = np.arange(len(hist)) * 10
         ax.bar(edges + 5, hist, width=9, color="C0", label="TissueSim")
@@ -180,7 +178,7 @@ def fig4(data, out, summary):
         ax.plot(np.arange(len(paper)) * 10 + 5, paper / paper.sum(), **THEIRS,
                 label="paper (Fig. 4A)")
         ax.set_xlim(0, 500)
-        ax.set_xlabel("contact duration (s)")
+        ax.set_xlabel("contact duration (s; bar k: seen in k + 1 samples 10 s apart)")
         ax.set_ylabel("fraction of contacts")
         ax.legend(fontsize=8, frameon=False)
         summary["fig4a"] = {
