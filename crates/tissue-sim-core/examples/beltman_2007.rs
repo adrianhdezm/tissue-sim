@@ -332,7 +332,14 @@ fn main() -> Result<(), Error> {
     }
     contacts.finish(end - o.start)?;
     faces.finish(end - o.start)?;
-    sim.verify_invariants()?;
+    // A failed check is recorded, not fatal: the outputs up to here stay usable.
+    let invariants = match sim.verify_invariants() {
+        Ok(()) => "ok".to_string(),
+        Err(e) => {
+            eprintln!("[{}] warning: invariants: {e}", project.name);
+            e
+        }
+    };
     let info = serde_json::json!({
         "project": o.project,
         "name": project.name,
@@ -348,6 +355,7 @@ fn main() -> Result<(), Error> {
         "wall_seconds": clock.elapsed().as_secs_f64(),
         "engine_version": tissue_sim_core::VERSION,
         "state_hash": format!("{:016x}", sim.state_hash()),
+        "invariants": invariants,
         "simulation": project.simulation,
     });
     std::fs::write(o.out.join("run.json"), serde_json::to_string_pretty(&info)?)?;

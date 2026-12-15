@@ -152,8 +152,10 @@ impl CellWatcher for SurfaceTracker {
 /// it, in integers, so the state is exact. [`CentreTracker::centre`] reduces the sum to a
 /// position in the lattice before dividing, so a centre depends only on the cell's sites,
 /// never on its reference. A cell must stay smaller than half the lattice along every
-/// periodic axis; [`CentreTracker::recentre`] (once per MCS) moves each reference to the
-/// cell so that drifting cells keep their offsets small.
+/// periodic axis for its centre to be defined: a cell with a fragment more than half the
+/// lattice away has a centre that depends on where its sites were first seen
+/// ([`CentreTracker::agrees_with`]). [`CentreTracker::recentre`] (once per MCS) moves
+/// each reference to the cell so that drifting cells keep their offsets small.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CentreTracker {
     dims: [i64; 3],
@@ -357,6 +359,59 @@ impl CentreTracker {
                 };
             }
         }
+    }
+}
+
+impl CentreTracker {
+    /// Whether this watcher agrees with `fresh`, a rebuild from `lattice`. Centres must be
+    /// equal, except for a cell that spans more than half the lattice along a periodic
+    /// axis (a cell with a far fragment): its centre along that axis depends on where its
+    /// sites were first seen, so the two may differ by whole periods of the lattice, and
+    /// only that is accepted.
+    pub fn agrees_with(&self, fresh: &Self, lattice: &Lattice) -> bool {
+        if self.count != fresh.count {
+            return false;
+        }
+        for i in 0..self.count.len() {
+            if self.count[i] == 0 {
+                continue;
+            }
+            let (a, b) = (self.total(i), fresh.total(i));
+            for axis in 0..3 {
+                if a[axis] == b[axis] {
+                    continue;
+                }
+                let n = self.dims[axis];
+                if !self.periodic[axis]
+                    || (a[axis] - b[axis]).rem_euclid(n) != 0
+                    || 2 * self.span(i, axis, lattice) <= n
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// The extent of cell `i` along `axis` on the ring of the lattice: its length minus
+    /// the longest run of coordinates holding none of its sites.
+    fn span(&self, i: usize, axis: usize, lattice: &Lattice) -> i64 {
+        let n = self.dims[axis] as usize;
+        let mut occupied = vec![false; n];
+        for (s, id) in lattice.sites().iter().enumerate() {
+            if id.index() == i {
+                occupied[self.coords(s)[axis] as usize] = true;
+            }
+        }
+        let mut gap = 0;
+        for start in 0..n {
+            let mut len = 0;
+            while len < n && !occupied[(start + len) % n] {
+                len += 1;
+            }
+            gap = gap.max(len);
+        }
+        (n - gap) as i64
     }
 }
 
@@ -601,7 +656,11 @@ impl Trackers {
     ) -> Result<(), String> {
         let mut fresh = self.clone();
         fresh.rebuild(lattice, cells, neighbors);
-        if fresh != *self {
+        let centres = match (&self.centre, &fresh.centre) {
+            (Some(a), Some(b)) => a.agrees_with(b, lattice),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if fresh.surface != self.surface || fresh.links != self.links || !centres {
             return Err("a cell watcher is out of step with the lattice".into());
         }
         Ok(())
@@ -644,5 +703,66 @@ impl CellWatcher for Trackers {
 
     fn rebuild(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
         Trackers::rebuild(self, lattice, cells, neighbors);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cell::CellType;
+
+    /// Cell 1 on sites x = 0, 1, 2 of a 10³ periodic lattice, plus `extra`, written in
+    /// that order into a tracker that recentres before `extra` arrives; and the same
+    /// lattice rebuilt from scratch.
+    fn trackers(extra: usize) -> (CentreTracker, CentreTracker, Lattice) {
+        let mut lattice = Lattice::new3(10, 10, 10);
+        let cells = Cells::new(1, CellType::Dark, 4);
+        let mut live = CentreTracker::new([10, 10, 10], [true; 3]);
+        live.on_add_cell();
+        live.on_add_cell();
+        for s in [0, 1, 2] {
+            live.on_copy(&lattice, &cells, s, &[], CellId::MEDIUM, CellId::new(1));
+            lattice.set(s, CellId::new(1));
+        }
+        live.recentre();
+        live.on_copy(&lattice, &cells, extra, &[], CellId::MEDIUM, CellId::new(1));
+        lattice.set(extra, CellId::new(1));
+        let mut fresh = CentreTracker::new([10, 10, 10], [true; 3]);
+        let neighbors = crate::neighborhood::Neighbors::new(
+            &crate::lattice::Geometry::new(10, 10, 10, Default::default()),
+            1,
+            1,
+            Default::default(),
+        );
+        fresh.rebuild(&lattice, &cells, &neighbors);
+        (live, fresh, lattice)
+    }
+
+    #[test]
+    fn a_cell_wider_than_half_the_lattice_may_differ_by_whole_periods() {
+        // x = 6 is 5 from the recentred reference (x = 1) but 6 from the rebuilt one
+        // (x = 0): the two unwrap it on opposite sides, 10 apart.
+        let (live, fresh, lattice) = trackers(6);
+        assert!(live != fresh, "the representations differ");
+        assert!(live.agrees_with(&fresh, &lattice));
+    }
+
+    #[test]
+    fn other_differences_are_still_errors() {
+        // A compact cell: both trackers agree exactly.
+        let (live, fresh, lattice) = trackers(3);
+        assert!(live.agrees_with(&fresh, &lattice));
+        // A corrupted sum is caught, whether or not it is a whole period, while the cell
+        // is no wider than half the lattice.
+        for shift in [1, 10] {
+            let mut bad = live.clone();
+            bad.sum[1][0] += shift;
+            assert!(!bad.agrees_with(&fresh, &lattice), "shift {shift}");
+        }
+        // For a wide cell only whole periods are accepted.
+        let (live, fresh, lattice) = trackers(6);
+        let mut bad = live.clone();
+        bad.sum[1][0] += 1;
+        assert!(!bad.agrees_with(&fresh, &lattice));
     }
 }

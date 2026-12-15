@@ -35,7 +35,7 @@ import numpy as np  # noqa: E402
 
 HERE = Path(__file__).parent
 # The contact definition compared with Fig. 4 (see analyse.py and the case study).
-CONTACTS = "contacts_sampled_10s"
+CONTACTS = "contacts_faces_10s"
 PAPER = json.loads((HERE / "data" / "paper.json").read_text())
 OURS = dict(color="C0", lw=1.6)
 THEIRS = dict(color="k", ls="none", marker="o", mfc="white", ms=5)
