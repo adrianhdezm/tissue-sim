@@ -154,7 +154,7 @@ impl CellWatcher for SurfaceTracker {
 /// never on its reference. A cell must stay smaller than half the lattice along every
 /// periodic axis for its centre to be defined: a cell with a fragment more than half the
 /// lattice away has a centre that depends on where its sites were first seen
-/// ([`CentreTracker::agrees_with`]). [`CentreTracker::recentre`] (once per MCS) moves
+/// ([`CentreTracker::disagreement`]). [`CentreTracker::recentre`] (once per MCS) moves
 /// each reference to the cell so that drifting cells keep their offsets small.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CentreTracker {
@@ -363,17 +363,11 @@ impl CentreTracker {
 }
 
 impl CentreTracker {
-    /// Whether this watcher agrees with `fresh`, a rebuild from `lattice`. Centres must be
-    /// equal, except for a cell that spans more than half the lattice along a periodic
-    /// axis (a cell with a far fragment): its centre along that axis depends on where its
-    /// sites were first seen, so the two may differ by whole periods of the lattice, and
-    /// only that is accepted.
-    pub fn agrees_with(&self, fresh: &Self, lattice: &Lattice) -> bool {
-        self.disagreement(fresh, lattice).is_none()
-    }
-
-    /// The first cell whose centre disagrees with `fresh` (see
-    /// [`CentreTracker::agrees_with`]), with a description.
+    /// The first cell whose centre disagrees with `fresh`, a rebuild from `lattice`, with
+    /// a description; `None` when they agree. Centres must be equal, except for a cell
+    /// that spans more than half the lattice along a periodic axis (a cell with a far
+    /// fragment): its centre along that axis depends on where its sites were first seen,
+    /// so the two may differ by whole periods of the lattice, and only that is accepted.
     pub fn disagreement(&self, fresh: &Self, lattice: &Lattice) -> Option<String> {
         if self.count != fresh.count {
             return Some("site counts differ".into());
@@ -762,25 +756,28 @@ mod tests {
         // (x = 0): the two unwrap it on opposite sides, 10 apart.
         let (live, fresh, lattice) = trackers(6);
         assert!(live != fresh, "the representations differ");
-        assert!(live.agrees_with(&fresh, &lattice));
+        assert!(live.disagreement(&fresh, &lattice).is_none());
     }
 
     #[test]
     fn other_differences_are_still_errors() {
         // A compact cell: both trackers agree exactly.
         let (live, fresh, lattice) = trackers(3);
-        assert!(live.agrees_with(&fresh, &lattice));
+        assert!(live.disagreement(&fresh, &lattice).is_none());
         // A corrupted sum is caught, whether or not it is a whole period, while the cell
         // is no wider than half the lattice.
         for shift in [1, 10] {
             let mut bad = live.clone();
             bad.sum[1][0] += shift;
-            assert!(!bad.agrees_with(&fresh, &lattice), "shift {shift}");
+            assert!(
+                bad.disagreement(&fresh, &lattice).is_some(),
+                "shift {shift}"
+            );
         }
         // For a wide cell only whole periods are accepted.
         let (live, fresh, lattice) = trackers(6);
         let mut bad = live.clone();
         bad.sum[1][0] += 1;
-        assert!(!bad.agrees_with(&fresh, &lattice));
+        assert!(bad.disagreement(&fresh, &lattice).is_some());
     }
 }
