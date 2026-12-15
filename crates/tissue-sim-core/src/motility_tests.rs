@@ -44,6 +44,7 @@ fn lymph_node(seed: u64, mu_max: f64) -> SimulationConfig {
             mu_max,
             interval_mcs: 10,
             rho: 3.0,
+            retractions: false,
         }],
         frozen_types: vec!["rn".into()],
         ..Default::default()
@@ -101,14 +102,38 @@ fn scattered_start_is_typed_at_t0_and_valid() {
     }
 }
 
+/// μ cos α of cell `id` towards `site` in `sim`.
+fn pull(sim: &Simulation, id: CellId, site: usize) -> f64 {
+    let (d, m) = sim.heading(id).unwrap();
+    let p = sim.cell_centre(id).unwrap();
+    let (x, y, z) = sim.lattice().coords3(site);
+    let v = vector(p, [x as f64, y as f64, z as f64], 30.0);
+    if dot(v, v) == 0.0 {
+        // The site at the centre itself: no direction, no bias.
+        return 0.0;
+    }
+    m * dot(v, d) / dot(v, v).sqrt()
+}
+
 #[test]
 fn persistence_adds_minus_mu_cos_alpha_to_extensions_only() {
+    persistence_term(false);
+}
+
+#[test]
+fn persistence_with_retractions_adds_plus_mu_cos_alpha_to_retractions() {
+    persistence_term(true);
+}
+
+fn persistence_term(retractions: bool) {
     // At t = 0 two projects that differ only in μ_max have the same lattice and the same
     // directions, so their ΔH differ by exactly the persistence term.
-    let (mu, base) = (
-        Simulation::new(lymph_node(5, 3.5)).unwrap(),
-        Simulation::new(lymph_node(5, 0.0)).unwrap(),
-    );
+    let with = |mu_max| {
+        let mut c = lymph_node(5, mu_max);
+        c.persistence[0].retractions = retractions;
+        Simulation::new(c).unwrap()
+    };
+    let (mu, base) = (with(3.5), with(0.0));
     assert_eq!(mu.lattice().sites(), base.lattice().sites());
     let t = mu.types().id("t_cell").unwrap();
     let n = mu.lattice().len();
@@ -121,17 +146,17 @@ fn persistence_adds_minus_mu_cos_alpha_to_extensions_only() {
             continue;
         }
         let got = mu.delta_energy(site, new) - base.delta_energy(site, new);
-        let expected = if !new.is_medium() && mu.cells().cell_type(new) == t {
+        let motile = |id: CellId| !id.is_medium() && mu.cells().cell_type(id) == t;
+        let mut expected = 0.0;
+        if motile(new) {
             extensions += 1;
-            let (d, m) = mu.heading(new).unwrap();
-            let p = mu.cell_centre(new).unwrap();
-            let (x, y, z) = mu.lattice().coords3(site);
-            let v = vector(p, [x as f64, y as f64, z as f64], 30.0);
-            -m * dot(v, d) / dot(v, v).sqrt()
+            expected -= pull(&mu, new, site);
         } else {
             others += 1;
-            0.0
-        };
+        }
+        if retractions && motile(old) {
+            expected += pull(&mu, old, site);
+        }
         assert!((got - expected).abs() < 1e-9, "{got} vs {expected}");
     }
     assert!(extensions > 100 && others > 100);

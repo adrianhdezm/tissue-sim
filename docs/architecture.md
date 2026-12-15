@@ -36,13 +36,16 @@ The core is platform-independent. Its only dependencies are `rand_chacha`, `libm
 | `regression` | `RunDigest`: the state and measurement digests of the golden tests |
 | `config` | `SimulationConfig`, `InitializationConfig`, `ProtocolConfig`: defaults and validation |
 | `project` | `Project` (name, description, reference, simulation, protocol, `analysis`): the YAML/JSON project format |
+| `motility` | The configuration of `persistence` (Beltman et al. 2007): target directions that bias the extensions of motile cells |
+| `scatter` | `initialization.scatter`: cells as small cubes at random free sites among optional random rods, built from the simulation's random stream |
 | `morphogenesis` | The optional CompuCell sub-models (Izaguirre et al. 2004): configuration and validation, the growing domain, SAM, haptotaxis, differentiation, growth and division, and their measurements |
 | `biology` | The configuration of the optional blocks after CompuCell3D's plugins and steppables as Shirinifard et al. (2009) use them: per-type volume constraint and temperature, death and apoptosis, diffusing fields, cell behaviour read from the fields (growth with an optional contact limit, type changes, division), elastic links and chemotaxis; and `BiologyMeasurements` |
 | `reaction_diffusion` | (private) The Schnakenberg solver on a coarse grid: integrated rows, forward Euler, bilinear sampling |
 | `model` | (crate-private) The extension points: `terms`, `watchers`, `steppables` and `fields` (below) |
 
 The examples in `crates/tissue-sim-core/examples/` are runners and tools built on the
-public API: `cickovski_2005` and `shirinifard_2009` (the case-study runners; the latter
+public API: `beltman_2007` (tracks of T cells and DCs every 10 s and T cell–DC
+contacts every MCS), `cickovski_2005` and `shirinifard_2009` (the case-study runners; the latter
 resumes from checkpoints, calibrates the oxygen uptake, probes a checkpoint and
 computes the tumour observables: extents, radii of gyration, distance of the normal
 cells to the vessels), `golden` and `fixture_digest` (regression digests),
@@ -96,7 +99,8 @@ let yaml = project.to_yaml();                    // commented header, readable l
   `morphogenesis` block, `surface_constraint`, `cell_types`, `target_cell_areas`,
   `type_fractions`, `gradients`, `type_transitions` and the biology blocks
   `temperature_by_type`, `volume_constraint`, `death`, `apoptosis`, `fields`,
-  `cell_behaviour`, `links` and `chemotaxis`) are omitted from the YAML while unset, so
+  `cell_behaviour`, `links`, `chemotaxis`, `persistence`, `frozen_types` and
+  `initialization.scatter`) are omitted from the YAML while unset, so
   older projects are written, and run, exactly as before.
 * Per-type maps are normalised when a project is read (`SimulationConfig::normalize`):
   they list every declared type, in declaration order. For the default types this is the
@@ -172,9 +176,12 @@ The parts that exist, with the project block that switches each on:
 | `Step::Death` | steppable | `death` | dying types lose target volume each MCS, with no floor unless one is set (as in CompuCell3D) |
 | `Step::Division` | steppable | `cell_behaviour.division` | division above a volume: breadth-first, through the long axis or through a random plane |
 | `Step::Ruptures` | steppable | `links` (`update: fixed`) | removes links longer than `max_length` |
+| `Term::Persistence` | term | `persistence` | −μ cos α for extensions of motile cells (and +μ cos α for their retractions with `retractions: true`), α between the cell's target direction and the vector from its centre to the site (Beltman et al. 2007); not a potential |
+| `Constraint::Frozen` | constraint | `frozen_types` | refuses copies into or out of cells of the frozen types |
+| `Step::Persistence` | steppable | `persistence` | every Δt MCS, the target direction becomes the last displacement and μ = μ_max·exp(−ρ(1 − cos β)) |
 
 The steppables run in this order: fields, then the morphogenesis steps, behaviour,
-apoptosis, death, division and ruptures, each only if configured.
+apoptosis, death, division, ruptures and persistence, each only if configured.
 
 * **Order.** In an attempt: the core ΔH (adhesion, area), then the constraints in list
   order (the first refusal ends the attempt), then the terms, added in list order. After

@@ -476,13 +476,18 @@ impl Model {
         }
         if !sim.persistence.is_empty() {
             let mut motile = [false; CellType::MAX];
+            let mut retract = [false; CellType::MAX];
             let mut rules = [None; CellType::MAX];
             for r in &sim.persistence {
                 let t = ty(&r.cell_type).index();
                 motile[t] = true;
+                retract[t] = r.retractions;
                 rules[t] = Some((r.mu_max, r.interval_mcs as u64, r.rho));
             }
-            terms.push(Term::Persistence { types: motile });
+            terms.push(Term::Persistence {
+                types: motile,
+                retract,
+            });
             steps.push(Step::Persistence(Box::new(steppables::Persist {
                 rules,
                 three_d: sim.is_3d(),

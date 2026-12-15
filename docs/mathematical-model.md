@@ -658,3 +658,65 @@ and the copying cell of a `towards` type. An empty `towards` list allows every t
 inhibition of Shirinifard et al. (2009): endothelial cells extend only into medium and
 tumour cells. The rule is not the gradient of a potential, so it has no share in the
 full Hamiltonian.
+
+## 17. Persistent motility, frozen types and scattered cells (Beltman et al. 2007)
+
+These blocks follow the lymph node model of Beltman et al., *J. Exp. Med.* **204**, 771
+(2007); the [case study](case-studies/beltman-2007/) lists what the paper gives and
+what was chosen. They cannot be combined with `morphogenesis`.
+
+### 17.1 Persistence
+
+`persistence: [{type, mu_max, interval_mcs, rho, retractions}]` gives every cell of a
+type a target direction d (a unit vector) and a directional propensity μ (the paper's
+eq. 2) **[P]**:
+
+* a copy that **extends** a cell σ of the type into site s adds
+
+    ΔH = −μ_σ cos α,  cos α = d_σ · (s − c_σ) / |s − c_σ|,
+
+  with c_σ the cell's centre of mass before the copy, by the minimum image across
+  periodic edges **[P]**. A site at the centre itself adds nothing **[A]**;
+* with `retractions: true`, a copy that takes a site s **from** such a cell adds
+  +μ_σ cos α, α measured to s, so that every copy adds −μ times the cosine between d
+  and the shift of the centre it causes. The paper speaks of extensions only; the
+  case study tests both readings **[A]**;
+* at t = 0 each cell takes d uniform on the sphere (two uniforms: z = 2u − 1,
+  φ = 2πu′; the circle in 2D) and μ = μ_max **[P]**, in id order;
+* every `interval_mcs` (Δt) MCS, the cell's displacement v over the period (its centre
+  now minus its centre at the last update, minimum image) becomes d = v/|v|, and
+  μ = μ_max·exp(−ρ(1 − cos β)), β the angle between v and the previous d **[P]**. A cell
+  that did not move keeps d and μ **[A]**. Cells born later (division) start like the
+  cells at t = 0.
+
+The term is not the gradient of a potential, so it has no share in the full H (like
+chemotaxis, §16.2). The headings are saved in checkpoints and fed into the state digest.
+`Simulation::cell_centre` and `Simulation::heading` read the centres and the headings.
+
+### 17.2 Frozen types
+
+`frozen_types: [τ, …]` refuses every copy into or out of a site of a cell of those
+types: such cells keep their sites for the whole run (the paper's static reticular
+network) **[P]**. A refused copy is a null move with no acceptance draw, counted like a
+copy outside a morphogenesis domain. Give frozen types a volume λ of 0.
+
+### 17.3 Scattered initial condition
+
+`initialization.scatter: {side, counts, rods}` replaces the tiling, the equilibration
+and the typing (as a PIF file does). All random numbers come from the simulation's
+stream, in this order:
+
+1. **Rods** (3D only): `count` cylinders of `radius` and `length`, each with a centre
+   uniform in the continuous box (three uniforms) and an axis uniform on the sphere
+   (two). A rod claims every site whose centre lies inside it (|t| ≤ length/2 along the
+   axis and at most `radius` from it) and that no earlier rod claimed, wrapping along
+   periodic axes; a rod that claims nothing makes no cell **[A]**.
+2. **Cells**, type by type in declaration order, `counts` of each: a corner is drawn
+   uniformly among the sites (one bounded integer per axis) until the `side`³ cube from
+   it lies on free sites only (at most 100 000 draws per cell) **[A]**. The paper:
+   "cells are initialized at a random position, as a 27 µm³ block" **[P]**.
+3. Ids: cells 1, 2, … in placement order, then the rods. Every cell takes its type's
+   target area and grows to it during the run.
+
+With the paper's 3000 rods of radius 1 and length 20 in a 100³ torus, the network
+holds 17.2 % of the sites (the paper: "~17 %").

@@ -1,0 +1,60 @@
+# Variant `mu3` of beltman-2007.yaml: mu_max = 3 x 10^6 (Fig. 4B, C).
+# Written by docs/case-studies/beltman-2007/make_variants.py.
+# TissueSim project
+#
+# The T cell area of a lymph node, after J. B. Beltman, A. F. M. Marée, J. N. Lynch,
+# M. J. Miller & R. J. de Boer, "Lymph node topology dictates T cell migration
+# behavior", J. Exp. Med. 204, 771 (2007), Materials and methods ("Default model
+# parameters" and Table I).
+#
+# Units: 1 site = 1 µm (a site is 1 µm³), 1 MCS = 1 s. Measurements start after 400 MCS
+# (the paper's time 00:00). Provenance of each value: [P] the paper, [A] chosen here
+# where the paper is silent, [C] corrected (see the case study).
+version: 1
+name: beltman-2007-mu3
+description: >-
+  T cells (persistent motility) and dendritic cells (large target surface) among a
+  static reticular network of 3000 rods in a 100 µm periodic cube.
+reference: J. B. Beltman et al., J. Exp. Med. 204, 771 (2007)
+simulation:
+  width: 100                        # [P] a wrapped cube of 100 µm
+  height: 100
+  depth: 100
+  boundary_condition: periodic      # [P] "wrapped cubic space (three-dimensional torus)"
+  neighborhood: moore
+  neighbor_order: 3                 # [P] J summed over all 26 neighbours; surface over 26
+  seed: 1
+  temperature: 500000.0             # [P] T = 5 × 10⁵; θ = 0 is the plain Metropolis rule
+  lambda_area: 0.0                  # replaced by volume_constraint
+  target_cell_area: 150
+  target_cell_areas: {t_cell: 150, dc: 2200, rn: 1}   # [P] 150 and 2200 µm³; rods are frozen
+  cell_types: [t_cell, dc, rn]
+  adhesion_matrix:                  # [P] Table I; rows/columns ECM (medium), T cell, DC, RN
+    - [0.0, 500000.0, 5000.0, 0.0]
+    - [500000.0, 1000000.0, 503000.0, 500000.0]   # [C] J(DC,T) = 5.03 × 10⁵ (printed 10⁶)
+    - [5000.0, 503000.0, 10000.0, 5000.0]
+    - [0.0, 500000.0, 5000.0, 0.0]
+  attempts_per_site_per_mcs: 1      # [P] an MCS considers every position once, = 1 s
+  initialization:
+    scatter:
+      side: 3                       # [P] cells start as 27 µm³ blocks at random positions
+      counts: {t_cell: 3030, dc: 145}   # [P] 30 + 3000 T cells, 10 + 135 DCs
+      rods: {type: rn, count: 3000, radius: 1.0, length: 20.0}   # [P] the RN
+  volume_constraint:
+    lambda: {t_cell: 500000.0, dc: 500000.0, rn: 0.0}   # [P] λ_v = 5 × 10⁵
+  surface_constraint:               # [P] DCs only: λ_p = 600, P = 12 000
+    lambda: 0.0
+    target: {t_cell: 0.0, dc: 12000.0, rn: 0.0}
+    lambda_by_type: {dc: 600.0}
+  persistence:                      # [P] eq. 2: μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3
+    - type: t_cell
+      mu_max: 3000000.0
+      interval_mcs: 20
+      rho: 3.0
+  frozen_types: [rn]                # [P] "a static network"
+protocol:
+  simulation_mcs: 2800              # [A] 400 s of growth, then 40 min (Fig. 5 uses 20–40 min)
+  annealing_mcs: 0                  # [A] measurements of the raw state
+  snapshot_mcs: [0, 400, 2800]
+  samples_per_decade: 0
+  sample_interval_mcs: 400

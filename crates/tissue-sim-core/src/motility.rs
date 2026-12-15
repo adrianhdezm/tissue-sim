@@ -12,7 +12,10 @@
 //! * **Energy.** A copy that extends a cell σ of a listed type into a site s adds
 //!   ΔH = −μ_σ cos α, with α the angle between σ's target direction and the vector from
 //!   σ's centre of mass (before the copy) to s, by the minimum image across periodic
-//!   edges. Retractions add nothing. It is not a potential: it has no share in H.
+//!   edges. Retractions add nothing, unless `retractions: true`: then a copy that takes
+//!   a site from such a cell adds +μ_σ cos α, α measured to that site, so that every
+//!   copy adds −μ times the cosine between the target direction and the shift of the
+//!   cell's centre it causes. It is not a potential: it has no share in H.
 //! * **Update.** At t = 0 each such cell takes a direction uniform on the sphere (the
 //!   circle in 2D) and μ = μ_max. Every `interval_mcs` MCS its displacement over the
 //!   period (centre now minus centre at the last update, minimum image) becomes the new
@@ -39,6 +42,12 @@ pub struct PersistenceRule {
     pub interval_mcs: u32,
     /// ρ: decay of μ with the turning angle (0: μ = μ_max always).
     pub rho: f64,
+    /// Whether retractions are biased too: a copy that takes a site from a motile cell
+    /// adds +μ cos α (α measured to that site), i.e. −μ times the cosine between the
+    /// target direction and the shift of the centre the copy causes. `false` (the
+    /// default): only extensions.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub retractions: bool,
 }
 
 impl Default for PersistenceRule {
@@ -48,6 +57,7 @@ impl Default for PersistenceRule {
             mu_max: 0.0,
             interval_mcs: 20,
             rho: 0.0,
+            retractions: false,
         }
     }
 }

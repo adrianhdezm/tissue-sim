@@ -93,6 +93,8 @@ pub(crate) enum Term {
     Persistence {
         /// The motile types.
         types: [bool; CellType::MAX],
+        /// The motile types whose retractions are biased too.
+        retract: [bool; CellType::MAX],
     },
 }
 
@@ -253,27 +255,36 @@ impl EnergyTerm for Term {
         new: CellId,
     ) -> f64 {
         match self {
-            Term::Persistence { types } => {
-                if new.is_medium() || !types[state.cells.cell_type(new).index()] {
-                    return 0.0;
-                }
-                let Some(h) = world.headings.get(new.index()) else {
-                    return 0.0;
+            Term::Persistence { types, retract } => {
+                // μ cos α of a cell to `site` (0 if it has no heading, μ or site).
+                let pull = |id: CellId| -> f64 {
+                    let Some(h) = world.headings.get(id.index()) else {
+                        return 0.0;
+                    };
+                    if h.mu == 0.0 {
+                        return 0.0;
+                    }
+                    let centre = state.trackers.centre.as_ref().expect("centre watcher");
+                    let Some(p) = centre.centre(id) else {
+                        return 0.0;
+                    };
+                    let v = centre.to_site(p, site);
+                    let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+                    if norm == 0.0 {
+                        return 0.0;
+                    }
+                    let d = h.direction;
+                    h.mu * (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / norm
                 };
-                if h.mu == 0.0 {
-                    return 0.0;
+                let cells = &state.cells;
+                let mut e = 0.0;
+                if !new.is_medium() && types[cells.cell_type(new).index()] {
+                    e -= pull(new);
                 }
-                let centre = state.trackers.centre.as_ref().expect("centre watcher");
-                let Some(p) = centre.centre(new) else {
-                    return 0.0;
-                };
-                let v = centre.to_site(p, site);
-                let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-                if norm == 0.0 {
-                    return 0.0;
+                if !old.is_medium() && retract[cells.cell_type(old).index()] {
+                    e += pull(old);
                 }
-                let d = h.direction;
-                -h.mu * (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / norm
+                e
             }
             Term::Links {
                 lambda,
