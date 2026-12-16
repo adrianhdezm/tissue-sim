@@ -333,6 +333,31 @@ against √t at Δt = 5, 10, 15, 20 s; paper 3, 4, 55, 102):
 | no direction | μ = μ_max ⟨e^−ρ(1−cos β)⟩ over the sphere | 7.5 × 10⁶ | 0, 0, 60, 94 | 1, 2, 84, 108 |
 | no direction, and the centre in ΔH rounded too | μ_max e^−3 | 6 × 10⁶ | 0, 1, 17, 35 | 3, 14, 46, 66 |
 
+**The frozen slow branch.** Two further experiments addressed the slow curves (Δt = 5
+and 10 s), where the default model's cells move 1 µm in 25 min and the paper's 19.5 and
+24 µm. First, starting the measurements with moving cells (a Δt = 20 s warm-up, then
+the shorter interval) does not help: the fast fraction falls from 0.42 to 0 within 9 min
+at Δt = 10 s and at once at 5 s, while at 15 s it settles at 0.55. Trapping is
+dynamic and, once every cell is stuck, absorbing, because no fast neighbour is left to
+push the others loose. Second, a cell that regains a direction after a stop was given
+μ = w μ_max (a fitted wake-up strength; ⟨x⟩ at 25 min, paper 19.5, 24 and 82 µm):
+
+| w | Δt = 5 s | Δt = 10 s | Δt = 15 s |
+|---|---|---|---|
+| e^−3 ≈ 0.05 (the default) | 1 | 1 | 77 |
+| 0.35 | 1 | 32 | 90 |
+| 0.5 | 1 | 55 | 91 |
+| 1 | 18 | 65 | 92 |
+
+Δt = 5 s unfreezes only at w = 1, which overshoots Δt = 10 s 2.7 times; w ≈ 0.35 brings
+Δt = 10 s close (32 µm, starting on the paper's curve) but leaves 5 s frozen. The
+paper's two slow curves are nearly the same (M = 3 and 4), as if its cells kept
+near-full speed but re-randomised their direction at every update; in every rule tried
+here a 10-s displacement (about 1.8 µm) carries much more directional information than
+a 5-s one, so Δt = 10 s is always distinctly more persistent. Matching both needs more
+short-term direction noise than rounding gives, for which the paper offers no basis;
+the default keeps w = e^−3 without a fitted parameter.
+
 Keeping the direction lets slow cells escape too easily (Δt = 10 s is half fast); giving
 a cell without a direction full μ_max makes Δt = 10 s fast. Clearing the direction and
 treating its absence as a right-angle turn (the default, in bold) gives the switch
