@@ -73,18 +73,19 @@ def main():
         print("| " + " | ".join(r) + " |")
     print()
 
-    print("### Fig. 2A: the target-direction interval Δt (seed 1, 25 min)\n")
-    print("| Δt | M exact (µm²/min) | M rounded | M paper | ⟨x⟩ at 25 min exact (µm) | rounded | paper | speed exact / rounded (µm/min) |")
+    print("### Fig. 2A: the target-direction interval Δt (25 min; Δt = 20 s is the default model)\n")
+    print("| Δt | M, default model (µm²/min) | M, exact centres | M, paper | ⟨x⟩ at 25 min, default (µm) | exact centres | paper | speed, default / exact (µm/min) |")
     print("|---|---|---|---|---|---|---|---|")
     ref = PAPER["fig2a_mean_displacement_um"]
     for dt in (5, 10, 15, 20):
-        ex = runs("default") if dt == 20 else runs(f"dt{dt}")
-        la = runs(f"lattice-dt{dt}")
-        print(f"| {dt} s | {fmt(ex, 'motility', 'M_slope', digits=0)} | {fmt(la, 'motility', 'M_slope', digits=0)} | "
+        de = runs("default") if dt == 20 else runs(f"dt{dt}")
+        ex = runs(f"exact-dt{dt}")
+        print(f"| {dt} s | {fmt(de, 'motility', 'M_slope', digits=0)} | {fmt(ex, 'motility', 'M_slope', digits=0)} | "
               f"{PAPER['fig2a_motility_coefficient_um2_per_min'][f'dt{dt}']} | "
-              f"{fmt(ex, 'motility', 'mean_displacement_25min', digits=0)} | {fmt(la, 'motility', 'mean_displacement_25min', digits=0)} | "
-              f"{ref[f'dt{dt}'][-1]} | {fmt(ex, 'motility', 'mean_speed_um_per_min')} / {fmt(la, 'motility', 'mean_speed_um_per_min')} |")
-    print()
+              f"{fmt(de, 'motility', 'mean_displacement_25min', digits=0)} | {fmt(ex, 'motility', 'mean_displacement_25min', digits=0)} | "
+              f"{ref[f'dt{dt}'][-1]} | {fmt(de, 'motility', 'mean_speed_um_per_min')} / {fmt(ex, 'motility', 'mean_speed_um_per_min')} |")
+    print("\nThe default model: centres rounded to sites, μ_max = 7.5 × 10⁶. Exact centres: the "
+          "paper's μ_max = 6 × 10⁶. Several seeds: mean ± s.d.\n")
 
     print("### Fig. 3: streams, minutes 60–100 of 100-min runs (angle between displacement vectors, °)\n")
     ra, rb = PAPER["fig3a_angle_vs_distance_deg"], PAPER["fig3b_angle_vs_lag_deg"]
@@ -103,8 +104,8 @@ def main():
     print("\nTissueSim (paper, read from the figure).\n")
 
     for title, refkey, names, xlab in [
-        ("Fig. 4B, C: scanning against T cell speed (μ_max = 0 … 6 × 10⁶, 15 min)", "fig4bc_scan_vs_velocity",
-         [f"mu{k}" for k in range(7)], "μ_max (10⁶)"),
+        ("Fig. 4B, C: scanning against T cell speed (μ_max = 0 … 6 × 10⁶ in the paper's units, 15 min)",
+         "fig4bc_scan_vs_velocity", [f"mu{k}" for k in range(7)], "μ_max (10⁶, paper's units)"),
         ("Fig. 4D, E: scanning against the DC target surface (15 min)", "fig4de_scan_vs_dc_surface",
          [f"surface{s}" for s in range(8000, 24001, 2000)], "DC surface"),
     ]:
