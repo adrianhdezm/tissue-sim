@@ -62,6 +62,15 @@ are listed below.
 | Fig. 5 (velocity fluctuations) | Reproduced qualitatively ([fig5.png](figures/fig5.png)) | Reproduced qualitatively |
 | Text: DC with three times a sphere's surface | 78 T cells at a time (paper 75), 40 % of its surface (paper 40 %) | 77 and 39 % |
 
+What matches, and what does not, at a glance (drawn by
+[`summary_figures.py`](summary_figures.py); open circles are the paper's values):
+
+![What TissueSim reproduces](figures/matches.png)
+
+![What TissueSim does not reproduce](figures/mismatches.png)
+
+The figures of each panel of the paper follow.
+
 ![Figs. 1 and 2C](figures/fig1.png)
 
 ![Fig. 2A](figures/fig2.png)
@@ -363,6 +372,7 @@ Then, with every run directory in RUNS_DIR:
 ```bash
 sh docs/case-studies/beltman-2007/analyse_all.sh RUNS_DIR   # data/runs/*.json and figures/
 python3 docs/case-studies/beltman-2007/tables.py            # the tables above
+python3 docs/case-studies/beltman-2007/summary_figures.py   # figures/matches.png, mismatches.png
 ```
 
 [`make_variants.py`](make_variants.py) writes the variant projects of
