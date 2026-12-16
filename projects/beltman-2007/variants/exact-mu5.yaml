@@ -1,4 +1,4 @@
-# Variant `exact-mu5` of beltman-2007.yaml: exact centres and mu_max = 5 x 10^6 (the paper's values; Fig. 4B, C).
+# Variant `exact-mu5` of beltman-2007.yaml: exact centres and mu_max = 5 x 10^6 (Fig. 4B, C).
 # Written by docs/case-studies/beltman-2007/make_variants.py.
 # TissueSim project
 #
@@ -34,6 +34,7 @@ simulation:
     - [500000.0, 1000000.0, 503000.0, 500000.0]   # [C] J(DC,T) = 5.03 × 10⁵ (printed 10⁶)
     - [5000.0, 503000.0, 10000.0, 5000.0]
     - [0.0, 500000.0, 5000.0, 0.0]
+  sweep: permutation                # [P] "after which all positions … have been considered"
   attempts_per_site_per_mcs: 1      # [P] an MCS considers every position once, = 1 s
   initialization:
     scatter:
@@ -46,9 +47,9 @@ simulation:
     lambda: 0.0
     target: {t_cell: 0.0, dc: 12000.0, rn: 0.0}
     lambda_by_type: {dc: 600.0}
-  persistence:                      # [P] eq. 2: Δt = 20 s, ρ = 3
+  persistence:                      # [P] eq. 2: μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3
     - type: t_cell
-      mu_max: 5000000.0             # [P]
+      mu_max: 5000000.0             # [P] Fig. 4B
       interval_mcs: 20
       rho: 3.0
       retractions: true             # [A] retractions are biased too; see the case study

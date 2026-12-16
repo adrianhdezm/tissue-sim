@@ -1,4 +1,4 @@
-# Variant `rods0` of beltman-2007.yaml: 0 rods, 220 DCs, mu_max = 4e+06 in the paper's units (Fig. 3).
+# Variant `rods0` of beltman-2007.yaml: 0 rods, 220 DCs, mu_max = 4e+06 (Fig. 3).
 # Written by docs/case-studies/beltman-2007/make_variants.py.
 # TissueSim project
 #
@@ -34,6 +34,7 @@ simulation:
     - [500000.0, 1000000.0, 503000.0, 500000.0]   # [C] J(DC,T) = 5.03 × 10⁵ (printed 10⁶)
     - [5000.0, 503000.0, 10000.0, 5000.0]
     - [0.0, 500000.0, 5000.0, 0.0]
+  sweep: permutation                # [P] "after which all positions … have been considered"
   attempts_per_site_per_mcs: 1      # [P] an MCS considers every position once, = 1 s
   initialization:
     scatter:
@@ -45,13 +46,15 @@ simulation:
     lambda: 0.0
     target: {t_cell: 0.0, dc: 12000.0, rn: 0.0}
     lambda_by_type: {dc: 600.0}
-  persistence:                      # [P] eq. 2: Δt = 20 s, ρ = 3
+  persistence:                      # [P] eq. 2: μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3
     - type: t_cell
-      mu_max: 5000000.0             # [A] the paper's 4e+06, calibrated
+      mu_max: 4000000.0             # [P] Fig. 3
       interval_mcs: 20
       rho: 3.0
       retractions: true             # [A] retractions are biased too; see the case study
       lattice_positions: true       # [A] displacements between centres rounded to sites
+      on_stop: random               # [A] a cell that did not move takes a random direction
+      restart: 1.0                  # [A] … at full μ_max (as Artistoo's re-implementation)
   frozen_types: [rn]                # [P] "a static network"
 protocol:
   simulation_mcs: 2800              # [A] 400 s of growth, then 40 min (Fig. 5 uses 20–40 min)

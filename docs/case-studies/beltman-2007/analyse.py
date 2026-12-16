@@ -21,7 +21,11 @@ measurements (MCS 400). The observables follow the paper's Methods:
   time difference, in 10-s bins (Fig. 3B).
 * `contacts`: durations (10-s histogram, mean, mean of those > 1 min) of the contacts
   that start and end within the window; scanning rates per hour: total contacts that
-  start in the window, and distinct partners, per DC and per T cell (Fig. 4).
+  start in the window, and distinct partners, per DC and per T cell (Fig. 4). Contacts
+  already present at the start of the window are left out of both: they began at an
+  unknown time earlier, and counting them would credit a DC with every T cell it
+  touches at t = 0 (about 30, i.e. 120 per hour over a 15-min window, even for still
+  T cells).
   `contacts` counts a contact while the cells touch through any of the 26
   neighbours, checked every second; `contacts_sampled_10s` checks every 10 s (a
   contact is then the run of samples it covers, and one that covers none is missed);
@@ -199,7 +203,9 @@ def contacts(run, window_s, n_dc, n_t, sample=1, name="contacts.csv"):
         last = (end - 1) // sample * sample
         seen = first <= last
         dc, t, start, end, cens = dc[seen], t[seen], first[seen], last[seen] + sample, cens[seen]
-    inside = start < window_s
+    # Scans are the contacts that begin within the window: a contact already present at
+    # its start (t = 0) began earlier, at an unknown time, and is not counted.
+    inside = (start > 0) & (start < window_s)
     hours = window_s / 3600.0
     out = {}
     out["contacts"] = int(inside.sum())
