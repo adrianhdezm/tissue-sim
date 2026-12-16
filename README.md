@@ -152,7 +152,8 @@ go to `biology.csv`.
 `persistence` gives the cells of a type a target direction that biases their extensions
 (and retractions) and follows their own displacement, `frozen_types` keeps the cells of
 some types static, and `initialization.scatter` starts from small cubes at random free
-sites among optional random rods (Beltman et al. 2007;
+sites among optional random rods; `simulation.sweep: permutation` visits every site once
+per MCS in a random order instead of drawing sites with replacement (Beltman et al. 2007;
 [§17](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
@@ -361,13 +362,13 @@ model of J. B. Beltman et al., *J. Exp. Med.* 204, 771 (2007): 3030 T cells with
 persistent target direction and 145 dendritic cells in a 100 µm torus packed with a
 static network of 3000 rods. The [case study](docs/case-studies/beltman-2007/) runs it
 at full scale and compares T cell motility, streams, contact durations and scanning
-rates with the paper's Figs. 1–5. With cell positions held on the lattice and μ_max
-calibrated to the paper's speed, it reproduces Fig. 2A, including the switch from
-stuck to persistent T cells between update intervals of 10 and 15 s (M = 97 µm²/min at
-20 s, paper 102), the streams of Fig. 3 and the scanning rates of Fig. 4; exact
-positions instead reproduce the speed's smooth rise with μ_max (Fig. 4B), and no single
-rule gives both. It adds `persistence`, `frozen_types` and
-`initialization.scatter` ([§17 of the model](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
+rates with the paper's Figs. 1–5. With every site visited once per MCS, the paper's own
+μ_max gives its T cell speed (10 µm/min, paper about 11) with no calibration; the streams
+of Fig. 3, the contact durations and the scanning rates against speed (Fig. 4B, C)
+match within about 15%. Holding cell positions on the lattice reproduces the switch of Fig. 2A between
+update intervals of 10 and 15 s, though not its magnitudes (M = 62 µm²/min at 20 s,
+paper 102); the case study lists what remains open. It adds `persistence`,
+`frozen_types`, `initialization.scatter` and `simulation.sweep` ([§17 of the model](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
 
 ## Known limitations
 

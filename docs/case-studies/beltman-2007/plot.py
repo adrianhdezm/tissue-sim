@@ -8,10 +8,10 @@ DATA_DIR holds the JSON files written by `analyse.py`, named by run:
 
 * `default-s*.json`              the default model (Figs. 1, 2, 4A, 5)
 * `dt{5,10,15}-s*.json`          target-direction intervals (Fig. 2A)
-* `exact-dt{5,10,15,20}-s*.json` the same with exact centres, the paper's μ_max
+* `exact-dt{5,10,15,20}-s*.json` the same with exact centres
 * `long-{default,rods1000,rods0}-late-s*.json`  minutes 60–100 of 100-min runs with
                                  3000, 1000 and no rods (Fig. 3, Fig. S1A)
-* `mu{0..6}-s*.json`             μ_max = 0..6 × 10⁶ in the paper's units, 15 min (Fig. 4B, C)
+* `mu{0..6}-s*.json`             μ_max = 0..6 × 10⁶, 15 min (Fig. 4B, C)
 * `surface{8000..24000}-s*.json` DC target surface, 15 min (Fig. 4D, E)
 
 Several seeds of a run are averaged. Writes fig2.png, fig3.png, fig4.png, fig5.png and
@@ -70,13 +70,13 @@ def mean_value(runs, *keys):
 
 def fig2(data, out, summary):
     """Fig. 2A twice: the Δt series of the default model (centres rounded to sites,
-    calibrated μ_max) and with exact centres and the paper's μ_max (`exact-dt*`)."""
+    a random direction after a stop) and with exact centres (`exact-dt*`)."""
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
     ref = PAPER["fig2a_mean_displacement_um"]
     colors = {"dt5": "k", "dt10": "C3", "dt15": "C2", "dt20": "C0"}
     for ax, prefix, title in [
-        (axes[0], "", "A  Default model (rounded centres)"),
-        (axes[1], "exact-", "B  Exact centres, paper's μ_max"),
+        (axes[0], "", "A  Default model (rounded centres, random restart)"),
+        (axes[1], "exact-", "B  Exact centres"),
     ]:
         for key in ["dt5", "dt10", "dt15", "dt20"]:
             name = "default" if (key == "dt20" and not prefix) else prefix + key

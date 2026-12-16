@@ -685,13 +685,18 @@ eq. 2) **[P]**:
   φ = 2πu′; the circle in 2D) and μ = μ_max **[P]**, in id order;
 * every `interval_mcs` (Δt) MCS, the cell's displacement v over the period (its centre
   now minus its centre at the last update, minimum image) becomes d = v/|v|, and
-  μ = μ_max·exp(−ρ(1 − cos β)), β the angle between v and the previous d **[P]**. A cell
-  whose displacement is zero has no target direction (no bias) until its next update
-  **[A]**; with exact centres this never happens. With `lattice_positions: true` the
-  displacement is measured between centres rounded to the nearest site, as a program
-  that stores positions as integers would; short periods then give coarse, often zero,
-  displacements, and a cell that stops loses its direction **[A]**. This is what gives
-  the switch with Δt of Beltman et al.'s Fig. 2A (see the case study). Cells born later (division) start like the
+  μ = μ_max·exp(−ρ(1 − cos β)), β the angle between v and the previous d **[P]**. With
+  `lattice_positions: true` the displacement is measured between centres rounded to
+  the nearest site, as a program that stores positions as integers would; short
+  periods then give coarse, often zero, displacements **[A]** (with exact centres a
+  displacement is never exactly zero). What a zero displacement does is `on_stop`:
+  `clear` (the default) leaves the cell without a target direction (no bias) until an
+  update measures a displacement again, `keep` keeps direction and μ, and `random`
+  draws a new direction uniformly, as Artistoo's re-implementation of this rule does
+  **[A]**. `restart` is μ / μ_max when a cell restarts (after `clear`, at the first
+  update with a displacement; with `random`, at the stop itself); its default, e^−ρ,
+  is the penalty of a right-angle turn **[A]**. Together they give the switch with Δt
+  of Beltman et al.'s Fig. 2A (see the case study). Cells born later (division) start like the
   cells at t = 0.
 
 The term is not the gradient of a potential, so it has no share in the full H (like
@@ -705,14 +710,26 @@ around its first site in index order), so that they depend only on the current s
 **[A]**; within an MCS they are kept incrementally, as everywhere else.
 `Simulation::cell_centre` and `Simulation::heading` read the centres and the headings.
 
-### 17.2 Frozen types
+### 17.2 Permutation sweep
+
+`sweep: permutation` (in `simulation`) chooses the target sites of copy attempts as a
+sweep: each pass of N attempts (N sites) visits every site exactly once, in a random
+order drawn by a Fisher–Yates shuffle (one bounded draw per site) when the pass
+begins. With one attempt per site per MCS, an MCS is then one pass, "after which all
+positions in the lattice have been considered for updating" (Beltman et al. 2007)
+**[P]**. The default, `random`, draws each target uniformly with replacement, so about
+e^−1 of the sites are not visited in an MCS. The order and the position in the pass
+are saved in checkpoints. Detailed balance does not hold for a sweep; it is a
+different kinetics, and it moves cells faster per MCS.
+
+### 17.3 Frozen types
 
 `frozen_types: [τ, …]` refuses every copy into or out of a site of a cell of those
 types: such cells keep their sites for the whole run (the paper's static reticular
 network) **[P]**. A refused copy is a null move with no acceptance draw, counted like a
 copy outside a morphogenesis domain. Give frozen types a volume λ of 0.
 
-### 17.3 Scattered initial condition
+### 17.4 Scattered initial condition
 
 `initialization.scatter: {side, counts, rods}` replaces the tiling, the equilibration
 and the typing (as a PIF file does). All random numbers come from the simulation's

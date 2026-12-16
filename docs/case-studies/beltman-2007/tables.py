@@ -84,8 +84,9 @@ def main():
               f"{PAPER['fig2a_motility_coefficient_um2_per_min'][f'dt{dt}']} | "
               f"{fmt(de, 'motility', 'mean_displacement_25min', digits=0)} | {fmt(ex, 'motility', 'mean_displacement_25min', digits=0)} | "
               f"{ref[f'dt{dt}'][-1]} | {fmt(de, 'motility', 'mean_speed_um_per_min')} / {fmt(ex, 'motility', 'mean_speed_um_per_min')} |")
-    print("\nThe default model: centres rounded to sites, μ_max = 7.5 × 10⁶. Exact centres: the "
-          "paper's μ_max = 6 × 10⁶. Several seeds: mean ± s.d.\n")
+    print("\nThe default model: centres rounded to sites, a stopped cell takes a random "
+          "direction. Exact centres: the comparison model. Both use the paper's μ_max and the "
+          "permutation sweep. Several seeds: mean ± s.d.\n")
 
     print("### Fig. 3: streams, minutes 60–100 of 100-min runs (angle between displacement vectors, °)\n")
     ra, rb = PAPER["fig3a_angle_vs_distance_deg"], PAPER["fig3b_angle_vs_lag_deg"]
@@ -104,8 +105,8 @@ def main():
     print("\nTissueSim (paper, read from the figure).\n")
 
     for title, refkey, names, xlab in [
-        ("Fig. 4B, C: scanning against T cell speed (μ_max = 0 … 6 × 10⁶ in the paper's units, 15 min)",
-         "fig4bc_scan_vs_velocity", [f"mu{k}" for k in range(7)], "μ_max (10⁶, paper's units)"),
+        ("Fig. 4B, C: scanning against T cell speed (μ_max = 0 … 6 × 10⁶, 15 min)",
+         "fig4bc_scan_vs_velocity", [f"mu{k}" for k in range(7)], "μ_max (10⁶)"),
         ("Fig. 4D, E: scanning against the DC target surface (15 min)", "fig4de_scan_vs_dc_surface",
          [f"surface{s}" for s in range(8000, 24001, 2000)], "DC surface"),
     ]:
@@ -117,18 +118,18 @@ def main():
             rs = runs(name)
             if not rs:
                 continue
-            r = rs[0]
             x = name.replace("mu", "").replace("surface", "")
-            speed = r["motility"]["mean_speed_um_per_min"]
+            speed = get(rs, "motility", "mean_speed_um_per_min").mean()
             paper_speed = f" ({ref['velocity_um_per_min'][i]})" if "velocity_um_per_min" in ref else ""
-            c = r[C]
+            c = {k: get(rs, C, k).mean() for k in ["dc_total_per_h", "dc_unique_per_h", "t_total_per_h", "t_unique_per_h"]}
             print(f"| {x} | {speed:.1f}{paper_speed} | {c['dc_total_per_h']:.0f} / {c['dc_unique_per_h']:.0f} | "
                   f"{ref['dc_total'][i]:.0f} / {ref['dc_unique'][i]:.0f} | {c['t_total_per_h']:.0f} / {c['t_unique_per_h']:.0f} | "
                   f"{ref['t_total'][i]:.0f} / {ref['t_unique'][i]:.0f} |")
+        print(f"\nMeans over {len(runs(names[0]))} seeds.\n")
         print()
 
     print("### Speed against μ_max: the two models (15 min)\n")
-    print("| μ_max (10⁶, paper's units) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |")
+    print("| μ_max (10⁶) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |")
     print("|---|---|---|---|---|---|")
     ref = PAPER["fig4bc_scan_vs_velocity"]
     for k in range(7):
@@ -139,7 +140,8 @@ def main():
 
     big = runs("surface24000")
     if big:
-        r = big[0]
+        r = {k: {kk: float(np.mean([b[k][kk] for b in big])) for kk in ("t_cells_per_dc", "surface_fraction_t", "dc_total_per_h", "dc_unique_per_h", "t_total_per_h", "t_unique_per_h") if kk in big[0][k]}
+             for k in ("dc_contact", C)}
         t = PAPER["text_scanning_realistic_dc"]
         print("### The text's \"realistic\" DC (surface 24 000, three times a sphere's)\n")
         print("| Observable | TissueSim | Paper (text) |")

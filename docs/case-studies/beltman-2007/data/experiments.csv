@@ -1,0 +1,52 @@
+experiment,run,seed,sweep,proposal_neighbor_order,lattice_positions,on_stop,restart,mu_max,interval_mcs,mean_displacement_um_sqrt_t_1,mean_displacement_um_sqrt_t_2,mean_displacement_um_sqrt_t_3,mean_displacement_um_sqrt_t_4,mean_displacement_um_sqrt_t_5,M_slope_um2_per_min,speed_um_per_min,duration_min
+proposal neighbourhood,p1-dt10,1,random,1,True,clear,e^-rho,7500000.0,10,0.24,0.43,0.59,0.72,0.84,0.0,0.44,25.0
+proposal neighbourhood,p1-dt15,1,random,1,True,clear,e^-rho,7500000.0,15,7.04,21.86,37.53,52.71,67.07,35.7,7.84,25.0
+proposal neighbourhood,p1-dt20,1,random,1,True,clear,e^-rho,7500000.0,20,8.9,29.56,52.63,74.35,95.62,77.8,10.03,25.0
+proposal neighbourhood,p1-dt5,1,random,1,True,clear,e^-rho,7500000.0,5,0.16,0.33,0.48,0.62,0.74,0.0,0.43,25.0
+proposal neighbourhood,p2-dt10,1,random,2,True,clear,e^-rho,7500000.0,10,0.39,0.66,0.82,0.94,1.04,0.0,0.46,25.0
+proposal neighbourhood,p2-dt15,1,random,2,True,clear,e^-rho,7500000.0,15,8.19,25.47,43.19,60.25,75.95,44.2,8.91,25.0
+proposal neighbourhood,p2-dt20,1,random,2,True,clear,e^-rho,7500000.0,20,9.92,32.77,58.72,83.4,107.41,97.7,10.87,25.0
+proposal neighbourhood,p2-dt5,1,random,2,True,clear,e^-rho,7500000.0,5,0.16,0.33,0.49,0.62,0.73,0.0,0.44,25.0
+permutation sweep,perm-dt10,1,permutation,3,True,clear,e^-rho,7500000.0,10,3.29,7.16,8.76,9.05,9.11,0.0,1.15,25.0
+permutation sweep,perm-dt15,1,permutation,3,True,clear,e^-rho,7500000.0,15,10.76,33.88,57.93,81.74,104.58,90.7,12.18,25.0
+permutation sweep,perm-dt20,1,permutation,3,True,clear,e^-rho,7500000.0,20,11.93,39.45,69.95,98.68,125.33,123.3,13.11,25.0
+permutation sweep,perm-dt5,1,permutation,3,True,clear,e^-rho,7500000.0,5,0.17,0.33,0.47,0.6,0.7,0.0,0.46,25.0
+permutation sweep,perm-exact-dt20,1,permutation,3,False,clear,e^-rho,6000000.0,20,9.89,32.11,55.52,77.66,98.41,74.6,10.86,25.0
+permutation sweep,perm-mu2,1,permutation,3,True,clear,e^-rho,2500000.0,20,0.16,0.31,0.47,0.58,0.58,0.0,0.46,15.0
+permutation sweep,perm-mu3,1,permutation,3,True,clear,e^-rho,3750000.0,20,0.23,0.41,0.58,0.71,0.71,0.0,0.48,15.0
+permutation sweep,perm-mu4,1,permutation,3,True,clear,e^-rho,5000000.0,20,3.35,9.11,13.77,16.17,16.17,1.3,2.57,15.0
+"stop rules, permutation sweep",c-def-m6-dt10,1,permutation,3,True,clear,e^-rho,6000000.0,10,0.18,0.35,0.51,0.64,0.76,0.0,0.46,25.0
+"stop rules, permutation sweep",c-def-m6-dt15,1,permutation,3,True,clear,e^-rho,6000000.0,15,4.21,11.69,18.02,21.98,24.24,1.6,2.71,25.0
+"stop rules, permutation sweep",c-def-m6-dt20,1,permutation,3,True,clear,e^-rho,6000000.0,20,7.49,24.33,42.31,59.5,76.82,49.5,8.32,25.0
+"stop rules, permutation sweep",c-def-m6-dt5,1,permutation,3,True,clear,e^-rho,6000000.0,5,0.17,0.33,0.48,0.62,0.73,0.0,0.46,25.0
+"stop rules, permutation sweep",c-w0.35-m6-dt10,1,permutation,3,True,clear,0.35,6000000.0,10,1.31,2.77,3.5,3.93,4.21,0.0,0.98,25.0
+"stop rules, permutation sweep",c-w0.35-m6-dt15,1,permutation,3,True,clear,0.35,6000000.0,15,7.57,22.99,38.49,53.29,67.54,35.3,8.5,25.0
+"stop rules, permutation sweep",c-w0.35-m6-dt5,1,permutation,3,True,clear,0.35,6000000.0,5,0.2,0.39,0.56,0.69,0.81,0.0,0.55,25.0
+"stop rules, permutation sweep",c-w1-m6-dt10,1,permutation,3,True,clear,1.0,6000000.0,10,7.12,18.0,27.97,38.4,48.18,16.4,8.59,25.0
+"stop rules, permutation sweep",c-w1-m6-dt15,1,permutation,3,True,clear,1.0,6000000.0,15,8.74,25.71,41.8,57.19,72.3,39.1,9.63,25.0
+"stop rules, permutation sweep",c-w1-m6-dt5,1,permutation,3,True,clear,1.0,6000000.0,5,2.19,4.56,6.8,9.39,11.86,1.1,3.56,25.0
+"stop rules, permutation sweep",r-w0.2-m6-dt10,1,permutation,3,True,random,0.2,6000000.0,10,4.2,10.89,17.81,24.8,31.26,7.4,5.41,25.0
+"stop rules, permutation sweep",r-w0.2-m6-dt15,1,permutation,3,True,random,0.2,6000000.0,15,7.64,22.99,38.13,52.97,67.44,36.5,8.64,25.0
+"stop rules, permutation sweep",r-w0.2-m6-dt5,1,permutation,3,True,random,0.2,6000000.0,5,0.65,1.11,1.53,1.98,2.34,0.0,1.62,25.0
+"stop rules, permutation sweep",r-w0.5-m6-dt10,1,permutation,3,True,random,0.5,6000000.0,10,6.53,16.56,26.3,36.06,45.37,15.0,8.17,25.0
+"stop rules, permutation sweep",r-w0.5-m6-dt15,1,permutation,3,True,random,0.5,6000000.0,15,8.14,24.79,40.43,56.19,71.12,39.1,9.45,25.0
+"stop rules, permutation sweep",r-w0.5-m6-dt5,1,permutation,3,True,random,0.5,6000000.0,5,2.28,4.61,7.04,9.43,11.85,1.0,4.83,25.0
+"stop rules, permutation sweep",r-w1-m6-dt10,1,permutation,3,True,random,1.0,6000000.0,10,7.67,19.3,29.92,40.31,51.15,18.5,9.61,25.0
+"stop rules, permutation sweep",r-w1-m6-dt15,1,permutation,3,True,random,1.0,6000000.0,15,8.85,26.26,42.96,59.31,74.73,43.3,9.95,25.0
+"stop rules, permutation sweep",r-w1-m6-dt5,1,permutation,3,True,random,1.0,6000000.0,5,4.44,9.12,13.83,18.4,23.09,3.6,8.42,25.0
+"stop rules, permutation sweep",xp-mu0,1,permutation,3,False,clear,e^-rho,0.0,20,0.17,0.33,0.5,0.62,0.62,0.0,0.46,15.0
+"stop rules, permutation sweep",xp-mu1,1,permutation,3,False,clear,e^-rho,1000000.0,20,0.42,0.83,1.06,1.23,1.23,0.0,0.61,15.0
+"stop rules, permutation sweep",xp-mu2,1,permutation,3,False,clear,e^-rho,2000000.0,20,2.14,6.24,9.84,13.01,13.01,2.3,2.4,15.0
+"stop rules, permutation sweep",xp-mu3,1,permutation,3,False,clear,e^-rho,3000000.0,20,4.2,12.65,20.63,27.59,27.59,10.6,4.54,15.0
+"stop rules, permutation sweep",xp-mu4,1,permutation,3,False,clear,e^-rho,4000000.0,20,6.07,18.81,31.48,42.18,42.18,24.7,6.6,15.0
+"stop rules, permutation sweep",xp-mu5,1,permutation,3,False,clear,e^-rho,5000000.0,20,8.01,25.02,42.33,57.08,57.08,48.1,8.64,15.0
+"stop rules, permutation sweep",xp-mu6,1,permutation,3,False,clear,e^-rho,6000000.0,20,9.89,32.11,55.52,75.06,75.06,84.1,10.84,15.0
+"random stop, permutation sweep",r-w1-m6-dt20,1,permutation,3,True,random,1.0,6000000.0,20,9.04,28.61,48.71,68.71,86.81,59.1,10.0,25.0
+"random stop, permutation sweep",r-w1-m6s2-dt10,2,permutation,3,True,random,1.0,6000000.0,10,7.84,19.83,30.77,41.66,52.58,19.4,9.68,25.0
+"random stop, permutation sweep",r-w1-m6s2-dt15,2,permutation,3,True,random,1.0,6000000.0,15,8.83,25.76,42.5,57.39,72.35,35.7,9.92,25.0
+"random stop, permutation sweep",r-w1-mu0,1,permutation,3,True,random,1.0,0.0,20,0.17,0.36,0.54,0.68,0.68,0.0,0.47,15.0
+"random stop, permutation sweep",r-w1-mu1,1,permutation,3,True,random,1.0,1000000.0,20,0.46,0.78,1.06,1.26,1.26,0.0,0.92,15.0
+"random stop, permutation sweep",r-w1-mu2,1,permutation,3,True,random,1.0,2000000.0,20,1.22,2.3,3.33,4.32,4.32,0.2,1.96,15.0
+"random stop, permutation sweep",r-w1-mu3,1,permutation,3,True,random,1.0,3000000.0,20,2.72,6.57,10.27,13.46,13.46,2.1,3.45,15.0
+"random stop, permutation sweep",r-w1-mu4,1,permutation,3,True,random,1.0,4000000.0,20,4.75,13.45,21.43,28.07,28.07,9.7,5.37,15.0
+"random stop, permutation sweep",r-w1-mu5,1,permutation,3,True,random,1.0,5000000.0,20,6.83,20.8,34.59,46.55,46.55,31.0,7.65,15.0
