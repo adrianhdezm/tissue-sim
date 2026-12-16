@@ -12,12 +12,14 @@ out=$here/data/runs
 mkdir -p "$out"
 rm -f "$out"/*.json
 for r in "$runs"/default-s*; do
+    [ -d "$r" ] || continue
     python3 "$here/analyse.py" "$r" "$out/$(basename "$r").json"
 done
 for n in default rods1000 rods0; do
     python3 "$here/analyse.py" "$runs/long-$n-s1" "$out/long-$n-late-s1.json" --from 60 --to 100
 done
 for r in "$runs"/dt*-s* "$runs"/lattice-dt*-s* "$runs"/mu*-s* "$runs"/surface*-s*; do
+    [ -d "$r" ] || continue
     python3 "$here/analyse.py" "$r" "$out/$(basename "$r").json" --fast
 done
 python3 "$here/plot.py" "$here/figures" "$out" "$runs/default-s1"
