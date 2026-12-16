@@ -18,7 +18,7 @@ done
 for n in default rods1000 rods0; do
     python3 "$here/analyse.py" "$runs/long-$n-s1" "$out/long-$n-late-s1.json" --from 60 --to 100
 done
-for r in "$runs"/dt*-s* "$runs"/exact-*-s* "$runs"/mu*-s* "$runs"/surface*-s*; do
+for r in "$runs"/dt*-s* "$runs"/exact-*-s* "$runs"/rounded-*-s* "$runs"/mu*-s* "$runs"/surface*-s*; do
     [ -d "$r" ] || continue
     python3 "$here/analyse.py" "$r" "$out/$(basename "$r").json" --fast
 done

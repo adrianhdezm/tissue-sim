@@ -13,53 +13,58 @@ clock, predicts small turbulent T cell streams, and estimates scanning rates.
 
 ## Summary
 
-TissueSim reproduces the paper with its published parameters and no calibrated
-value, once three implementation details the paper does not state are settled by
-experiment:
+TissueSim reproduces most of the paper with its published parameters plus one fitted
+value, once four details the paper does not state are settled by experiment:
 
 * an MCS is a **sweep** over all sites in random order ("after which all positions in
   the lattice have been considered for updating"), not N draws with replacement;
 * the bias −μ cos α acts on **retractions** as well as extensions;
-* the displacement that renews a T cell's target direction is measured between
-  **centres rounded to lattice sites**, and a cell whose rounded displacement is zero
-  takes a **new random direction** at full μ_max (the rule of Artistoo's
-  re-implementation).
+* the target direction and β come from the displacement between **exact centres**;
+* a cell that moved **less than 1.5 µm** in Δt has stopped and takes a **new random
+  direction** at full μ_max (the restart is Artistoo's re-implementation rule; the
+  threshold is the one value fitted, to Fig. 2A).
 
 With them, the default model (`beltman-2007.yaml`) gives, as in the paper:
 
-* **The switch with Δt (Fig. 2A).** At Δt = 5 s the cells barely persist (23 µm in
-  25 min, paper 19.5); at Δt = 15 and 20 s they walk persistently (73 and 88 µm,
-  paper 82 and 108). Speed 10.0 µm/min (paper ≈ 11), persistence time 1.9 min (≈ 2).
-* **Speed rising smoothly with μ_max (Fig. 4B)**, from 0.5 µm/min at μ = 0 to 10.0 at
-  6 × 10⁶; the comparison model with exact centres matches the paper's values at
-  every point (0.5 … 10.9 against 0.4 … 11.0).
-* **Streams (Fig. 3)** at 3000, 1000 and no rods, including global bulk motion without
-  the network, within about 7°.
-* **Contacts and scanning (Fig. 4)**: mean contact 1.18 min (paper 1.3; 2.06 min for
-  those longer than a minute, paper 1.9), the hump of the duration histogram, and the
-  scanning rates against T cell speed and up to the default DC surface within about
-  15 %. A DC with three times a sphere's surface touches 77 T cells at a time over
-  39 % of its surface (paper: 75 and about 40 %).
+* **Fig. 2A at Δt = 5, 15 and 20 s.** At Δt = 5 s the cells barely persist (19 µm in
+  25 min, paper 19.5); at Δt = 15 and 20 s they walk persistently (82 and 97 µm, paper
+  82 and 108). The paper's 30-cell means are uncertain by about ±15 % (2 standard
+  errors), so 97 against 108 is within it. Speed 11.3 µm/min (paper ≈ 11), persistence
+  time 1.9 min (≈ 2).
+* **Speed rising smoothly with μ_max (Fig. 4B)**, from 0.5 µm/min at μ = 0 to 11.2 at
+  6 × 10⁶, within 0.5 µm/min of the paper at every μ_max. Exact centres with no stop
+  rule match the paper at every point (0.5 … 10.9 against 0.4 … 11.0).
+* **Streams in the default network (Fig. 3)**, within about 7°.
+* **Contacts (Fig. 4A)**: mean 1.08 min (paper 1.3), 1.88 min for those longer than a
+  minute (1.9), longest about 9 min (≈ 10), and the hump of the duration histogram.
+  Unique scanning rates at the default parameters within 5 % (1304 T cells per DC and
+  62 DCs per T cell per hour; paper 1240 and 59). A DC with three times a sphere's
+  surface touches 77 T cells at a time over 39 % of its surface (paper: 75 and about
+  40 %).
 
 Not reproduced:
 
-* **Δt = 10 s** (Fig. 2A) lies between the two branches: 52 µm in 25 min against the
-  paper's 24, under every stop rule that unfreezes Δt = 5 s.
-* **The fast branch is about 20 % short**: M = 62 µm²/min at Δt = 20 s (paper 102; the
-  text gives "50–100"), 88 µm at 25 min (paper 108).
-* **Large DCs scan too much**: above the default DC surface, T cells speed up (to
-  12.9 µm/min at 24 000) and the scanning rates rise faster than the paper's (unique
-  1.25 times at 24 000).
+* **Δt = 10 s** (Fig. 2A) lies between the two branches: 60 µm in 25 min against the
+  paper's 24. A weaker restart fixes it (32 µm) but freezes Δt = 5 s; no rule tried
+  gets all four intervals.
+* **M at Δt = 20 s** is 74 µm²/min (paper 102; the text gives "50–100"). M = ⟨x⟩²/6t
+  squares the 10 % gap in displacement.
+* **Streams in sparser networks** (1000 rods, no rods) are about 10° stronger in time
+  than the paper's: at the paper's lower μ_max for those runs, our cells move at 10.9
+  and 12.2 µm/min.
+* **Total scanning rates** run about 20 % above the paper's at the same speed, and
+  **large DCs scan too much**: above the default DC surface, T cells speed up (to
+  13.7 µm/min at 24 000) and every rate rises faster than the paper's.
 
-| Figure | Default model | Exact centres (comparison) |
+| Figure | Default model | Comparison models |
 |---|---|---|
 | Fig. 1 (snapshots) | Reproduced qualitatively ([fig1.png](figures/fig1.png)) | – |
-| Fig. 2A (displacement, Δt) | **Switch reproduced** at Δt = 5 and 15 s; Δt = 10 s twice the paper's; Δt = 20 s 20 % short | No switch (72, 83, 91, 99 µm at 25 min) |
+| Fig. 2A (displacement, Δt) | **Δt = 5, 15, 20 s reproduced** (19, 82, 97 µm; paper 19.5, 82, 108); Δt = 10 s 60 µm (24) | Rounded centres: 23, 52, 73, 88 µm. Exact centres, no stop: no switch (72, 83, 91, 99) |
 | Fig. 2C (tracks) | Reproduced qualitatively | – |
-| Fig. 3 (streams) | Reproduced for 3000, 1000 and no rods in steady state (within about 7°) | – |
-| Fig. 4A (contact durations) | Mean 1.18 min (paper 1.3); hump at 80–100 s | – |
-| Fig. 4B, C (scanning against speed) | Speed smooth in μ_max, 75–90 % of the paper's above 2 × 10⁶; rates within about 15 % | **Speed against μ_max reproduced** at every point; rates within about 15 % |
-| Fig. 4D, E (scanning against DC surface) | Within about 10 % up to the default surface; above it too high (unique 1.25 times at 24 000) | – |
+| Fig. 3 (streams) | 3000 rods within about 7°; 1000 and no rods: space within about 9°, time about 10° too correlated | – |
+| Fig. 4A (contact durations) | Mean 1.08 min (paper 1.3), over 1 min 1.88 (1.9); hump at 80–100 s | – |
+| Fig. 4B, C (scanning against speed) | Speed within 0.5 µm/min at every μ_max; unique rates within about 10 % from 3 × 10⁶ up, totals about 20 % high | Exact centres: **speed against μ_max reproduced** at every point |
+| Fig. 4D, E (scanning against DC surface) | Unique within about 5 % up to the default surface, totals 15–20 % high; above it too high | – |
 | Fig. 5 (velocity fluctuations) | Reproduced qualitatively ([fig5.png](figures/fig5.png)); speeds fluctuate more slowly than the paper's | – |
 | Text: DC with three times a sphere's surface | 77 T cells at a time (paper 75), 39 % of its surface (paper 40 %) | – |
 
@@ -94,36 +99,36 @@ column, read from its figures ([`data/paper.json`](data/paper.json)).
 
 | Observable | TissueSim | Paper |
 |---|---|---|
-| Mean speed over 10-s steps (µm/min) | 10.0 ± 0.0 | ≈ 11 (Fig. 4B at μ_max = 6 × 10⁶) |
-| 10-s speeds, 5th–95th percentile (µm/min) | 3 – 19 | 0–25 (text), peaks to 30 (Fig. 5B) |
-| Motility coefficient M, slope of ⟨x⟩ against √t (µm²/min) | 62 ± 2 | 102 (Fig. 2A); 50–100 (text) |
-| Motility coefficient M, ⟨x²⟩/6t at 10–25 min (µm²/min) | 56 ± 0 | – |
-| Persistence time P, Fürth fit (min) | 1.9 ± 0.2 | ≈ 2 (text) |
-| Mean displacement at 25 min (µm) | 88 ± 1 | 108 (Fig. 2A) |
-| Mean contact duration (min) | 1.18 ± 0.01 | 1.3 (text) |
-| Mean of contacts longer than 1 min (min) | 2.06 ± 0.01 | 1.9 (text) |
-| Longest contact (min) | 12.2 ± 0.8 | ≈ 10 (text) |
-| T cells touching a DC at a time (26 neighbours) | 39 ± 0 | – |
-| Share of DC surface on T cells | 0.42 ± 0.00 | – |
+| Mean speed over 10-s steps (µm/min) | 11.3 ± 0.0 | ≈ 11 (Fig. 4B at μ_max = 6 × 10⁶) |
+| 10-s speeds, 5th–95th percentile (µm/min) | 4 – 20 | 0–25 (text), peaks to 30 (Fig. 5B) |
+| Motility coefficient M, slope of ⟨x⟩ against √t (µm²/min) | 74 ± 7 | 102 (Fig. 2A); 50–100 (text) |
+| Motility coefficient M, ⟨x²⟩/6t at 10–25 min (µm²/min) | 69 ± 1 | – |
+| Persistence time P, Fürth fit (min) | 1.9 ± 0.5 | ≈ 2 (text) |
+| Mean displacement at 25 min (µm) | 97 ± 2 | 108 (Fig. 2A) |
+| Mean contact duration (min) | 1.08 ± 0.00 | 1.3 (text) |
+| Mean of contacts longer than 1 min (min) | 1.88 ± 0.01 | 1.9 (text) |
+| Longest contact (min) | 9.0 ± 1.3 | ≈ 10 (text) |
+| T cells touching a DC at a time (26 neighbours) | 40 ± 0 | – |
+| Share of DC surface on T cells | 0.43 ± 0.00 | – |
 
-### Fig. 2A: the target-direction interval Δt (25 min; Δt = 20 s is the default model)
+### Fig. 2A: the target-direction interval Δt (mean displacement at 25 min, µm; Δt = 20 s is the default model)
 
-| Δt | M, default model (µm²/min) | M, exact centres | M, paper | ⟨x⟩ at 25 min, default (µm) | exact centres | paper | speed, default / exact (µm/min) |
-|---|---|---|---|---|---|---|---|
-| 5 s | 3 ± 0 | 37 ± 1 | 3 | 23 ± 0 | 72 ± 1 | 19.5 | 8.4 ± 0.0 / 13.8 ± 0.0 |
-| 10 s | 20 ± 1 | 49 ± 3 | 4 | 52 ± 1 | 83 ± 1 | 24 | 9.6 ± 0.0 / 12.2 ± 0.0 |
-| 15 s | 40 ± 4 | 65 ± 2 | 55 | 73 ± 1 | 91 ± 1 | 82 | 9.9 ± 0.0 / 11.3 ± 0.0 |
-| 20 s | 62 ± 2 | 77 ± 2 | 102 | 88 ± 1 | 99 ± 1 | 108 | 10.0 ± 0.0 / 10.9 ± 0.0 |
+| Δt | default model | rounded centres | exact centres | paper | M (µm²/min), default / rounded / exact / paper | speed (µm/min), default / rounded / exact |
+|---|---|---|---|---|---|---|
+| 5 s | 19 ± 0 | 23 ± 0 | 72 ± 1 | 19.5 | 2 / 3 / 37 / 3 | 9.4 / 8.4 / 13.8 |
+| 10 s | 60 ± 1 | 52 ± 1 | 83 ± 1 | 24 | 25 / 20 / 49 / 4 | 12.6 / 9.6 / 12.2 |
+| 15 s | 82 ± 0 | 73 ± 1 | 91 ± 1 | 82 | 50 / 40 / 65 / 55 | 11.7 / 9.9 / 11.3 |
+| 20 s | 97 ± 2 | 88 ± 1 | 99 ± 1 | 108 | 74 / 62 / 77 / 102 | 11.3 / 10.0 / 10.9 |
 
-The default model: centres rounded to sites, a stopped cell takes a random direction. Exact centres: the comparison model. Both use the paper's μ_max and the permutation sweep. Several seeds: mean ± s.d.
+The default model: displacements between exact centres, and a cell that moved less than 1.5 µm in Δt has stopped and takes a random direction. Rounded centres: the displacement between centres rounded to sites, a zero displacement a stop (the previous default). Exact centres: no stop rule. All use the paper's μ_max and the permutation sweep; mean ± s.d. over seeds. The displacement of single cells at 25 min spreads by 38 µm (s.d.), so a mean over the paper's 30 labelled cells is uncertain by about ±7 µm.
 
 ### Fig. 3: streams, minutes 60–100 of 100-min runs (angle between displacement vectors, °)
 
 | Network | 0.8 diam. | 1.0 diam. | 1.5 diam. | 2.0 diam. | 3.0 diam. | 5.0 diam. | 10.0 diam. | 1 min | 2 min | 3 min | 5 min | 10 min | 14 min |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3000 rods, 145 DCs | 81 (78) | 82 (79) | 87 (83) | 88 (86) | 89 (89) | 89 (90) | 90 (90) | 74 (72) | 81 (80) | 84 (84) | 86 (82) | 87 (83) | 88 (86) |
-| 1000 rods, 195 DCs | 58 (51) | 60 (52) | 66 (58) | 68 (60) | 69 (61) | 70 (63) | 71 (64) | 56 (64) | 61 (68) | 64 (71) | 66 (72) | 67 (71) | 67 (70) |
-| no rods, 220 DCs | 27 (25) | 28 (24) | 31 (29) | 34 (31) | 36 (33) | 38 (35) | 41 (38) | 29 (34) | 33 (37) | 35 (40) | 38 (41) | 39 (41) | 40 (40) |
+| 3000 rods, 145 DCs | 81 (78) | 83 (79) | 87 (83) | 88 (86) | 89 (89) | 90 (90) | 90 (90) | 75 (72) | 83 (80) | 85 (84) | 87 (82) | 88 (83) | 89 (86) |
+| 1000 rods, 195 DCs | 52 (51) | 53 (52) | 59 (58) | 61 (60) | 63 (61) | 64 (63) | 65 (64) | 51 (64) | 55 (68) | 57 (71) | 58 (72) | 60 (71) | 61 (70) |
+| no rods, 220 DCs | 21 (25) | 22 (24) | 25 (29) | 27 (31) | 28 (33) | 29 (35) | 29 (38) | 22 (34) | 25 (37) | 26 (40) | 27 (41) | 27 (41) | 27 (40) |
 
 TissueSim (paper, read from the figure).
 
@@ -131,13 +136,13 @@ TissueSim (paper, read from the figure).
 
 | μ_max (10⁶) | speed (µm/min) | T cells per DC per h, total / unique | paper | DCs per T cell per h, total / unique | paper |
 |---|---|---|---|---|---|
-| 0 | 0.5 (0.4) | 163 / 31 | 120 / 20 | 8 / 1 | 6 / 1 |
-| 1 | 0.9 (0.6) | 209 / 51 | 160 / 45 | 10 / 2 | 8 / 2 |
-| 2 | 2.0 (2.3) | 388 / 133 | 330 / 200 | 19 / 6 | 16 / 10 |
-| 3 | 3.4 (4.5) | 638 / 296 | 600 / 410 | 31 / 14 | 28 / 19 |
-| 4 | 5.4 (6.5) | 951 / 519 | 900 / 650 | 46 / 25 | 43 / 31 |
-| 5 | 7.7 (8.8) | 1316 / 820 | 1230 / 930 | 63 / 39 | 59 / 45 |
-| 6 | 10.0 (11.0) | 1698 / 1146 | 1580 / 1240 | 81 / 55 | 75 / 59 |
+| 0 | 0.5 (0.4) | 158 / 30 | 120 / 20 | 8 / 1 | 6 / 1 |
+| 1 | 1.1 (0.6) | 230 / 53 | 160 / 45 | 11 / 3 | 8 / 2 |
+| 2 | 2.8 (2.3) | 486 / 154 | 330 / 200 | 23 / 7 | 16 / 10 |
+| 3 | 5.0 (4.5) | 842 / 378 | 600 / 410 | 40 / 18 | 28 / 19 |
+| 4 | 7.0 (6.5) | 1198 / 663 | 900 / 650 | 57 / 32 | 43 / 31 |
+| 5 | 9.1 (8.8) | 1538 / 977 | 1230 / 930 | 74 / 47 | 59 / 45 |
+| 6 | 11.2 (11.0) | 1896 / 1304 | 1580 / 1240 | 91 / 62 | 75 / 59 |
 
 Means over 3 seeds.
 
@@ -146,30 +151,30 @@ Means over 3 seeds.
 
 | DC surface | speed (µm/min) | T cells per DC per h, total / unique | paper | DCs per T cell per h, total / unique | paper |
 |---|---|---|---|---|---|
-| 8000 | 9.3 | 1080 / 830 | 1080 / 920 | 52 / 40 | 52 / 44 |
-| 10000 | 9.5 | 1308 / 950 | 1290 / 1060 | 63 / 45 | 61 / 51 |
-| 12000 | 10.0 | 1698 / 1146 | 1580 / 1240 | 81 / 55 | 75 / 59 |
-| 14000 | 10.5 | 2132 / 1380 | 1880 / 1450 | 102 / 66 | 90 / 69 |
-| 16000 | 11.1 | 2604 / 1632 | 2030 / 1520 | 125 / 78 | 97 / 73 |
-| 18000 | 11.7 | 3150 / 1901 | 2410 / 1770 | 151 / 91 | 115 / 85 |
-| 20000 | 12.3 | 3768 / 2187 | 2530 / 1760 | 180 / 105 | 121 / 84 |
-| 22000 | 12.6 | 4388 / 2417 | 2850 / 1940 | 210 / 116 | 137 / 93 |
-| 24000 | 12.9 | 5079 / 2659 | 3230 / 2120 | 243 / 127 | 154 / 101 |
+| 8000 | 10.7 | 1265 / 968 | 1080 / 920 | 61 / 46 | 52 / 44 |
+| 10000 | 10.9 | 1496 / 1089 | 1290 / 1060 | 72 / 52 | 61 / 51 |
+| 12000 | 11.2 | 1896 / 1304 | 1580 / 1240 | 91 / 62 | 75 / 59 |
+| 14000 | 11.7 | 2310 / 1525 | 1880 / 1450 | 111 / 73 | 90 / 69 |
+| 16000 | 12.2 | 2772 / 1776 | 2030 / 1520 | 133 / 85 | 97 / 73 |
+| 18000 | 12.7 | 3325 / 2051 | 2410 / 1770 | 159 / 98 | 115 / 85 |
+| 20000 | 13.1 | 3942 / 2328 | 2530 / 1760 | 189 / 111 | 121 / 84 |
+| 22000 | 13.5 | 4592 / 2585 | 2850 / 1940 | 220 / 124 | 137 / 93 |
+| 24000 | 13.7 | 5280 / 2815 | 3230 / 2120 | 253 / 135 | 154 / 101 |
 
 Means over 3 seeds.
 
 
-### Speed against μ_max: the two models (15 min)
+### Speed against μ_max: the three models (15 min)
 
-| μ_max (10⁶) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |
-|---|---|---|---|---|---|
-| 0 | 0.5 ± 0.0 | 0.5 ± 0.0 | 0.4 | 31 ± 1 | 20 |
-| 1 | 0.9 ± 0.0 | 0.6 ± 0.0 | 0.6 | 46 ± 1 | 45 |
-| 2 | 2.0 ± 0.0 | 2.4 ± 0.0 | 2.3 | 243 ± 4 | 200 |
-| 3 | 3.4 ± 0.0 | 4.5 ± 0.0 | 4.5 | 466 ± 3 | 410 |
-| 4 | 5.4 ± 0.0 | 6.6 ± 0.0 | 6.5 | 711 ± 5 | 650 |
-| 5 | 7.7 ± 0.0 | 8.7 ± 0.0 | 8.8 | 977 ± 8 | 930 |
-| 6 | 10.0 ± 0.0 | 10.9 ± 0.0 | 11.0 | 1281 ± 5 | 1240 |
+| μ_max (10⁶) | default model (µm/min) | rounded centres | exact centres | paper | unique T cells per DC per h, default / exact centres | paper |
+|---|---|---|---|---|---|---|
+| 0 | 0.5 ± 0.0 | 0.5 ± 0.0 | 0.5 ± 0.0 | 0.4 | 30 / 31 | 20 |
+| 1 | 1.1 ± 0.0 | 0.9 ± 0.0 | 0.6 ± 0.0 | 0.6 | 53 / 46 | 45 |
+| 2 | 2.8 ± 0.0 | 2.0 ± 0.0 | 2.4 ± 0.0 | 2.3 | 154 / 243 | 200 |
+| 3 | 5.0 ± 0.0 | 3.4 ± 0.0 | 4.5 ± 0.0 | 4.5 | 378 / 466 | 410 |
+| 4 | 7.0 ± 0.0 | 5.4 ± 0.0 | 6.6 ± 0.0 | 6.5 | 663 / 711 | 650 |
+| 5 | 9.1 ± 0.0 | 7.7 ± 0.0 | 8.7 ± 0.0 | 8.8 | 977 / 977 | 930 |
+| 6 | 11.2 ± 0.0 | 10.0 ± 0.0 | 10.9 ± 0.0 | 11.0 | 1304 / 1281 | 1240 |
 
 ### The text's "realistic" DC (surface 24 000, three times a sphere's)
 
@@ -177,8 +182,8 @@ Means over 3 seeds.
 |---|---|---|
 | T cells touching a DC at a time | 77 | 75 |
 | Share of DC surface on T cells | 0.39 | 0.4 |
-| T cells per DC per hour, total / unique | 5079 / 2659 | 3000 / 2000 |
-| DCs per T cell per hour, total / unique | 243 / 127 | 150 / 100 |
+| T cells per DC per hour, total / unique | 5280 / 2815 | 3000 / 2000 |
+| DCs per T cell per hour, total / unique | 253 / 135 | 150 / 100 |
 
 <!-- /TABLES -->
 
@@ -213,16 +218,25 @@ of 100-minute runs; the default network stays at a polarisation of 0.13 througho
 
 * **Δt = 10 s.** The paper's slow curves for Δt = 5 and 10 s are nearly the same
   (M = 3 and 4), as if its cells kept near-full speed but re-randomised their direction
-  at every update. In every rule tried here a 10-s displacement (about 1.7 µm)
-  carries much more directional information than a 5-s one, so Δt = 10 s is always
-  distinctly more persistent (52 µm in 25 min, about half its cells moving
-  persistently). The simulated cells' speeds also decorrelate more slowly than the
-  paper's (Fig. 5): their motion is smoother over seconds, which points the same way.
-* **The fast branch.** At Δt = 20 s, M = 62 µm²/min against 102. Rounding the
-  centres costs speed (exact centres give 10.9 µm/min and M = 77; rounded, 10.0 and
-  62): the direction measured over 20 s is a lattice vector, a little off the cell's
-  real course.
-* **Large DCs.** T cells speed up as the DC surface grows (9.3 to 12.9 µm/min), because
+  at every update. Here a fast cell moves about 1.9 µm in 10 s, and its displacements
+  spread too widely for a threshold to stop it at 10 s but not at 15 s: about half the
+  cells keep moving persistently at Δt = 10 s (60 µm in 25 min). The simulated cells'
+  speeds also decorrelate more slowly than the paper's (Fig. 5): their motion is
+  smoother over seconds, which points the same way.
+* **The fast branch.** At Δt = 20 s the default model reaches 97 µm in 25 min and
+  M = 74 µm²/min (paper 108 and 102). No rule tried goes above the exact-centre level
+  of about 100 µm. Single cells' 25-min displacements spread by about 40 % of their
+  mean, so the paper's mean over 30 labelled cells is uncertain by about ±15 %
+  (2 standard errors), and 97 against 108 lies within it. With rounded centres, the
+  previous default, the gap was outside it (88 µm, M = 62): rounding adds about 10° of
+  noise to the 20-s direction and costs 10 % of the speed (second follow-up, below).
+* **Streams in sparser networks.** The paper lowers μ_max for 1000 rods and no rods
+  (4.5 and 4 × 10⁶), presumably to keep the speed. Here those runs move at 10.9 and
+  12.2 µm/min, and their streams are about 10° more persistent in time than the
+  paper's. Rounded centres, about 1 µm/min slower, came within about 8°.
+* **Scanning.** Unique rates match within about 10 % at the paper's speeds, but total
+  rates run about 20 % high at the same speed: our T cells touch the same DC again more
+  often. T cells also speed up as the DC surface grows (10.7 to 13.7 µm/min), because
   large DCs spread into thin, soft tentacles (J_DC,ECM is tiny) that T cells cross
   easily; this drives most of the excess scanning above the default surface. The paper
   gives no speeds for those runs. At the smallest target, 8000, a DC settles near
@@ -231,13 +245,14 @@ of 100-minute runs; the default network stays at a polarisation of 0.13 througho
   connectivity constraint); about 9 % of T cells carry a site or two left behind,
   mostly held in pockets of the frozen network. The engine rebuilds the centres of
   motile cells every MCS, so a fragment far away cannot corrupt them (§17.1 of the
-  model). In 11 of the 96 production runs one T cell of 3030 was squeezed out.
+  model). In 9 of the 63 runs of the default model and its variants, one T cell of
+  3030 was squeezed out.
 
 ## Model
 
 [`projects/beltman-2007/beltman-2007.yaml`](../../../projects/beltman-2007/beltman-2007.yaml)
-holds every value; the comments mark each as given by the paper **[P]**, chosen **[A]**
-or corrected **[C]**. 1 site = 1 µm³, 1 MCS = 1 s.
+holds every value; the comments mark each as given by the paper **[P]**, chosen **[A]**,
+corrected **[C]** or fitted to Fig. 2A **[F]**. 1 site = 1 µm³, 1 MCS = 1 s.
 
 | Paper | TissueSim |
 |---|---|
@@ -247,7 +262,7 @@ or corrected **[C]**. 1 site = 1 µm³, 1 MCS = 1 s.
 | Table I energies; ECM is the medium | `adhesion_matrix` (J_DC,T corrected, below) |
 | λ_v = 5 × 10⁵, V = 150 (T), 2200 (DC) | `volume_constraint`, `target_cell_areas` |
 | DC surface: λ_p = 600, P = 12 000, surface = non-DC Moore neighbours summed over DC sites | `surface_constraint` with `lambda_by_type: {dc: 600}` (the bond count over the 26 neighbours is that sum) |
-| ΔH = −μ cos α, μ = μ_max e^−ρ(1−cos β), μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3 | `persistence` ([model §17.1](../../mathematical-model.md#171-persistence)) with the paper's values and `retractions: true`, `lattice_positions: true`, `on_stop: random`, `restart: 1` **[A]** (the `exact-*` variants: exact centres) |
+| ΔH = −μ cos α, μ = μ_max e^−ρ(1−cos β), μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3 | `persistence` ([model §17.1](../../mathematical-model.md#171-persistence)) with the paper's values, `retractions: true`, `on_stop: random`, `restart: 1` **[A]** and `min_displacement: 1.5` **[F]** (the `rounded-*` variants: `lattice_positions: true` and no threshold; the `exact-*` variants: no threshold) |
 | Static RN: 3000 rods, radius 1 µm, height 20 µm, random position and orientation (≈ 17 % of space) | `initialization.scatter.rods` and `frozen_types: [rn]`; the rods hold 17.2 % of the sites |
 | 30 + 3000 T cells, 10 + 135 DCs, placed as 27 µm³ blocks that grow | `initialization.scatter: {side: 3, counts: {t_cell: 3030, dc: 145}}` |
 | Measurements start after 400 s; centres every 10 s | the runner below |
@@ -419,7 +434,8 @@ Six further steps tested what could still close the gaps; the runs are listed in
    branch at Δt = 5 s and its Δt = 15 s, and Δt = 20 s gives 87 µm (paper 108); speed
    then rises smoothly with μ_max (0.5, 0.9, 2.0, 3.4, 5.4, 7.6, 10.0 µm/min), with
    no switch. Δt = 10 s stays about twice the paper's (51 µm, seed 2: 53) under every
-   rule that unfreezes Δt = 5 s. This model is the default.
+   rule that unfreezes Δt = 5 s. This model was the default until the second
+   follow-up (below); its runs are kept as the `rounded-*` variants.
 5. **Counting scans.** A scan rate counts the contacts that begin during the window. A
    contact present at its start began at an unknown time; counting it credits a DC
    with every T cell it touches at t = 0, about 30, i.e. 120 per hour over a 15-min
@@ -433,11 +449,60 @@ Six further steps tested what could still close the gaps; the runs are listed in
    is about half of the overshoot of Fig. 4D, E at large surfaces; the paper gives no
    speeds for those runs.
 
+### Second follow-up: the fast branch
+
+With rounded centres the fast branch fell short: 88 µm at 25 min for Δt = 20 s (paper
+108) and M = 62 µm²/min (102). The curve of mean displacement against √t locates the
+loss. The paper's is nearly straight from 1 min on (10, 34, 57, 83, 108 µm at 1, 4, 9,
+16, 25 min), as a Fürth walk with v = 11 µm/min and P = 2.5 min gives. With exact
+centres TissueSim follows it to 9 min (9.9, 32.1, 55.5) and ends at 99 µm. With
+rounded centres it is short from the first minute (9.0, 28.6, 48.7). Rounding puts
+about 0.4 µm of noise on each axis of a 20-s displacement of 3–4 µm: about 10° on the
+direction. That lowers μ (mean 4.20 against 4.52 × 10⁶) and with it the speed (10.0
+against 10.9 µm/min).
+
+The same noise makes the switch: with exact displacements and the rounded stop test
+only, Δt = 5 s walks off (58 µm). So the direction should come from exact centres,
+and something else must stop a cell at short Δt. A fast cell moves 0.9, 1.8, 2.8 and
+3.7 µm in 5, 10, 15 and 20 s, so a displacement threshold can separate the intervals.
+`min_displacement: m` treats a displacement shorter than m µm as a stop. Exact
+centres, a random new direction at a stop, 25 min, seed 1 (3 seeds where marked);
+⟨x⟩ at 25 min for Δt = 5, 10, 15, 20 s (paper 19.5, 24, 82, 108):
+
+| Stop | μ / μ_max at a stop | Δt = 5 s | 10 s | 15 s | 20 s |
+|---|---|---|---|---|---|
+| rounded displacement zero (previous default, 3 seeds) | 1 | 23 | 52 | 73 | 88 |
+| rounded displacement zero, direction from exact centres | 1 | 58 | 80 | 90 | 99 |
+| none (exact centres, 3 seeds) | – | 72 | 83 | 91 | 99 |
+| < 1.0 µm | 1 | 37 | 77 | 90 | 99 |
+| < 1.0 µm | 0.5 | 5 | 75 | 87 | 101 |
+| < 1.25 µm | 0.5 | 3 | 58 | 85 | 97 |
+| **< 1.5 µm (3 seeds)** | **1** | **19** | **60** | **82** | **97** |
+| < 1.5 µm (3 seeds) | 0.5 | 4 | 32 | 77 | 94 |
+| < 1.5 µm | 0.7 | 8 | 52 | 81 | 97 |
+| < 2.0 µm | 1 | 16 | 43 | 70 | 90 |
+| < 2.5 µm | 1 | 15 | 34 | 58 | 79 |
+
+A stop below 1.5 µm followed by a random direction at full μ_max gives the paper's
+Δt = 5 and 15 s and raises Δt = 20 s to the exact-centre level, 97–99 µm. It also
+gives speeds closer to Fig. 4B (2.8, 5.0, 7.0 µm/min at μ_max = 2, 3, 4 × 10⁶; paper
+2.3, 4.5, 6.5). It is the default now. The threshold is the one value fitted to
+Fig. 2A, marked **[F]** in the project. Two limits remain:
+
+* **No rule gets Δt = 10 s with the rest.** A weaker restart makes the stopped state
+  stick (32 µm at Δt = 10 s with μ = μ_max / 2), but it also freezes Δt = 5 s (4 µm
+  against 19.5). The fast cells' displacements spread too widely for a threshold to
+  separate 10 s from 15 s sharply.
+* **Nothing exceeds about 100 µm at Δt = 20 s.** Exact centres with no stop rule are
+  the ceiling (99 µm, M = 77). The paper's 108 averages 30 labelled cells. Single cells'
+  25-min displacements spread by about 38 µm, so that mean is uncertain by about ±7 µm
+  (1 standard error), and the gap is within 2. M = ⟨x⟩²/6t squares the gap: 74
+  against 102.
+
 ## Running it
 
 Everything below runs from the repository root. A 40-minute run of the default model
-takes about 8 minutes on one core; the whole set (31 runs, 3 of them 100 minutes long)
-about an hour and a half on four.
+takes about 9 minutes on one core.
 
 ```bash
 cargo build --release -p tissue-sim-core --example beltman_2007
@@ -446,14 +511,15 @@ cargo build --release -p tissue-sim-core --example beltman_2007
 ```
 
 The runs of this case study, by name (`--mcs` is the end of the run; measurements start
-at 400; 96 runs, about 2.5 hours on four cores):
+at 400; 129 runs, about 3.5 hours on four cores):
 
 | Runs | Project | `--seed`, `--mcs` |
 |---|---|---|
 | `default-s{1,2,3}` | `beltman-2007.yaml` | 1–3, 2800 |
 | `long-default-s1`, `long-rods1000-s1`, `long-rods0-s1` | `beltman-2007.yaml`, `variants/rods1000.yaml`, `variants/rods0.yaml` | 1, 6400 |
-| `dt{5,10,15}-s{1,2,3}`, `exact-dt{5,10,15,20}-s{1,2,3}` | `variants/dt*.yaml`, `variants/exact-dt*.yaml` | 1–3, 1900 |
-| `mu{0..6}-s{1,2,3}`, `exact-mu{0..6}-s{1,2,3}`, `surface{8000..24000}-s{1,2,3}` | `variants/mu*.yaml`, `variants/exact-mu*.yaml`, `variants/surface*.yaml` | 1–3, 1300 |
+| `dt{5,10,15}-s{1,2,3}`, `exact-dt{5,10,15,20}-s{1,2,3}`, `rounded-dt{5,10,15}-s{1,2,3}` | `variants/dt*.yaml`, `variants/exact-dt*.yaml`, `variants/rounded-dt*.yaml` | 1–3, 1900 |
+| `rounded-dt20-s{1,2,3}` | `variants/rounded-dt20.yaml` | 1–3, 2800 |
+| `mu{0..6}-s{1,2,3}`, `exact-mu{0..6}-s{1,2,3}`, `rounded-mu{0..6}-s{1,2,3}`, `surface{8000..24000}-s{1,2,3}` | `variants/mu*.yaml`, `variants/exact-mu*.yaml`, `variants/rounded-mu*.yaml`, `variants/surface*.yaml` | 1–3, 1300 |
 
 Then, with every run directory in RUNS_DIR:
 
@@ -465,7 +531,12 @@ python3 docs/case-studies/beltman-2007/summary_figures.py   # figures/matches.pn
 
 [`make_variants.py`](make_variants.py) writes the variant projects of
 [`projects/beltman-2007/variants/`](../../../projects/beltman-2007/variants/) from the
-default project. The analysis needs Python 3 with numpy and matplotlib. The data and
-figures here come from one build of commit 352e44a; each run's `run.json` records its
-configuration and final state digest. The experiments of *How the model was settled*
-used earlier builds and are listed in [`data/experiments.csv`](data/experiments.csv).
+default project. The analysis needs Python 3 with numpy and matplotlib. The runs of
+the default model and its variants (`default`, `long-*`, `dt*`, `mu*`, `surface*`) come
+from one build of commit fee6f8d. The comparison runs (`rounded-*`, `exact-*`) come from
+a build of commit 352e44a, when the rounded model was the default. They were run as
+`default` (for `rounded-dt20`), `dt*` and `mu*`. Their projects are unchanged, and
+two of them rerun on the newer build give bit-identical digests. Each run's `run.json`
+records its configuration and final state digest. The experiments of *How the model was
+settled* used earlier builds and are listed in
+[`data/experiments.csv`](data/experiments.csv).

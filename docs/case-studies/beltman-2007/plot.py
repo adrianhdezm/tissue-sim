@@ -8,7 +8,8 @@ DATA_DIR holds the JSON files written by `analyse.py`, named by run:
 
 * `default-s*.json`              the default model (Figs. 1, 2, 4A, 5)
 * `dt{5,10,15}-s*.json`          target-direction intervals (Fig. 2A)
-* `exact-dt{5,10,15,20}-s*.json` the same with exact centres
+* `rounded-dt{5,10,15,20}-s*.json`, `exact-dt{5,10,15,20}-s*.json` the same with
+  rounded centres and with exact centres and no stop rule
 * `long-{default,rods1000,rods0}-late-s*.json`  minutes 60–100 of 100-min runs with
                                  3000, 1000 and no rods (Fig. 3, Fig. S1A)
 * `mu{0..6}-s*.json`             μ_max = 0..6 × 10⁶, 15 min (Fig. 4B, C)
@@ -69,14 +70,16 @@ def mean_value(runs, *keys):
 
 
 def fig2(data, out, summary):
-    """Fig. 2A twice: the Δt series of the default model (centres rounded to sites,
-    a random direction after a stop) and with exact centres (`exact-dt*`)."""
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+    """Fig. 2A three times: the Δt series of the default model (exact centres, a stop
+    below 1.5 µm), with rounded centres (`rounded-dt*`) and with exact centres and no
+    stop rule (`exact-dt*`)."""
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.2), sharey=True)
     ref = PAPER["fig2a_mean_displacement_um"]
     colors = {"dt5": "k", "dt10": "C3", "dt15": "C2", "dt20": "C0"}
     for ax, prefix, title in [
-        (axes[0], "", "A  Default model (rounded centres, random restart)"),
-        (axes[1], "exact-", "B  Exact centres"),
+        (axes[0], "", "A  Default model (stop below 1.5 µm)"),
+        (axes[1], "rounded-", "B  Rounded centres"),
+        (axes[2], "exact-", "C  Exact centres, no stop rule"),
     ]:
         for key in ["dt5", "dt10", "dt15", "dt20"]:
             name = "default" if (key == "dt20" and not prefix) else prefix + key
@@ -91,7 +94,7 @@ def fig2(data, out, summary):
             keep = t[:n] <= 25.01
             ax.plot(np.sqrt(t[:n][keep]), y[keep], color=colors[key], lw=1.6,
                     label=f"Δt = {key[2:]} s")
-            summary.setdefault("fig2a" + ("_exact" if prefix else ""), {})[key] = {
+            summary.setdefault("fig2a" + ("_" + prefix.rstrip("-") if prefix else ""), {})[key] = {
                 "M_slope": mean_value(runs, "motility", "M_slope"),
                 "M_msd_10_25min": mean_value(runs, "motility", "M_msd_10_25min"),
                 "displacement_25min": mean_value(runs, "motility", "mean_displacement_25min"),

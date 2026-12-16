@@ -111,8 +111,12 @@ def motility(times, p, m):
     out["mean_speed_um_per_min"] = float(np.nanmean(step))
     out["speed_percentiles_5_50_95"] = np.nanpercentile(step, [5, 50, 95]).tolist()
     if len(times) > 1:
-        md2 = md[int(min(len(md) - 1, 25 * 6))]
-        out["mean_displacement_25min"] = float(md2)
+        k = int(min(len(md) - 1, 25 * 6))
+        out["mean_displacement_25min"] = float(md[k])
+        # Spread over cells: the paper's curves average 30 labelled cells, so their
+        # sampling error is about this / √30.
+        r25 = np.linalg.norm(p[:, k] - p[:, 0], axis=-1)
+        out["displacement_25min_sd_cells"] = float(np.nanstd(r25))
     return out
 
 

@@ -73,20 +73,26 @@ def main():
         print("| " + " | ".join(r) + " |")
     print()
 
-    print("### Fig. 2A: the target-direction interval Δt (25 min; Δt = 20 s is the default model)\n")
-    print("| Δt | M, default model (µm²/min) | M, exact centres | M, paper | ⟨x⟩ at 25 min, default (µm) | exact centres | paper | speed, default / exact (µm/min) |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("### Fig. 2A: the target-direction interval Δt (mean displacement at 25 min, µm; Δt = 20 s is the default model)\n")
+    print("| Δt | default model | rounded centres | exact centres | paper | M (µm²/min), default / rounded / exact / paper | speed (µm/min), default / rounded / exact |")
+    print("|---|---|---|---|---|---|---|")
     ref = PAPER["fig2a_mean_displacement_um"]
     for dt in (5, 10, 15, 20):
-        de = runs("default") if dt == 20 else runs(f"dt{dt}")
-        ex = runs(f"exact-dt{dt}")
-        print(f"| {dt} s | {fmt(de, 'motility', 'M_slope', digits=0)} | {fmt(ex, 'motility', 'M_slope', digits=0)} | "
-              f"{PAPER['fig2a_motility_coefficient_um2_per_min'][f'dt{dt}']} | "
-              f"{fmt(de, 'motility', 'mean_displacement_25min', digits=0)} | {fmt(ex, 'motility', 'mean_displacement_25min', digits=0)} | "
-              f"{ref[f'dt{dt}'][-1]} | {fmt(de, 'motility', 'mean_speed_um_per_min')} / {fmt(ex, 'motility', 'mean_speed_um_per_min')} |")
-    print("\nThe default model: centres rounded to sites, a stopped cell takes a random "
-          "direction. Exact centres: the comparison model. Both use the paper's μ_max and the "
-          "permutation sweep. Several seeds: mean ± s.d.\n")
+        models = [runs("default") if dt == 20 else runs(f"dt{dt}"), runs(f"rounded-dt{dt}"), runs(f"exact-dt{dt}")]
+        x = " | ".join(fmt(m, "motility", "mean_displacement_25min", digits=0) for m in models)
+        m = " / ".join(f"{get(m, 'motility', 'M_slope').mean():.0f}" for m in models)
+        v = " / ".join(f"{get(m, 'motility', 'mean_speed_um_per_min').mean():.1f}" for m in models)
+        print(f"| {dt} s | {x} | {ref[f'dt{dt}'][-1]} | {m} / {PAPER['fig2a_motility_coefficient_um2_per_min'][f'dt{dt}']} | {v} |")
+    sd = [r["motility"].get("displacement_25min_sd_cells") for r in runs("default")]
+    sd = [v for v in sd if v is not None]
+    note = (f" The displacement of single cells at 25 min spreads by {np.mean(sd):.0f} µm (s.d.), so a "
+            f"mean over the paper's 30 labelled cells is uncertain by about ±{np.mean(sd) / np.sqrt(30):.0f} µm."
+            if sd else "")
+    print("\nThe default model: displacements between exact centres, and a cell that moved less "
+          "than 1.5 µm in Δt has stopped and takes a random direction. Rounded centres: the "
+          "displacement between centres rounded to sites, a zero displacement a stop (the "
+          "previous default). Exact centres: no stop rule. All use the paper's μ_max and the "
+          "permutation sweep; mean ± s.d. over seeds." + note + "\n")
 
     print("### Fig. 3: streams, minutes 60–100 of 100-min runs (angle between displacement vectors, °)\n")
     ra, rb = PAPER["fig3a_angle_vs_distance_deg"], PAPER["fig3b_angle_vs_lag_deg"]
@@ -128,14 +134,15 @@ def main():
         print(f"\nMeans over {len(runs(names[0]))} seeds.\n")
         print()
 
-    print("### Speed against μ_max: the two models (15 min)\n")
-    print("| μ_max (10⁶) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |")
-    print("|---|---|---|---|---|---|")
+    print("### Speed against μ_max: the three models (15 min)\n")
+    print("| μ_max (10⁶) | default model (µm/min) | rounded centres | exact centres | paper | unique T cells per DC per h, default / exact centres | paper |")
+    print("|---|---|---|---|---|---|---|")
     ref = PAPER["fig4bc_scan_vs_velocity"]
     for k in range(7):
-        de, ex = runs(f"mu{k}"), runs(f"exact-mu{k}")
-        print(f"| {k} | {fmt(de, 'motility', 'mean_speed_um_per_min')} | {fmt(ex, 'motility', 'mean_speed_um_per_min')} | "
-              f"{ref['velocity_um_per_min'][k]} | {fmt(ex, C, 'dc_unique_per_h', digits=0)} | {ref['dc_unique'][k]:.0f} |")
+        de, ro, ex = runs(f"mu{k}"), runs(f"rounded-mu{k}"), runs(f"exact-mu{k}")
+        print(f"| {k} | {fmt(de, 'motility', 'mean_speed_um_per_min')} | {fmt(ro, 'motility', 'mean_speed_um_per_min')} | "
+              f"{fmt(ex, 'motility', 'mean_speed_um_per_min')} | {ref['velocity_um_per_min'][k]} | "
+              f"{get(de, C, 'dc_unique_per_h').mean():.0f} / {get(ex, C, 'dc_unique_per_h').mean():.0f} | {ref['dc_unique'][k]:.0f} |")
     print()
 
     big = runs("surface24000")

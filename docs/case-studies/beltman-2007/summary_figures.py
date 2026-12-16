@@ -74,6 +74,15 @@ def displacement(ax, name, col, key, label=None, annotate=True):
     return y[keep][-1]
 
 
+def sampling_error():
+    """Relative standard error of a 30-cell mean displacement at 25 min (the paper's
+    curves average 30 labelled cells): the spread over cells divided by the mean, in the
+    default runs, over √30. The spread of a random walk's distance scales with its mean."""
+    rel = [r["motility"]["displacement_25min_sd_cells"] / r["motility"]["mean_displacement_25min"]
+           for r in runs("default")]
+    return float(np.mean(rel)) / np.sqrt(30)
+
+
 def axes_2a(ax, title, ymax=120):
     ax.set_xlim(0, 5.9)
     ax.set_xticks(range(6))
@@ -83,9 +92,11 @@ def axes_2a(ax, title, ymax=120):
     ax.set_title(title, loc="left", fontsize=10, color=INK)
 
 
-def streams(ax, block, xkey, scale, refb, refx, title, xlabel, xmax):
-    dens = [("rods3000", "long-default-late", S1, "3000 rods"), ("rods1000", "long-rods1000-late", S2, "1000 rods"),
-            ("rods0", "long-rods0-late", S3, "no rods")]
+DENSITIES = [("rods3000", "long-default-late", S1, "3000 rods"), ("rods1000", "long-rods1000-late", S2, "1000 rods"),
+             ("rods0", "long-rods0-late", S3, "no rods")]
+
+
+def streams(ax, block, xkey, scale, refb, refx, title, xlabel, xmax, dens=DENSITIES):
     for key, name, col, label in dens:
         r = runs(name)[0]
         x = np.array(r[block][xkey]) / scale
@@ -109,19 +120,25 @@ def streams(ax, block, xkey, scale, refb, refx, title, xlabel, xmax):
 def matches(out):
     fig, axes = plt.subplots(2, 3, figsize=(15, 9))
 
-    # A: Fig. 2A: the slow branch at 5 s and the fast branch at 15 s.
+    # A: Fig. 2A: the slow branch at 5 s and the fast branch at 15 and 20 s.
     ax = axes[0, 0]
-    displacement(ax, "dt5", INK2, "dt5")
-    displacement(ax, "dt15", S2, "dt15")
-    axes_2a(ax, "A  Fig. 2A: slow at Δt = 5 s, persistent at Δt = 15 s")
-    ax.text(0.03, 0.97, "Default model, 3 seeds. Δt = 5 s: 23 vs 19.5 µm;\nΔt = 15 s: 73 vs 82 µm at 25 min.",
-            transform=ax.transAxes, va="top", fontsize=7.5, color=INK2)
+    ends = {key: displacement(ax, name, col, key) for name, col, key in
+            [("dt5", INK2, "dt5"), ("dt15", S2, "dt15"), ("default", S1, "dt20")]}
+    err = sampling_error()
+    for key, col in (("dt5", INK2), ("dt15", S2), ("dt20", S1)):
+        ax.errorbar(5, REF2A[key][-1], yerr=2 * err * REF2A[key][-1], color=col, capsize=3, lw=1.2, zorder=1)
+    axes_2a(ax, "A  Fig. 2A: slow at Δt = 5 s, persistent at 15 and 20 s", ymax=130)
+    ax.text(0.03, 0.97, "Default model, 3 seeds, at 25 min (µm):\n" + "\n".join(
+        f"Δt = {k[2:]} s: {ends[k]:.0f} vs {REF2A[k][-1]:g}" for k in ("dt5", "dt15", "dt20"))
+        + f"\nbars: ±2 s.e. of the paper's\n30-cell means (±{200 * err:.0f} %)",
+        transform=ax.transAxes, va="top", fontsize=7.5, color=INK2)
 
     # B, C: Fig. 3, streams in steady state.
     streams(axes[0, 1], "angles_space", "distance_diam", 1, PAPER["fig3a_angle_vs_distance_deg"], "x",
-            "B  Fig. 3A: streams in space", "distance between T cells (cell diameters)", 10)
+            "B  Fig. 3A: streams in space, 3000 rods", "distance between T cells (cell diameters)", 10,
+            DENSITIES[:1])
     streams(axes[0, 2], "angles_time", "lag_s", 60, PAPER["fig3b_angle_vs_lag_deg"], "x_min",
-            "C  Fig. 3B: streams in time", "time lag (min)", 15)
+            "C  Fig. 3B: streams in time, 3000 rods", "time lag (min)", 15, DENSITIES[:1])
 
     # D: Fig. 4B: speed against mu_max, both models, the paper's mu.
     ax = axes[1, 0]
@@ -199,36 +216,48 @@ def matches(out):
 
 
 def mismatches(out):
-    fig, axes = plt.subplots(2, 2, figsize=(11, 9))
+    fig, axes = plt.subplots(2, 2, figsize=(12, 9.5))
+    axes = axes.ravel()
 
     # A: Delta t = 10 s is between the branches.
-    ax = axes[0, 0]
-    displacement(ax, "dt10", S3, "dt10")
+    ax = axes[0]
+    end10 = displacement(ax, "dt10", S3, "dt10")
     displacement(ax, "dt5", INK2, "dt5")
-    axes_2a(ax, "A  Fig. 2A: at Δt = 10 s half the cells keep moving", ymax=60)
-    ax.text(0.03, 0.97, "Default model: 52 vs 24 µm at 25 min.\nEvery stop rule that unfreezes Δt = 5 s\ngives Δt = 10 s about twice the paper's.",
+    axes_2a(ax, "A  Fig. 2A: at Δt = 10 s many cells keep moving", ymax=70)
+    ax.text(0.03, 0.97, f"Default model: {end10:.0f} vs 24 µm at 25 min.\nNo stop rule tried gets Δt = 10 s and\nthe fast branch together (panel B).",
             transform=ax.transAxes, va="top", fontsize=7.5, color=INK2)
 
-    # B: the fast branch is short.
-    ax = axes[0, 1]
-    end20 = displacement(ax, "default", S1, "dt20")
-    displacement(ax, "dt15", S2, "dt15")
-    axes_2a(ax, "B  Fig. 2A: the fast branch falls short")
-    m = mean(runs("default"), "motility", "M_slope")
-    ax.text(0.03, 0.97, f"Δt = 20 s: {end20:.0f} vs 108 µm at 25 min,\nM = {m:.0f} vs 102 µm²/min (the text: 50–100)",
-            transform=ax.transAxes, va="top", fontsize=7.5, color=INK2)
+    # B: the three ways of measuring a displacement, against the paper, for every dt.
+    ax = axes[1]
+    dts = [5, 10, 15, 20]
+    err = sampling_error()
+    for prefix, col, label in [("", S1, "default: exact centres, stop below 1.5 µm"),
+                               ("rounded-", S2, "centres rounded to sites"),
+                               ("exact-", S3, "exact centres, no stop rule")]:
+        ys = [mean(runs("default" if (dt == 20 and not prefix) else f"{prefix}dt{dt}"), "motility",
+                   "mean_displacement_25min") for dt in dts]
+        ax.plot(dts, ys, color=col, marker="o", ms=5, mec="white", mew=1.2, label=label)
+    ref = np.array([REF2A[f"dt{dt}"][-1] for dt in dts])
+    ax.errorbar(dts, ref, yerr=2 * err * ref, color=INK, capsize=3, lw=1.2,
+                label="paper (±2 s.e. of 30 cells)", **PAPER_STYLE)
+    ax.set_xticks(dts)
+    ax.set_xlim(3, 22)
+    ax.set_ylim(0, 125)
+    ax.set_xlabel("Δt, interval between target-direction updates (s)")
+    ax.set_ylabel("mean displacement at 25 min (µm)")
+    ax.set_title("B  Fig. 2A at 25 min: no rule fits all four Δt", loc="left", fontsize=10, color=INK)
+    ax.legend(loc="lower right", fontsize=7.5)
 
-    # C: exact centres have no switch.
-    ax = axes[1, 0]
-    for name, col, key in [("exact-dt20", S1, "dt20"), ("exact-dt15", S2, "dt15"), ("exact-dt10", S3, "dt10"),
-                           ("exact-dt5", INK2, "dt5")]:
-        displacement(ax, name, col, key, annotate=False, label=f"Δt = {key[2:]} s")
-    axes_2a(ax, "C  Fig. 2A with exact centres: no switch")
-    ax.set_xlim(0, 5)
-    ax.legend(loc="upper left", fontsize=7.5)
+    # C: streams in sparser networks, in time.
+    streams(axes[2], "angles_time", "lag_s", 60, PAPER["fig3b_angle_vs_lag_deg"], "x_min",
+            "C  Fig. 3B: streams too strong in sparser networks", "time lag (min)", 15, DENSITIES[1:])
+    sp = [mean(runs(n), "motility", "mean_speed_um_per_min") for _, n, _, _ in DENSITIES[1:]]
+    axes[2].text(0.98, 0.45, f"T cell speeds {sp[0]:.1f} and {sp[1]:.1f} µm/min at the paper's\n"
+                 "μ_max = 4.5 and 4 × 10⁶; the paper gives none",
+                 transform=axes[2].transAxes, ha="right", va="bottom", fontsize=7, color=INK2)
 
     # D: scanning by large DCs.
-    ax = axes[1, 1]
+    ax = axes[3]
     ref4 = PAPER["fig4de_scan_vs_dc_surface"]
     surf = np.array(ref4["surface"])
     for key, col, label in [("dc_total_per_h", S2, "total"), ("dc_unique_per_h", S1, "unique")]:

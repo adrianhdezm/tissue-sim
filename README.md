@@ -363,12 +363,14 @@ persistent target direction and 145 dendritic cells in a 100 µm torus packed wi
 static network of 3000 rods. The [case study](docs/case-studies/beltman-2007/) runs it
 at full scale and compares T cell motility, streams, contact durations and scanning
 rates with the paper's Figs. 1–5. With every site visited once per MCS, the paper's own
-μ_max gives its T cell speed (10 µm/min, paper about 11) with no calibration; the streams
-of Fig. 3, the contact durations and the scanning rates against speed (Fig. 4B, C)
-match within about 15%. Holding cell positions on the lattice reproduces the switch of Fig. 2A between
-update intervals of 10 and 15 s, though not its magnitudes (M = 62 µm²/min at 20 s,
-paper 102); the case study lists what remains open. It adds `persistence`,
-`frozen_types`, `initialization.scatter` and `simulation.sweep` ([§17 of the model](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
+μ_max gives its T cell speed (11.3 µm/min, paper about 11). With one fitted value, a
+cell that moved less than 1.5 µm in an update interval counts as stopped. The model
+then reproduces the switch of Fig. 2A between update intervals of 5 and 15 s (19 and
+82 µm in 25 min, paper 19.5 and 82) and its fast branch within the paper's sampling
+error (97 µm at 20 s, paper 108). It also matches the streams of Fig. 3 in the default
+network, the contact durations and the unique scanning rates of Fig. 4. Δt = 10 s is
+still too persistent, and the case study lists what else remains open. It adds
+`persistence`, `frozen_types`, `initialization.scatter` and `simulation.sweep` ([§17 of the model](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
 
 ## Known limitations
 

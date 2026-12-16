@@ -1,52 +1,119 @@
-experiment,run,seed,sweep,proposal_neighbor_order,lattice_positions,on_stop,restart,mu_max,interval_mcs,mean_displacement_um_sqrt_t_1,mean_displacement_um_sqrt_t_2,mean_displacement_um_sqrt_t_3,mean_displacement_um_sqrt_t_4,mean_displacement_um_sqrt_t_5,M_slope_um2_per_min,speed_um_per_min,duration_min
-proposal neighbourhood,p1-dt10,1,random,1,True,clear,e^-rho,7500000.0,10,0.24,0.43,0.59,0.72,0.84,0.0,0.44,25.0
-proposal neighbourhood,p1-dt15,1,random,1,True,clear,e^-rho,7500000.0,15,7.04,21.86,37.53,52.71,67.07,35.7,7.84,25.0
-proposal neighbourhood,p1-dt20,1,random,1,True,clear,e^-rho,7500000.0,20,8.9,29.56,52.63,74.35,95.62,77.8,10.03,25.0
-proposal neighbourhood,p1-dt5,1,random,1,True,clear,e^-rho,7500000.0,5,0.16,0.33,0.48,0.62,0.74,0.0,0.43,25.0
-proposal neighbourhood,p2-dt10,1,random,2,True,clear,e^-rho,7500000.0,10,0.39,0.66,0.82,0.94,1.04,0.0,0.46,25.0
-proposal neighbourhood,p2-dt15,1,random,2,True,clear,e^-rho,7500000.0,15,8.19,25.47,43.19,60.25,75.95,44.2,8.91,25.0
-proposal neighbourhood,p2-dt20,1,random,2,True,clear,e^-rho,7500000.0,20,9.92,32.77,58.72,83.4,107.41,97.7,10.87,25.0
-proposal neighbourhood,p2-dt5,1,random,2,True,clear,e^-rho,7500000.0,5,0.16,0.33,0.49,0.62,0.73,0.0,0.44,25.0
-permutation sweep,perm-dt10,1,permutation,3,True,clear,e^-rho,7500000.0,10,3.29,7.16,8.76,9.05,9.11,0.0,1.15,25.0
-permutation sweep,perm-dt15,1,permutation,3,True,clear,e^-rho,7500000.0,15,10.76,33.88,57.93,81.74,104.58,90.7,12.18,25.0
-permutation sweep,perm-dt20,1,permutation,3,True,clear,e^-rho,7500000.0,20,11.93,39.45,69.95,98.68,125.33,123.3,13.11,25.0
-permutation sweep,perm-dt5,1,permutation,3,True,clear,e^-rho,7500000.0,5,0.17,0.33,0.47,0.6,0.7,0.0,0.46,25.0
-permutation sweep,perm-exact-dt20,1,permutation,3,False,clear,e^-rho,6000000.0,20,9.89,32.11,55.52,77.66,98.41,74.6,10.86,25.0
-permutation sweep,perm-mu2,1,permutation,3,True,clear,e^-rho,2500000.0,20,0.16,0.31,0.47,0.58,0.58,0.0,0.46,15.0
-permutation sweep,perm-mu3,1,permutation,3,True,clear,e^-rho,3750000.0,20,0.23,0.41,0.58,0.71,0.71,0.0,0.48,15.0
-permutation sweep,perm-mu4,1,permutation,3,True,clear,e^-rho,5000000.0,20,3.35,9.11,13.77,16.17,16.17,1.3,2.57,15.0
-"stop rules, permutation sweep",c-def-m6-dt10,1,permutation,3,True,clear,e^-rho,6000000.0,10,0.18,0.35,0.51,0.64,0.76,0.0,0.46,25.0
-"stop rules, permutation sweep",c-def-m6-dt15,1,permutation,3,True,clear,e^-rho,6000000.0,15,4.21,11.69,18.02,21.98,24.24,1.6,2.71,25.0
-"stop rules, permutation sweep",c-def-m6-dt20,1,permutation,3,True,clear,e^-rho,6000000.0,20,7.49,24.33,42.31,59.5,76.82,49.5,8.32,25.0
-"stop rules, permutation sweep",c-def-m6-dt5,1,permutation,3,True,clear,e^-rho,6000000.0,5,0.17,0.33,0.48,0.62,0.73,0.0,0.46,25.0
-"stop rules, permutation sweep",c-w0.35-m6-dt10,1,permutation,3,True,clear,0.35,6000000.0,10,1.31,2.77,3.5,3.93,4.21,0.0,0.98,25.0
-"stop rules, permutation sweep",c-w0.35-m6-dt15,1,permutation,3,True,clear,0.35,6000000.0,15,7.57,22.99,38.49,53.29,67.54,35.3,8.5,25.0
-"stop rules, permutation sweep",c-w0.35-m6-dt5,1,permutation,3,True,clear,0.35,6000000.0,5,0.2,0.39,0.56,0.69,0.81,0.0,0.55,25.0
-"stop rules, permutation sweep",c-w1-m6-dt10,1,permutation,3,True,clear,1.0,6000000.0,10,7.12,18.0,27.97,38.4,48.18,16.4,8.59,25.0
-"stop rules, permutation sweep",c-w1-m6-dt15,1,permutation,3,True,clear,1.0,6000000.0,15,8.74,25.71,41.8,57.19,72.3,39.1,9.63,25.0
-"stop rules, permutation sweep",c-w1-m6-dt5,1,permutation,3,True,clear,1.0,6000000.0,5,2.19,4.56,6.8,9.39,11.86,1.1,3.56,25.0
-"stop rules, permutation sweep",r-w0.2-m6-dt10,1,permutation,3,True,random,0.2,6000000.0,10,4.2,10.89,17.81,24.8,31.26,7.4,5.41,25.0
-"stop rules, permutation sweep",r-w0.2-m6-dt15,1,permutation,3,True,random,0.2,6000000.0,15,7.64,22.99,38.13,52.97,67.44,36.5,8.64,25.0
-"stop rules, permutation sweep",r-w0.2-m6-dt5,1,permutation,3,True,random,0.2,6000000.0,5,0.65,1.11,1.53,1.98,2.34,0.0,1.62,25.0
-"stop rules, permutation sweep",r-w0.5-m6-dt10,1,permutation,3,True,random,0.5,6000000.0,10,6.53,16.56,26.3,36.06,45.37,15.0,8.17,25.0
-"stop rules, permutation sweep",r-w0.5-m6-dt15,1,permutation,3,True,random,0.5,6000000.0,15,8.14,24.79,40.43,56.19,71.12,39.1,9.45,25.0
-"stop rules, permutation sweep",r-w0.5-m6-dt5,1,permutation,3,True,random,0.5,6000000.0,5,2.28,4.61,7.04,9.43,11.85,1.0,4.83,25.0
-"stop rules, permutation sweep",r-w1-m6-dt10,1,permutation,3,True,random,1.0,6000000.0,10,7.67,19.3,29.92,40.31,51.15,18.5,9.61,25.0
-"stop rules, permutation sweep",r-w1-m6-dt15,1,permutation,3,True,random,1.0,6000000.0,15,8.85,26.26,42.96,59.31,74.73,43.3,9.95,25.0
-"stop rules, permutation sweep",r-w1-m6-dt5,1,permutation,3,True,random,1.0,6000000.0,5,4.44,9.12,13.83,18.4,23.09,3.6,8.42,25.0
-"stop rules, permutation sweep",xp-mu0,1,permutation,3,False,clear,e^-rho,0.0,20,0.17,0.33,0.5,0.62,0.62,0.0,0.46,15.0
-"stop rules, permutation sweep",xp-mu1,1,permutation,3,False,clear,e^-rho,1000000.0,20,0.42,0.83,1.06,1.23,1.23,0.0,0.61,15.0
-"stop rules, permutation sweep",xp-mu2,1,permutation,3,False,clear,e^-rho,2000000.0,20,2.14,6.24,9.84,13.01,13.01,2.3,2.4,15.0
-"stop rules, permutation sweep",xp-mu3,1,permutation,3,False,clear,e^-rho,3000000.0,20,4.2,12.65,20.63,27.59,27.59,10.6,4.54,15.0
-"stop rules, permutation sweep",xp-mu4,1,permutation,3,False,clear,e^-rho,4000000.0,20,6.07,18.81,31.48,42.18,42.18,24.7,6.6,15.0
-"stop rules, permutation sweep",xp-mu5,1,permutation,3,False,clear,e^-rho,5000000.0,20,8.01,25.02,42.33,57.08,57.08,48.1,8.64,15.0
-"stop rules, permutation sweep",xp-mu6,1,permutation,3,False,clear,e^-rho,6000000.0,20,9.89,32.11,55.52,75.06,75.06,84.1,10.84,15.0
-"random stop, permutation sweep",r-w1-m6-dt20,1,permutation,3,True,random,1.0,6000000.0,20,9.04,28.61,48.71,68.71,86.81,59.1,10.0,25.0
-"random stop, permutation sweep",r-w1-m6s2-dt10,2,permutation,3,True,random,1.0,6000000.0,10,7.84,19.83,30.77,41.66,52.58,19.4,9.68,25.0
-"random stop, permutation sweep",r-w1-m6s2-dt15,2,permutation,3,True,random,1.0,6000000.0,15,8.83,25.76,42.5,57.39,72.35,35.7,9.92,25.0
-"random stop, permutation sweep",r-w1-mu0,1,permutation,3,True,random,1.0,0.0,20,0.17,0.36,0.54,0.68,0.68,0.0,0.47,15.0
-"random stop, permutation sweep",r-w1-mu1,1,permutation,3,True,random,1.0,1000000.0,20,0.46,0.78,1.06,1.26,1.26,0.0,0.92,15.0
-"random stop, permutation sweep",r-w1-mu2,1,permutation,3,True,random,1.0,2000000.0,20,1.22,2.3,3.33,4.32,4.32,0.2,1.96,15.0
-"random stop, permutation sweep",r-w1-mu3,1,permutation,3,True,random,1.0,3000000.0,20,2.72,6.57,10.27,13.46,13.46,2.1,3.45,15.0
-"random stop, permutation sweep",r-w1-mu4,1,permutation,3,True,random,1.0,4000000.0,20,4.75,13.45,21.43,28.07,28.07,9.7,5.37,15.0
-"random stop, permutation sweep",r-w1-mu5,1,permutation,3,True,random,1.0,5000000.0,20,6.83,20.8,34.59,46.55,46.55,31.0,7.65,15.0
+experiment,run,seed,sweep,proposal_neighbor_order,direction_between,stop,on_stop,restart,mu_max,interval_mcs,mean_displacement_um_sqrt_t_1,mean_displacement_um_sqrt_t_2,mean_displacement_um_sqrt_t_3,mean_displacement_um_sqrt_t_4,mean_displacement_um_sqrt_t_5,M_slope_um2_per_min,speed_um_per_min,duration_min
+proposal neighbourhood,p1-dt10,1,random,1,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,10,0.24,0.43,0.59,0.72,0.84,0.0,0.44,25.0
+proposal neighbourhood,p1-dt15,1,random,1,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,15,7.04,21.86,37.53,52.71,67.07,35.7,7.84,25.0
+proposal neighbourhood,p1-dt20,1,random,1,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,20,8.9,29.56,52.63,74.35,95.62,77.8,10.03,25.0
+proposal neighbourhood,p1-dt5,1,random,1,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,5,0.16,0.33,0.48,0.62,0.74,0.0,0.43,25.0
+proposal neighbourhood,p2-dt10,1,random,2,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,10,0.39,0.66,0.82,0.94,1.04,0.0,0.46,25.0
+proposal neighbourhood,p2-dt15,1,random,2,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,15,8.19,25.47,43.19,60.25,75.95,44.2,8.91,25.0
+proposal neighbourhood,p2-dt20,1,random,2,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,20,9.92,32.77,58.72,83.4,107.41,97.7,10.87,25.0
+proposal neighbourhood,p2-dt5,1,random,2,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,5,0.16,0.33,0.49,0.62,0.73,0.0,0.44,25.0
+permutation sweep,perm-dt10,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,10,3.29,7.16,8.76,9.05,9.11,0.0,1.15,25.0
+permutation sweep,perm-dt15,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,15,10.76,33.88,57.93,81.74,104.58,90.7,12.18,25.0
+permutation sweep,perm-dt20,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,20,11.93,39.45,69.95,98.68,125.33,123.3,13.11,25.0
+permutation sweep,perm-dt5,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,7500000.0,5,0.17,0.33,0.47,0.6,0.7,0.0,0.46,25.0
+permutation sweep,perm-exact-dt20,1,permutation,3,exact centres,none,clear,e^-rho,6000000.0,20,9.89,32.11,55.52,77.66,98.41,74.6,10.86,25.0
+permutation sweep,perm-mu2,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,2500000.0,20,0.16,0.31,0.47,0.58,0.58,0.0,0.46,15.0
+permutation sweep,perm-mu3,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,3750000.0,20,0.23,0.41,0.58,0.71,0.71,0.0,0.48,15.0
+permutation sweep,perm-mu4,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,5000000.0,20,3.35,9.11,13.77,16.17,16.17,1.3,2.57,15.0
+"stop rules, permutation sweep",c-def-m6-dt10,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,6000000.0,10,0.18,0.35,0.51,0.64,0.76,0.0,0.46,25.0
+"stop rules, permutation sweep",c-def-m6-dt15,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,6000000.0,15,4.21,11.69,18.02,21.98,24.24,1.6,2.71,25.0
+"stop rules, permutation sweep",c-def-m6-dt20,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,6000000.0,20,7.49,24.33,42.31,59.5,76.82,49.5,8.32,25.0
+"stop rules, permutation sweep",c-def-m6-dt5,1,permutation,3,rounded centres,rounded displacement zero,clear,e^-rho,6000000.0,5,0.17,0.33,0.48,0.62,0.73,0.0,0.46,25.0
+"stop rules, permutation sweep",c-w0.35-m6-dt10,1,permutation,3,rounded centres,rounded displacement zero,clear,0.35,6000000.0,10,1.31,2.77,3.5,3.93,4.21,0.0,0.98,25.0
+"stop rules, permutation sweep",c-w0.35-m6-dt15,1,permutation,3,rounded centres,rounded displacement zero,clear,0.35,6000000.0,15,7.57,22.99,38.49,53.29,67.54,35.3,8.5,25.0
+"stop rules, permutation sweep",c-w0.35-m6-dt5,1,permutation,3,rounded centres,rounded displacement zero,clear,0.35,6000000.0,5,0.2,0.39,0.56,0.69,0.81,0.0,0.55,25.0
+"stop rules, permutation sweep",c-w1-m6-dt10,1,permutation,3,rounded centres,rounded displacement zero,clear,1.0,6000000.0,10,7.12,18.0,27.97,38.4,48.18,16.4,8.59,25.0
+"stop rules, permutation sweep",c-w1-m6-dt15,1,permutation,3,rounded centres,rounded displacement zero,clear,1.0,6000000.0,15,8.74,25.71,41.8,57.19,72.3,39.1,9.63,25.0
+"stop rules, permutation sweep",c-w1-m6-dt5,1,permutation,3,rounded centres,rounded displacement zero,clear,1.0,6000000.0,5,2.19,4.56,6.8,9.39,11.86,1.1,3.56,25.0
+"stop rules, permutation sweep",r-w0.2-m6-dt10,1,permutation,3,rounded centres,rounded displacement zero,random,0.2,6000000.0,10,4.2,10.89,17.81,24.8,31.26,7.4,5.41,25.0
+"stop rules, permutation sweep",r-w0.2-m6-dt15,1,permutation,3,rounded centres,rounded displacement zero,random,0.2,6000000.0,15,7.64,22.99,38.13,52.97,67.44,36.5,8.64,25.0
+"stop rules, permutation sweep",r-w0.2-m6-dt5,1,permutation,3,rounded centres,rounded displacement zero,random,0.2,6000000.0,5,0.65,1.11,1.53,1.98,2.34,0.0,1.62,25.0
+"stop rules, permutation sweep",r-w0.5-m6-dt10,1,permutation,3,rounded centres,rounded displacement zero,random,0.5,6000000.0,10,6.53,16.56,26.3,36.06,45.37,15.0,8.17,25.0
+"stop rules, permutation sweep",r-w0.5-m6-dt15,1,permutation,3,rounded centres,rounded displacement zero,random,0.5,6000000.0,15,8.14,24.79,40.43,56.19,71.12,39.1,9.45,25.0
+"stop rules, permutation sweep",r-w0.5-m6-dt5,1,permutation,3,rounded centres,rounded displacement zero,random,0.5,6000000.0,5,2.28,4.61,7.04,9.43,11.85,1.0,4.83,25.0
+"stop rules, permutation sweep",r-w1-m6-dt10,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,6000000.0,10,7.67,19.3,29.92,40.31,51.15,18.5,9.61,25.0
+"stop rules, permutation sweep",r-w1-m6-dt15,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,6000000.0,15,8.85,26.26,42.96,59.31,74.73,43.3,9.95,25.0
+"stop rules, permutation sweep",r-w1-m6-dt5,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,6000000.0,5,4.44,9.12,13.83,18.4,23.09,3.6,8.42,25.0
+"stop rules, permutation sweep",xp-mu0,1,permutation,3,exact centres,none,clear,e^-rho,0.0,20,0.17,0.33,0.5,0.62,0.62,0.0,0.46,15.0
+"stop rules, permutation sweep",xp-mu1,1,permutation,3,exact centres,none,clear,e^-rho,1000000.0,20,0.42,0.83,1.06,1.23,1.23,0.0,0.61,15.0
+"stop rules, permutation sweep",xp-mu2,1,permutation,3,exact centres,none,clear,e^-rho,2000000.0,20,2.14,6.24,9.84,13.01,13.01,2.3,2.4,15.0
+"stop rules, permutation sweep",xp-mu3,1,permutation,3,exact centres,none,clear,e^-rho,3000000.0,20,4.2,12.65,20.63,27.59,27.59,10.6,4.54,15.0
+"stop rules, permutation sweep",xp-mu4,1,permutation,3,exact centres,none,clear,e^-rho,4000000.0,20,6.07,18.81,31.48,42.18,42.18,24.7,6.6,15.0
+"stop rules, permutation sweep",xp-mu5,1,permutation,3,exact centres,none,clear,e^-rho,5000000.0,20,8.01,25.02,42.33,57.08,57.08,48.1,8.64,15.0
+"stop rules, permutation sweep",xp-mu6,1,permutation,3,exact centres,none,clear,e^-rho,6000000.0,20,9.89,32.11,55.52,75.06,75.06,84.1,10.84,15.0
+"random stop, permutation sweep",r-w1-m6-dt20,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,6000000.0,20,9.04,28.61,48.71,68.71,86.81,59.1,10.0,25.0
+"random stop, permutation sweep",r-w1-m6s2-dt10,2,permutation,3,rounded centres,rounded displacement zero,random,1.0,6000000.0,10,7.84,19.83,30.77,41.66,52.58,19.4,9.68,25.0
+"random stop, permutation sweep",r-w1-m6s2-dt15,2,permutation,3,rounded centres,rounded displacement zero,random,1.0,6000000.0,15,8.83,25.76,42.5,57.39,72.35,35.7,9.92,25.0
+"random stop, permutation sweep",r-w1-mu0,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,0.0,20,0.17,0.36,0.54,0.68,0.68,0.0,0.47,15.0
+"random stop, permutation sweep",r-w1-mu1,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,1000000.0,20,0.46,0.78,1.06,1.26,1.26,0.0,0.92,15.0
+"random stop, permutation sweep",r-w1-mu2,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,2000000.0,20,1.22,2.3,3.33,4.32,4.32,0.2,1.96,15.0
+"random stop, permutation sweep",r-w1-mu3,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,3000000.0,20,2.72,6.57,10.27,13.46,13.46,2.1,3.45,15.0
+"random stop, permutation sweep",r-w1-mu4,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,4000000.0,20,4.75,13.45,21.43,28.07,28.07,9.7,5.37,15.0
+"random stop, permutation sweep",r-w1-mu5,1,permutation,3,rounded centres,rounded displacement zero,random,1.0,5000000.0,20,6.83,20.8,34.59,46.55,46.55,31.0,7.65,15.0
+fast branch: stop threshold on exact displacements,betaround-dt10,1,permutation,3,exact centres (beta from rounded),rounded displacement zero,random,1.0,6000000.0,10,8.86,23.73,37.17,50.36,63.95,29.5,10.59,25.0
+fast branch: stop threshold on exact displacements,betaround-dt15,1,permutation,3,exact centres (beta from rounded),rounded displacement zero,random,1.0,6000000.0,15,9.56,28.18,45.56,62.6,79.51,47.3,10.53,25.0
+fast branch: stop threshold on exact displacements,betaround-dt20,1,permutation,3,exact centres (beta from rounded),rounded displacement zero,random,1.0,6000000.0,20,9.59,30.2,51.62,71.48,92.25,69.1,10.41,25.0
+fast branch: stop threshold on exact displacements,betaround-dt5,1,permutation,3,exact centres (beta from rounded),rounded displacement zero,random,1.0,6000000.0,5,5.12,10.92,16.69,22.21,28.08,5.5,8.89,25.0
+fast branch: stop threshold on exact displacements,stopround-dt10,1,permutation,3,exact centres,rounded displacement zero,random,1.0,6000000.0,10,10.82,29.71,47.16,64.22,80.32,46.3,12.29,25.0
+fast branch: stop threshold on exact displacements,stopround-dt15,1,permutation,3,exact centres,rounded displacement zero,random,1.0,6000000.0,15,10.36,31.66,52.07,71.01,90.07,60.9,11.44,25.0
+fast branch: stop threshold on exact displacements,stopround-dt20,1,permutation,3,exact centres,rounded displacement zero,random,1.0,6000000.0,20,10.07,32.47,55.74,77.56,98.71,75.1,10.92,25.0
+fast branch: stop threshold on exact displacements,stopround-dt5,1,permutation,3,exact centres,rounded displacement zero,random,1.0,6000000.0,5,9.84,22.45,34.27,46.2,57.98,23.3,13.11,25.0
+fast branch: stop threshold on exact displacements,t1.0r035-dt10,1,permutation,3,exact centres,displacement < 1.0 um,random,0.35,6000000.0,10,8.93,24.2,39.36,54.22,68.85,37.0,10.58,25.0
+fast branch: stop threshold on exact displacements,t1.0r035-dt15,1,permutation,3,exact centres,displacement < 1.0 um,random,0.35,6000000.0,15,9.98,30.49,49.9,68.04,86.72,57.2,11.06,25.0
+fast branch: stop threshold on exact displacements,t1.0r035-dt20,1,permutation,3,exact centres,displacement < 1.0 um,random,0.35,6000000.0,20,9.96,32.14,54.61,76.89,98.9,83.0,10.78,25.0
+fast branch: stop threshold on exact displacements,t1.0r035-dt5,1,permutation,3,exact centres,displacement < 1.0 um,random,0.35,6000000.0,5,0.7,1.08,1.44,1.69,1.92,0.0,2.23,25.0
+fast branch: stop threshold on exact displacements,t1.0r05-dt10,1,permutation,3,exact centres,displacement < 1.0 um,random,0.5,6000000.0,10,10.12,27.46,43.7,59.49,75.4,42.9,11.75,25.0
+fast branch: stop threshold on exact displacements,t1.0r05-dt15,1,permutation,3,exact centres,displacement < 1.0 um,random,0.5,6000000.0,15,10.26,30.82,51.17,69.39,87.21,54.8,11.27,25.0
+fast branch: stop threshold on exact displacements,t1.0r05-dt20,1,permutation,3,exact centres,displacement < 1.0 um,random,0.5,6000000.0,20,10.06,32.73,56.13,78.31,100.76,83.5,10.95,25.0
+fast branch: stop threshold on exact displacements,t1.0r05-dt5,1,permutation,3,exact centres,displacement < 1.0 um,random,0.5,6000000.0,5,1.28,2.29,3.08,4.08,4.99,0.2,3.71,25.0
+fast branch: stop threshold on exact displacements,t1.25r05-dt10,1,permutation,3,exact centres,displacement < 1.25 um,random,0.5,6000000.0,10,8.14,21.14,34.36,46.56,58.45,23.2,10.29,25.0
+fast branch: stop threshold on exact displacements,t1.25r05-dt15,1,permutation,3,exact centres,displacement < 1.25 um,random,0.5,6000000.0,15,9.85,29.36,48.98,66.26,84.68,51.4,11.09,25.0
+fast branch: stop threshold on exact displacements,t1.25r05-dt20,1,permutation,3,exact centres,displacement < 1.25 um,random,0.5,6000000.0,20,9.94,31.9,54.9,76.3,97.17,73.9,10.86,25.0
+fast branch: stop threshold on exact displacements,t1.25r05-dt5,1,permutation,3,exact centres,displacement < 1.25 um,random,0.5,6000000.0,5,1.15,1.81,2.4,2.98,3.48,0.0,3.54,25.0
+fast branch: stop threshold on exact displacements,t1.25r07-dt10,1,permutation,3,exact centres,displacement < 1.25 um,random,0.7,6000000.0,10,9.66,24.97,38.65,52.2,66.18,31.8,11.79,25.0
+fast branch: stop threshold on exact displacements,t1.25r07-dt15,1,permutation,3,exact centres,displacement < 1.25 um,random,0.7,6000000.0,15,10.25,30.51,49.95,69.09,87.01,56.9,11.4,25.0
+fast branch: stop threshold on exact displacements,t1.25r07-dt20,1,permutation,3,exact centres,displacement < 1.25 um,random,0.7,6000000.0,20,10.13,31.59,53.88,75.03,96.61,76.1,10.95,25.0
+fast branch: stop threshold on exact displacements,t1.25r07-dt5,1,permutation,3,exact centres,displacement < 1.25 um,random,0.7,6000000.0,5,2.22,4.11,6.05,8.09,10.18,0.7,5.8,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt10-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,10,4.58,11.31,18.39,25.73,32.67,8.3,7.57,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt10-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,10,4.5,11.01,18.19,24.94,31.51,7.4,7.45,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt15-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,15,9.24,27.34,44.97,60.72,77.9,44.8,10.59,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt15-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,15,9.13,26.9,44.39,60.99,77.08,43.3,10.61,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt20-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,20,9.78,31.06,53.46,75.15,95.94,74.4,10.77,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt20-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,20,9.82,31.16,52.69,72.8,93.57,67.7,10.74,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt5-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,5,1.18,1.83,2.39,3.02,3.56,0.1,3.57,25.0
+fast branch: stop threshold on exact displacements,t1.5r05-dt5-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,5,1.14,1.79,2.34,2.98,3.54,0.1,3.53,25.0
+fast branch: stop threshold on exact displacements,t1.5r07-dt10,1,permutation,3,exact centres,displacement < 1.5 um,random,0.7,6000000.0,10,8.01,19.99,30.83,41.46,51.77,18.6,11.01,25.0
+fast branch: stop threshold on exact displacements,t1.5r07-dt15,1,permutation,3,exact centres,displacement < 1.5 um,random,0.7,6000000.0,15,9.99,29.04,46.61,63.82,81.41,50.4,11.28,25.0
+fast branch: stop threshold on exact displacements,t1.5r07-dt20,1,permutation,3,exact centres,displacement < 1.5 um,random,0.7,6000000.0,20,10.04,31.81,53.38,74.52,96.75,79.9,11.02,25.0
+fast branch: stop threshold on exact displacements,t1.5r07-dt5,1,permutation,3,exact centres,displacement < 1.5 um,random,0.7,6000000.0,5,1.91,3.4,4.87,6.37,7.97,0.4,5.52,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt10-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,10,9.66,22.94,35.49,47.57,59.73,25.2,12.59,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt10-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,10,9.42,22.95,34.98,47.15,59.23,23.9,12.55,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt15-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,15,10.28,29.44,47.5,65.45,82.55,50.5,11.7,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt15-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,15,10.22,29.47,47.31,64.19,82.63,50.6,11.7,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt20-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,20,10.22,32.02,53.6,75.25,97.19,77.7,11.26,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt20-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,20,10.31,31.68,54.27,76.12,98.34,79.5,11.25,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt5-s2,2,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,5,4.01,7.87,11.66,15.33,19.29,2.4,9.43,25.0
+fast branch: stop threshold on exact displacements,t1.5r1-dt5-s3,3,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,5,3.95,7.84,11.74,15.65,19.66,2.6,9.37,25.0
+fast branch: stop threshold on exact displacements,t15-mu2,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,2000000.0,20,1.48,2.55,3.65,4.77,5.95,0.2,2.83,25.0
+fast branch: stop threshold on exact displacements,t15-mu3,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,3000000.0,20,3.73,8.39,12.95,17.33,21.62,3.0,4.96,25.0
+fast branch: stop threshold on exact displacements,t15-mu4,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,4000000.0,20,5.97,16.1,25.66,34.74,43.46,13.0,7.04,25.0
+fast branch: stop threshold on exact displacements,t15r05-dt10,1,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,10,4.55,11.14,17.94,24.55,31.21,7.2,7.41,25.0
+fast branch: stop threshold on exact displacements,t15r05-dt15,1,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,15,9.28,27.12,44.96,61.08,77.21,41.5,10.61,25.0
+fast branch: stop threshold on exact displacements,t15r05-dt20,1,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,20,9.76,31.38,52.93,72.8,92.98,67.2,10.75,25.0
+fast branch: stop threshold on exact displacements,t15r05-dt5,1,permutation,3,exact centres,displacement < 1.5 um,random,0.5,6000000.0,5,1.14,1.78,2.38,2.93,3.48,0.1,3.53,25.0
+fast branch: stop threshold on exact displacements,thresh1.0-dt10,1,permutation,3,exact centres,displacement < 1.0 um,random,1.0,6000000.0,10,10.62,28.22,45.01,60.7,76.56,41.3,12.44,25.0
+fast branch: stop threshold on exact displacements,thresh1.0-dt15,1,permutation,3,exact centres,displacement < 1.0 um,random,1.0,6000000.0,15,10.43,31.47,51.73,71.79,90.34,63.0,11.57,25.0
+fast branch: stop threshold on exact displacements,thresh1.0-dt20,1,permutation,3,exact centres,displacement < 1.0 um,random,1.0,6000000.0,20,10.18,32.72,55.65,77.43,99.44,81.4,11.07,25.0
+fast branch: stop threshold on exact displacements,thresh1.0-dt5,1,permutation,3,exact centres,displacement < 1.0 um,random,1.0,6000000.0,5,6.87,14.73,22.22,29.78,36.84,8.7,11.74,25.0
+fast branch: stop threshold on exact displacements,thresh1.5-dt10,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,10,9.46,22.46,35.37,48.12,60.78,26.5,12.56,25.0
+fast branch: stop threshold on exact displacements,thresh1.5-dt15,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,15,10.23,29.42,47.55,64.42,81.87,49.4,11.69,25.0
+fast branch: stop threshold on exact displacements,thresh1.5-dt20,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,20,10.34,32.61,55.13,75.73,95.02,66.2,11.23,25.0
+fast branch: stop threshold on exact displacements,thresh1.5-dt5,1,permutation,3,exact centres,displacement < 1.5 um,random,1.0,6000000.0,5,3.86,7.94,11.69,15.62,19.36,2.5,9.35,25.0
+fast branch: stop threshold on exact displacements,thresh2.0-dt10,1,permutation,3,exact centres,displacement < 2.0 um,random,1.0,6000000.0,10,7.79,16.76,25.79,34.64,42.97,12.1,12.71,25.0
+fast branch: stop threshold on exact displacements,thresh2.0-dt15,1,permutation,3,exact centres,displacement < 2.0 um,random,1.0,6000000.0,15,9.77,25.98,40.79,55.39,69.84,35.7,11.84,25.0
+fast branch: stop threshold on exact displacements,thresh2.0-dt20,1,permutation,3,exact centres,displacement < 2.0 um,random,1.0,6000000.0,20,10.37,30.92,51.17,70.32,89.51,61.2,11.48,25.0
+fast branch: stop threshold on exact displacements,thresh2.0-dt5,1,permutation,3,exact centres,displacement < 2.0 um,random,1.0,6000000.0,5,3.3,6.4,9.47,12.57,15.65,1.7,8.72,25.0
+fast branch: stop threshold on exact displacements,thresh2.5-dt10,1,permutation,3,exact centres,displacement < 2.5 um,random,1.0,6000000.0,10,6.65,13.53,20.35,26.93,33.89,7.9,12.9,25.0
+fast branch: stop threshold on exact displacements,thresh2.5-dt15,1,permutation,3,exact centres,displacement < 2.5 um,random,1.0,6000000.0,15,9.19,22.21,34.09,46.48,58.11,24.2,12.01,25.0
+fast branch: stop threshold on exact displacements,thresh2.5-dt20,1,permutation,3,exact centres,displacement < 2.5 um,random,1.0,6000000.0,20,10.24,28.56,45.51,62.4,79.15,45.5,11.71,25.0
+fast branch: stop threshold on exact displacements,thresh2.5-dt5,1,permutation,3,exact centres,displacement < 2.5 um,random,1.0,6000000.0,5,3.22,6.21,9.07,12.1,14.92,1.4,8.63,25.0
