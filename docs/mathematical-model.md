@@ -689,7 +689,9 @@ eq. 2) **[P]**:
   `lattice_positions: true` the displacement is measured between centres rounded to
   the nearest site, as a program that stores positions as integers would; short
   periods then give coarse, often zero, displacements **[A]** (with exact centres a
-  displacement is never exactly zero). What a zero displacement does is `on_stop`:
+  displacement is never exactly zero). With `min_displacement: m`, a displacement
+  shorter than m sites counts as zero: the cell has stopped **[A]**. What a zero
+  displacement does is `on_stop`:
   `clear` (the default) leaves the cell without a target direction (no bias) until an
   update measures a displacement again, `keep` keeps direction and μ, and `random`
   draws a new direction uniformly, as Artistoo's re-implementation of this rule does

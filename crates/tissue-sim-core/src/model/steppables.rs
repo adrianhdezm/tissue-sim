@@ -132,6 +132,8 @@ pub(crate) struct Persist {
     pub lattice_positions: [bool; CellType::MAX],
     /// What a zero displacement does, and μ / μ_max at a restart, per type.
     pub on_stop: [(crate::motility::OnStop, Option<f64>); CellType::MAX],
+    /// Displacements shorter than this count as zero, per type.
+    pub min_displacement: [f64; CellType::MAX],
     /// Whether the lattice is 3D (2D directions stay in the xy plane).
     pub three_d: bool,
 }
@@ -210,8 +212,9 @@ impl Persist {
             let (on_stop, restart) = self.on_stop[editor.cells().cell_type(id).index()];
             // μ / μ_max of a restart: by default that of a right-angle turn.
             let restart = restart.unwrap_or_else(|| libm::exp(-rho));
-            if norm == 0.0 {
-                // No displacement (only possible with `lattice_positions`).
+            let min = self.min_displacement[editor.cells().cell_type(id).index()];
+            if norm == 0.0 || norm < min {
+                // No displacement (with exact centres, only below `min_displacement`).
                 match on_stop {
                     crate::motility::OnStop::Clear => h.direction = [0.0; 3],
                     crate::motility::OnStop::Keep => {}

@@ -25,7 +25,8 @@
 //!   `lattice_positions: true` the displacement is measured between centres rounded to
 //!   the nearest site, as a program that stores positions as integers would: short
 //!   periods then give coarse, often zero, displacements. (With exact centres a
-//!   displacement is never exactly zero.)
+//!   displacement is never exactly zero.) With `min_displacement: d`, a displacement
+//!   shorter than d sites counts as zero: the cell has stopped, and `on_stop` applies.
 
 use serde::{Deserialize, Serialize};
 
@@ -58,8 +59,12 @@ pub struct PersistenceRule {
     /// update. `false` (the default): exact centres.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lattice_positions: bool,
-    /// What an update whose displacement is zero does (possible only with
-    /// `lattice_positions`): `clear` (the default) leaves the cell without a target
+    /// A displacement shorter than this (in sites) counts as zero: the cell has
+    /// stopped, and `on_stop` applies. `0` (the default): only a zero displacement.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub min_displacement: f64,
+    /// What an update whose displacement is zero (or shorter than `min_displacement`)
+    /// does: `clear` (the default) leaves the cell without a target
     /// direction until a later update measures a displacement, `keep` keeps direction
     /// and μ, `random` draws a new direction uniformly (as Artistoo's re-implementation
     /// of this rule does) with μ = `restart` · μ_max.
@@ -85,6 +90,10 @@ pub enum OnStop {
     Random,
 }
 
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
+}
+
 fn is_default_stop(s: &OnStop) -> bool {
     *s == OnStop::Clear
 }
@@ -98,6 +107,7 @@ impl Default for PersistenceRule {
             rho: 0.0,
             retractions: false,
             lattice_positions: false,
+            min_displacement: 0.0,
             on_stop: OnStop::Clear,
             restart: None,
         }
@@ -125,6 +135,10 @@ impl PersistenceRule {
         }
         crate::biology::finite_non_negative(&format!("{at}.mu_max"), self.mu_max)?;
         crate::biology::finite_non_negative(&format!("{at}.rho"), self.rho)?;
+        crate::biology::finite_non_negative(
+            &format!("{at}.min_displacement"),
+            self.min_displacement,
+        )?;
         if let Some(r) = self.restart
             && !(r.is_finite() && (0.0..=1.0).contains(&r))
         {

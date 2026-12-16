@@ -5,11 +5,14 @@ substitutions (each must match once), so that a variant differs from the default
 where the paper says:
 
 * `dt{5,10,15}`: the target direction is renewed every 5, 10 or 15 s (Fig. 2A).
-* `exact-dt{5,10,15,20}`: the same with exact centres (the alternative model, for
+* `exact-dt{5,10,15,20}`: the same with no stop threshold (exact centres alone, for
   comparison).
+* `rounded-dt{5,10,15,20}`: the same with displacements between rounded centres and no
+  threshold (the previous default, for comparison).
 * `rods1000`, `rods0`: 1000 rods with 195 DCs and μ_max = 4.5 × 10⁶, no rods with 220
   DCs and μ_max = 4 × 10⁶ (Fig. 3, legend).
-* `exact-mu{0..6}`: exact centres and the paper's μ_max = 0, 1, …, 6 × 10⁶ (Fig. 4B, C).
+* `exact-mu{0..6}`, `rounded-mu{0..6}`: the two comparison models at the paper's
+  μ_max = 0, 1, …, 6 × 10⁶ (Fig. 4B, C).
 * `mu{0..6}`: μ_max = 0, 1, …, 6 × 10⁶ (Fig. 4B, C).
 * `surface{8000..24000}`: DC target surface 8000 to 24 000 in steps of 2000 (Fig. 4D, E).
 
@@ -38,7 +41,10 @@ def main():
     for old in OUT.glob("*.yaml"):
         old.unlink()
     mu = "      mu_max: 6000000.0\n"
-    lattice = ("      lattice_positions: true       # [A] displacements between centres rounded to sites\n"
+    stop = ("      min_displacement: 1.5         # [F] a cell that moved < 1.5 µm in Δt has stopped\n"
+            "      on_stop: random               # [A] a stopped cell takes a random direction\n"
+            "      restart: 1.0                  # [A] … at full μ_max (as Artistoo's re-implementation)\n")
+    rounded = ("      lattice_positions: true       # [A] displacements between centres rounded to sites\n"
                "      on_stop: random               # [A] a cell that did not move takes a random direction\n"
                "      restart: 1.0                  # [A] … at full μ_max (as Artistoo's re-implementation)\n")
     scale = 1.0
@@ -46,10 +52,11 @@ def main():
         variant(f"dt{dt}", f"target direction renewed every {dt} s (Fig. 2A).",
                 [("      interval_mcs: 20\n", f"      interval_mcs: {dt}\n")])
     for dt in (5, 10, 15, 20):
-        subs = [(lattice, "")]
-        if dt != 20:
-            subs.append(("      interval_mcs: 20\n", f"      interval_mcs: {dt}\n"))
-        variant(f"exact-dt{dt}", f"exact centres, dt = {dt} s (Fig. 2A, comparison).", subs)
+        interval = [("      interval_mcs: 20\n", f"      interval_mcs: {dt}\n")] if dt != 20 else []
+        variant(f"exact-dt{dt}", f"exact centres, no stop rule, dt = {dt} s (Fig. 2A, comparison).",
+                [(stop, "")] + interval)
+        variant(f"rounded-dt{dt}", f"rounded centres, dt = {dt} s (Fig. 2A, the previous default).",
+                [(stop, rounded)] + interval)
     for rods, dcs, paper_mu in ((1000, 195, 4.5e6), (0, 220, 4.0e6)):
         rod_line = "      rods: {type: rn, count: 3000, radius: 1.0, length: 20.0}   # [P] the RN\n"
         new_rods = (f"      rods: {{type: rn, count: {rods}, radius: 1.0, length: 20.0}}   # [P] Fig. 3\n"
@@ -61,8 +68,11 @@ def main():
             (mu, f"      mu_max: {paper_mu * scale:.1f}             # [P] Fig. 3\n"),
         ])
     for k in range(7):
-        variant(f"exact-mu{k}", f"exact centres and mu_max = {k} x 10^6 (Fig. 4B, C).",
-                [(lattice, ""), (mu, f"      mu_max: {k * 1e6:.1f}             # [P] Fig. 4B\n")])
+        line = (mu, f"      mu_max: {k * 1e6:.1f}             # [P] Fig. 4B\n")
+        variant(f"exact-mu{k}", f"exact centres, no stop rule, mu_max = {k} x 10^6 (Fig. 4B, C).",
+                [(stop, ""), line])
+        variant(f"rounded-mu{k}", f"rounded centres, mu_max = {k} x 10^6 (Fig. 4B, C).",
+                [(stop, rounded), line])
     for k in range(7):
         variant(f"mu{k}", f"mu_max = {k} x 10^6 (Fig. 4B, C).",
                 [(mu, f"      mu_max: {k * 1e6 * scale:.1f}             # [P] Fig. 4B\n")])

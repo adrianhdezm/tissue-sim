@@ -46,6 +46,7 @@ fn lymph_node(seed: u64, mu_max: f64) -> SimulationConfig {
             rho: 3.0,
             retractions: false,
             lattice_positions: false,
+            min_displacement: 0.0,
             on_stop: crate::motility::OnStop::Clear,
             restart: None,
         }],
@@ -240,6 +241,60 @@ fn lattice_positions_measure_rounded_displacements() {
     }
     assert!(zero < ids.len());
     sim.verify_invariants().unwrap();
+}
+
+#[test]
+fn displacements_below_min_displacement_count_as_stops() {
+    let mut c = lymph_node(9, 4.0);
+    c.persistence[0].min_displacement = 0.3;
+    c.persistence[0].on_stop = crate::motility::OnStop::Random;
+    c.persistence[0].restart = Some(0.6);
+    let mut sim = Simulation::new(c.clone()).unwrap();
+    let t = sim.types().id("t_cell").unwrap();
+    let ids: Vec<CellId> = sim
+        .cells()
+        .ids()
+        .filter(|&i| sim.cells().cell_type(i) == t)
+        .collect();
+    let start: Vec<_> = ids
+        .iter()
+        .map(|&i| (sim.cell_centre(i).unwrap(), sim.heading(i).unwrap()))
+        .collect();
+    sim.run(10);
+    let (mut short, mut long) = (0, 0);
+    for (&i, (p, (d0, _))) in ids.iter().zip(&start) {
+        let v = vector(*p, sim.cell_centre(i).unwrap(), 30.0);
+        let norm = dot(v, v).sqrt();
+        let (d, mu) = sim.heading(i).unwrap();
+        if norm < 0.3 {
+            // A stop: a new random direction at the restart strength.
+            short += 1;
+            assert!((mu - 0.6 * 4.0).abs() < 1e-12);
+            assert!((dot(d, d) - 1.0).abs() < 1e-9);
+            assert!(d.iter().zip(&v).any(|(a, b)| (a - b / norm).abs() > 1e-9));
+        } else {
+            // Renewed from the exact displacement, as without a threshold.
+            long += 1;
+            for a in 0..3 {
+                assert!((d[a] - v[a] / norm).abs() < 1e-12);
+            }
+            let expected = 4.0 * (-3.0 * (1.0 - dot(d, *d0))).exp();
+            assert!((mu - expected).abs() < 1e-12);
+        }
+    }
+    assert!(short > 0 && long > 0, "{short} short, {long} long");
+    sim.verify_invariants().unwrap();
+    let project = crate::Project {
+        name: "threshold".into(),
+        simulation: c.clone(),
+        ..Default::default()
+    };
+    assert_eq!(
+        crate::Project::from_yaml(&project.to_yaml()).unwrap(),
+        project
+    );
+    c.persistence[0].min_displacement = -1.0;
+    assert!(c.validate().is_err());
 }
 
 #[test]

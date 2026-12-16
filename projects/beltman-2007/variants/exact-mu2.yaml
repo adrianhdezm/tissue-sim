@@ -1,4 +1,4 @@
-# Variant `exact-mu2` of beltman-2007.yaml: exact centres and mu_max = 2 x 10^6 (Fig. 4B, C).
+# Variant `exact-mu2` of beltman-2007.yaml: exact centres, no stop rule, mu_max = 2 x 10^6 (Fig. 4B, C).
 # Written by docs/case-studies/beltman-2007/make_variants.py.
 # TissueSim project
 #
@@ -9,7 +9,7 @@
 #
 # Units: 1 site = 1 µm (a site is 1 µm³), 1 MCS = 1 s. Measurements start after 400 MCS
 # (the paper's time 00:00). Provenance of each value: [P] the paper, [A] chosen here
-# where the paper is silent, [C] corrected (see the case study).
+# where the paper is silent, [C] corrected, [F] fitted to Fig. 2A (see the case study).
 version: 1
 name: beltman-2007-exact-mu2
 description: >-

@@ -9,7 +9,7 @@
 #
 # Units: 1 site = 1 µm (a site is 1 µm³), 1 MCS = 1 s. Measurements start after 400 MCS
 # (the paper's time 00:00). Provenance of each value: [P] the paper, [A] chosen here
-# where the paper is silent, [C] corrected (see the case study).
+# where the paper is silent, [C] corrected, [F] fitted to Fig. 2A (see the case study).
 version: 1
 name: beltman-2007-mu1
 description: >-
@@ -53,8 +53,8 @@ simulation:
       interval_mcs: 20
       rho: 3.0
       retractions: true             # [A] retractions are biased too; see the case study
-      lattice_positions: true       # [A] displacements between centres rounded to sites
-      on_stop: random               # [A] a cell that did not move takes a random direction
+      min_displacement: 1.5         # [F] a cell that moved < 1.5 µm in Δt has stopped
+      on_stop: random               # [A] a stopped cell takes a random direction
       restart: 1.0                  # [A] … at full μ_max (as Artistoo's re-implementation)
   frozen_types: [rn]                # [P] "a static network"
 protocol:

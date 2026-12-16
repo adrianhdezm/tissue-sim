@@ -480,12 +480,14 @@ impl Model {
             let mut rules = [None; CellType::MAX];
             let mut lattice_positions = [false; CellType::MAX];
             let mut on_stop = [(crate::motility::OnStop::Clear, None); CellType::MAX];
+            let mut min_displacement = [0.0; CellType::MAX];
             for r in &sim.persistence {
                 let t = ty(&r.cell_type).index();
                 motile[t] = true;
                 retract[t] = r.retractions;
                 lattice_positions[t] = r.lattice_positions;
                 on_stop[t] = (r.on_stop, r.restart);
+                min_displacement[t] = r.min_displacement;
                 rules[t] = Some((r.mu_max, r.interval_mcs as u64, r.rho));
             }
             terms.push(Term::Persistence {
@@ -496,6 +498,7 @@ impl Model {
                 rules,
                 lattice_positions,
                 on_stop,
+                min_displacement,
                 three_d: sim.is_3d(),
             })));
         }
