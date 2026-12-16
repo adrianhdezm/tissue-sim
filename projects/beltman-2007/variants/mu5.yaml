@@ -1,4 +1,4 @@
-# Variant `mu5` of beltman-2007.yaml: mu_max = 5 x 10^6 (Fig. 4B, C).
+# Variant `mu5` of beltman-2007.yaml: mu_max = 5 x 10^6 in the paper's units (Fig. 4B, C).
 # Written by docs/case-studies/beltman-2007/make_variants.py.
 # TissueSim project
 #
@@ -46,12 +46,13 @@ simulation:
     lambda: 0.0
     target: {t_cell: 0.0, dc: 12000.0, rn: 0.0}
     lambda_by_type: {dc: 600.0}
-  persistence:                      # [P] eq. 2: μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3
+  persistence:                      # [P] eq. 2: Δt = 20 s, ρ = 3
     - type: t_cell
-      mu_max: 5000000.0
+      mu_max: 6250000.0             # [A] the paper's 5 x 10^6, calibrated
       interval_mcs: 20
       rho: 3.0
       retractions: true             # [A] retractions are biased too; see the case study
+      lattice_positions: true       # [A] displacements between centres rounded to sites
   frozen_types: [rn]                # [P] "a static network"
 protocol:
   simulation_mcs: 2800              # [A] 400 s of growth, then 40 min (Fig. 5 uses 20–40 min)

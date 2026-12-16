@@ -1,4 +1,4 @@
-# Variant `lattice-dt15` of beltman-2007.yaml: centres rounded to sites for the direction update, dt = 15 s (Fig. 2A).
+# Variant `exact-dt15` of beltman-2007.yaml: exact centres and the paper's mu_max = 6e6, dt = 15 s (Fig. 2A, comparison).
 # Written by docs/case-studies/beltman-2007/make_variants.py.
 # TissueSim project
 #
@@ -11,7 +11,7 @@
 # (the paper's time 00:00). Provenance of each value: [P] the paper, [A] chosen here
 # where the paper is silent, [C] corrected (see the case study).
 version: 1
-name: beltman-2007-lattice-dt15
+name: beltman-2007-exact-dt15
 description: >-
   T cells (persistent motility) and dendritic cells (large target surface) among a
   static reticular network of 3000 rods in a 100 µm periodic cube.
@@ -46,13 +46,12 @@ simulation:
     lambda: 0.0
     target: {t_cell: 0.0, dc: 12000.0, rn: 0.0}
     lambda_by_type: {dc: 600.0}
-  persistence:                      # [P] eq. 2: μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3
+  persistence:                      # [P] eq. 2: Δt = 20 s, ρ = 3
     - type: t_cell
-      mu_max: 6000000.0
+      mu_max: 6000000.0             # [P]
       interval_mcs: 15
       rho: 3.0
       retractions: true             # [A] retractions are biased too; see the case study
-      lattice_positions: true       # [A] Fig. 2A experiment
   frozen_types: [rn]                # [P] "a static network"
 protocol:
   simulation_mcs: 2800              # [A] 400 s of growth, then 40 min (Fig. 5 uses 20–40 min)

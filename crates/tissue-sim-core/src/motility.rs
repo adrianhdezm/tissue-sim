@@ -21,10 +21,11 @@
 //!   period (centre now minus centre at the last update, minimum image) becomes the new
 //!   target direction, and μ = μ_max·exp(−ρ(1 − cos β)), with β the angle between that
 //!   displacement and the previous target direction. A cell whose displacement is zero
-//!   keeps its direction and μ. With `lattice_positions: true` the displacement is
-//!   measured between centres rounded to the nearest site, as a program that stores
-//!   positions as integers would: short periods then give coarse, often zero,
-//!   displacements.
+//!   has no target direction (no bias) until its next update. With
+//!   `lattice_positions: true` the displacement is measured between centres rounded to
+//!   the nearest site, as a program that stores positions as integers would: short
+//!   periods then give coarse, often zero, displacements. (With exact centres a
+//!   displacement is never exactly zero.)
 
 use serde::{Deserialize, Serialize};
 
@@ -53,8 +54,8 @@ pub struct PersistenceRule {
     pub retractions: bool,
     /// Whether the displacement that renews the target direction is measured between
     /// centres rounded to the nearest site (integer positions) instead of exact centres.
-    /// A cell whose rounded displacement is zero keeps its direction and μ. `false`
-    /// (the default): exact centres.
+    /// A cell whose rounded displacement is zero has no target direction until its next
+    /// update. `false` (the default): exact centres.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lattice_positions: bool,
 }

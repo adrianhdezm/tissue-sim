@@ -686,10 +686,12 @@ eq. 2) **[P]**:
 * every `interval_mcs` (Δt) MCS, the cell's displacement v over the period (its centre
   now minus its centre at the last update, minimum image) becomes d = v/|v|, and
   μ = μ_max·exp(−ρ(1 − cos β)), β the angle between v and the previous d **[P]**. A cell
-  whose displacement is zero keeps d and μ **[A]**. With `lattice_positions: true` the
+  whose displacement is zero has no target direction (no bias) until its next update
+  **[A]**; with exact centres this never happens. With `lattice_positions: true` the
   displacement is measured between centres rounded to the nearest site, as a program
   that stores positions as integers would; short periods then give coarse, often zero,
-  displacements **[A]**. Cells born later (division) start like the
+  displacements, and a cell that stops loses its direction **[A]**. This is what gives
+  the switch with Δt of Beltman et al.'s Fig. 2A (see the case study). Cells born later (division) start like the
   cells at t = 0.
 
 The term is not the gradient of a potential, so it has no share in the full H (like

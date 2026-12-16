@@ -222,9 +222,9 @@ fn lattice_positions_measure_rounded_displacements() {
         let norm = dot(v, v).sqrt();
         let (d, mu) = sim.heading(i).unwrap();
         if norm == 0.0 {
-            // No rounded displacement: direction and μ kept.
+            // No rounded displacement: no direction until the next update.
             zero += 1;
-            assert_eq!(d, *d0);
+            assert_eq!(d, [0.0; 3]);
             continue;
         }
         let u = v.map(|x| x / norm);

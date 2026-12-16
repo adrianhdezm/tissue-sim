@@ -206,7 +206,9 @@ impl Persist {
             h.last = now;
             let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             if norm == 0.0 {
-                // No displacement: the cell keeps its direction and μ.
+                // No displacement (only possible with `lattice_positions`): no target
+                // direction, and so no bias, until the next update.
+                h.direction = [0.0; 3];
                 continue;
             }
             let v = v.map(|x| x / norm);
