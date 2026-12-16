@@ -226,11 +226,20 @@ def fig4(data, out, summary):
                 xs.append(float(name.replace("surface", "")))
             for k in cols:
                 cols[k].append(mean_value(runs, CONTACTS, k)[0])
+        exact = None
+        if sweep == "velocity":
+            ex = [load(data, f"exact-mu{k}") for k in range(7)]
+            if all(ex):
+                exact = ([mean_value(r, "motility", "mean_speed_um_per_min")[0] for r in ex],
+                         {k: [mean_value(r, CONTACTS, k)[0] for r in ex] for k in cols})
         for col, who in enumerate(["dc", "t"]):
             ax = axes[row, col]
             if xs:
                 ax.plot(xs, cols[f"{who}_total_per_h"], "C0--v", label="total (TissueSim)")
                 ax.plot(xs, cols[f"{who}_unique_per_h"], "C0-o", label="unique (TissueSim)")
+            if exact:
+                ax.plot(exact[0], exact[1][f"{who}_total_per_h"], "C1--v", ms=4, label="total (exact centres)")
+                ax.plot(exact[0], exact[1][f"{who}_unique_per_h"], "C1-o", ms=4, label="unique (exact centres)")
             ax.plot(ref[xkey], ref[f"{who}_total"], "kv", mfc="white", ls="none", label="total (paper)")
             ax.plot(ref[xkey], ref[f"{who}_unique"], "ko", mfc="white", ls="none", label="unique (paper)")
             ax.set_xlabel("mean T cell velocity (µm/min)" if sweep == "velocity" else "DC target surface")

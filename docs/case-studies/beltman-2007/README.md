@@ -13,32 +13,54 @@ clock, predicts small turbulent T cell streams, and estimates scanning rates.
 
 ## Summary
 
-The model reproduces the paper's mechanism and most of its numbers, with one modelling
-choice the paper leaves open (whether retractions are biased too) settled by
-experiment, and one panel (the switch with Δt in Fig. 2A) reproduced only in shape by a
-variant. In the default model, as in the paper:
+The reproduction rests on two models that differ in one implementation detail the
+paper does not give: whether a cell's displacement, which renews its target direction,
+is measured between exact centres of mass or between centres rounded to lattice sites.
+
+* **The default model** (`beltman-2007.yaml`) rounds the centres and calibrates μ_max
+  to the paper's T cell speed, as the paper itself does ("we use the directional
+  propensity of T cells to adjust the average velocity of T cells to realistic
+  values"). It reproduces Fig. 2A, including the switch with Δt: cells stay put for
+  Δt = 5 and 10 s and walk persistently for Δt = 15 and 20 s, with M = 48 and
+  97 µm²/min (paper 55 and 102) and mean displacements at 25 min of 77 and 107 µm
+  (paper 82 and 108). Speed 10.9 µm/min (paper ≈ 11), persistence 2.3 min (paper ≈ 2).
+* **Exact centres at the paper's μ_max** (`exact-*` variants) reproduce the smooth rise
+  of T cell speed with μ_max of Fig. 4B, C (0.4, 0.5, 2.1, 4.0, 5.7, 7.5, 9.4 µm/min
+  against 0.4, 0.6, 2.3, 4.5, 6.5, 8.8, 11) but have no switch with Δt (M rises
+  smoothly from 30 to 63 µm²/min between Δt = 5 and 20 s).
+
+In both, as in the paper:
 
 * T cells walk persistently for about 2 minutes and randomly beyond (Fig. 2A, C), with
-  velocity fluctuations of 3–17 µm/min over 10-s steps and no periodicity (Fig. 5).
+  large velocity fluctuations over 10-s steps (2–21 µm/min, 5th–95th percentile) and
+  no periodicity (Fig. 5).
 * They form small, turbulent streams in the default network, which become global bulk
-  motion without the network (Fig. 3, all three densities).
-* T cell speed rises with μ_max along the paper's curve, from 0.4 µm/min at μ = 0 to
-  9.5 µm/min (paper: 11) at 6 × 10⁶, with the same threshold between 1 and 2 × 10⁶.
-* Contacts with DCs last 1.26 min on average (paper 1.3), with the paper's hump at
-  80–100 s; DCs scan T cells and T cells scan DCs at the paper's rates within about
-  10–20 %, and the rates grow with the DC surface as in Fig. 4D, E.
+  motion without the network (Fig. 3, all three densities, within a few degrees).
+* Contacts with DCs last about 1.1–1.3 min (paper 1.3; 1.96 min for those longer than
+  a minute, paper 1.9), with the paper's hump in the duration histogram, and the
+  scanning rates follow the paper's against T cell speed (Fig. 4B, C).
+* A DC with three times a sphere's surface touches 78 T cells at a time over 40 % of
+  its surface (paper: 75 and about 40 %).
 
-| Figure | Result |
-|---|---|
-| Fig. 1 (snapshots) | Reproduced qualitatively: [fig1.png](figures/fig1.png) |
-| Fig. 2A (displacement against √t, Δt) | Δt = 20 s: M ≈ 64 µm²/min against 102, 88 µm at 25 min against 108. The switch between Δt = 10 and 15 s is absent from the default model and appears, at 0.4–0.6 of the paper's magnitude, when displacements are measured between centres rounded to sites |
-| Fig. 2C (tracks) | Reproduced qualitatively |
-| Fig. 3 (streams) | Reproduced for 3000, 1000 and no rods once the streams are in steady state |
-| Fig. 4A (contact durations) | Reproduced (mean 1.26 min against 1.3, hump at 80–100 s) |
-| Fig. 4B, C (scanning against speed) | Speeds within 15 %; scanning rates within about 15 % at speeds above 4 µm/min; at μ ≈ 0 unique contacts are too many (DC tentacles) |
-| Fig. 4D, E (scanning against DC surface) | Reproduced within about 10 % up to the default surface; above it the rates grow faster than the paper's (total 1.5 times, unique 1.2 times the paper's at 24 000) |
-| Fig. 5 (velocity fluctuations) | Reproduced qualitatively: [fig5.png](figures/fig5.png) |
-| Text: DC with three times a sphere's surface | 77 T cells touching a DC at a time (paper 75), 39 % of its surface (paper 40 %) |
+No single model reproduces both Fig. 2A and the speed–μ curve of Fig. 4B. With rounded
+centres a slow cell's displacements round to zero, it loses its direction and stays
+slow; the trapped state is absorbing, so the speed switches with μ_max as it does with
+Δt. The paper's two figures together imply trapped cells that escape at an
+intermediate rate (its slow curves of Fig. 2A fit a mixture with about a fifth of the
+cells still fast), through a detail that the text does not give; the rules tried for it
+are listed below.
+
+| Figure | Default model (rounded centres) | Exact centres, paper's μ_max |
+|---|---|---|
+| Fig. 1 (snapshots) | Reproduced qualitatively ([fig1.png](figures/fig1.png)) | – |
+| Fig. 2A (displacement, Δt) | **Reproduced, switch included**; the slow curves (Δt ≤ 10 s) lie at 1 µm, the paper's at 20–24 µm | Smooth in Δt, no switch; Δt = 20 s: M 63, 87 µm at 25 min |
+| Fig. 2C (tracks) | Reproduced qualitatively | – |
+| Fig. 3 (streams) | Reproduced for 3000, 1000 and no rods in steady state | Reproduced likewise |
+| Fig. 4A (contact durations) | Mean 1.11 min (paper 1.3); hump at 60–80 s (paper 80–100) | Mean 1.26 min; hump at 80–100 s |
+| Fig. 4B, C (scanning against speed) | Rates follow the paper against speed, but speed switches with μ_max (0.4 µm/min up to 4 × 10⁶) | **Speed against μ_max reproduced** (85–100 %); rates within about 15 % above 4 µm/min |
+| Fig. 4D, E (scanning against DC surface) | Within 10–20 % up to the default surface; above it faster than the paper's (unique 1.5 times at 24 000) as T cells speed up with the DC surface | Within 10 % up to the default surface; unique 1.2 times at 24 000 |
+| Fig. 5 (velocity fluctuations) | Reproduced qualitatively ([fig5.png](figures/fig5.png)) | Reproduced qualitatively |
+| Text: DC with three times a sphere's surface | 78 T cells at a time (paper 75), 40 % of its surface (paper 40 %) | 77 and 39 % |
 
 ![Figs. 1 and 2C](figures/fig1.png)
 
@@ -121,6 +143,18 @@ TissueSim (paper, read from the figure).
 | 22000 | 14.3 | 4950 / 2905 | 2850 / 1940 | 237 / 139 | 137 / 93 |
 | 24000 | 14.7 | 5679 / 3199 | 3230 / 2120 | 272 / 153 | 154 / 101 |
 
+### Speed against μ_max: the two models (15 min)
+
+| μ_max (10⁶, paper's units) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |
+|---|---|---|---|---|---|
+| 0 | 0.4 | 0.4 | 0.4 | 133 | 20 |
+| 1 | 0.4 | 0.5 | 0.6 | 139 | 45 |
+| 2 | 0.4 | 2.1 | 2.3 | 278 | 200 |
+| 3 | 0.4 | 4.0 | 4.5 | 485 | 410 |
+| 4 | 0.8 | 5.7 | 6.5 | 702 | 650 |
+| 5 | 6.8 | 7.5 | 8.8 | 938 | 930 |
+| 6 | 10.8 | 9.4 | 11.0 | 1207 | 1240 |
+
 ### The text's "realistic" DC (surface 24 000, three times a sphere's)
 
 | Observable | TissueSim | Paper (text) |
@@ -159,31 +193,31 @@ of 100-minute runs; the default network stays at a polarisation of 0.13 througho
 
 ## Deviations, and what they show
 
-* **Motility coefficient.** With the paper's parameters, T cells move at 9.5 µm/min
-  (paper ≈ 11) and M ≈ 56–64 µm²/min (paper 102, "50–100" in the text); the persistence
-  time, ≈ 2.2 min, matches. The whole speed–μ curve sits at about 85 % of the paper's,
-  so the remaining factor is in the drive, which depends on implementation details the
-  paper does not give (below).
-* **The switch with Δt (Fig. 2A).** In the paper M jumps from 4 to 55 µm²/min between
-  Δt = 10 and 15 s; in the default model it rises smoothly from 30 to 64 between
-  Δt = 5 and 20 s, because a cell follows a new direction within a few seconds, so its
-  displacement over any Δt agrees with its target direction and μ never collapses
-  (median μ ≈ 0.8 μ_max at every Δt). A switch needs short-period displacements that
-  disagree with the target. Measuring them between centres rounded to sites, as a
-  program that stores positions as integers would, does exactly that
-  (`lattice_positions: true`): over 5–10 s a cell moves about a site, its rounded
-  displacement is coarse or zero, μ collapses to μ_max e^−3 and the cell stops; over
-  15–20 s the rounding no longer matters. The variant gives M / M(20 s) = 0.00, 0.03,
-  0.44, 1 for Δt = 5, 10, 15 and 20 s (paper 0.03, 0.04, 0.54, 1), but slows the cells
-  at Δt = 20 s (7.4 µm/min, M ≈ 41). It is offered as a plausible explanation, not as
-  the paper's implementation, which is not available.
-* **Scanning without motility.** At μ_max = 0 the DCs still touch 133 distinct T cells
-  per hour (paper 20): their tentacles, driven by λ_p, sweep over neighbouring T cells.
-* **Fragments.** Cells may fragment (as in the paper, there is no connectivity
-  constraint), and about 9 % of T cells carry a site or two left behind, mostly held in
-  pockets of the frozen network. A fragment more than half the lattice away makes a
-  centre ambiguous; the engine rebuilds the centres of motile cells every MCS so that
-  they depend only on the current lattice (§17.1 of the model).
+* **The slow curves of Fig. 2A.** In the default model cells updated every 5 or 10 s
+  are trapped already during the 400-s growth phase (mean μ ≈ 0.05 μ_max from the start
+  of the measurements) and move about 1 µm in 25 min; the paper's slow curves reach
+  19.5 and 24 µm. Those curves are matched by a mixture of about 17–21 % fast cells
+  and stuck ones (e.g. at Δt = 5 s: 6.6, 10.5, 15, 19.5 µm at √t = 2–5 against the
+  paper's 8, 12, 16, 19.5), which is what the paper's model seems to have.
+* **Speed against μ_max with rounded centres.** For the same reason, speed switches
+  with μ_max (0.4 µm/min up to 4 × 10⁶ in the paper's units, then 6.8 and 10.8) where
+  the paper's rises smoothly; the paper's smooth curve also fits a mixture whose fast
+  fraction grows with μ_max. The exact-centre model reproduces it.
+* **Calibration of μ_max.** With rounded centres the paper's μ_max = 6 × 10⁶ gives
+  7.4 µm/min and puts the switch between Δt = 15 and 20 s; 7.5 × 10⁶ gives the paper's
+  speed and its switch. With exact centres the paper's μ_max gives 9.4 µm/min, and the
+  whole speed–μ curve sits at 85–100 % of the paper's.
+* **Scanning without motility.** At μ_max = 0 the DCs still touch about 133 distinct T
+  cells per hour (paper 20): their tentacles, driven by λ_p, sweep over neighbouring T
+  cells. At large DC surfaces T cells speed up (14.7 µm/min at 24 000 in the default
+  model) and the rates grow faster than the paper's.
+* **Long contacts.** In the default model a few contacts last up to 30 min (paper: up
+  to 10): trapped T cells sitting next to a DC.
+* **Fragments and lost cells.** Cells may fragment (as in the paper, there is no
+  connectivity constraint), and about 9 % of T cells carry a site or two left behind,
+  mostly held in pockets of the frozen network. The engine rebuilds the centres of
+  motile cells every MCS, so a fragment far away cannot corrupt them (§17.1 of the
+  model). In 9 of the 31 runs one T cell of 3030 was squeezed out entirely.
 
 ## Model
 
@@ -199,7 +233,7 @@ or corrected **[C]**. 1 site = 1 µm³, 1 MCS = 1 s.
 | Table I energies; ECM is the medium | `adhesion_matrix` (J_DC,T corrected, below) |
 | λ_v = 5 × 10⁵, V = 150 (T), 2200 (DC) | `volume_constraint`, `target_cell_areas` |
 | DC surface: λ_p = 600, P = 12 000, surface = non-DC Moore neighbours summed over DC sites | `surface_constraint` with `lambda_by_type: {dc: 600}` (the bond count over the 26 neighbours is that sum) |
-| ΔH = −μ cos α, μ = μ_max e^−ρ(1−cos β), μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3 | `persistence` ([model §17.1](../../mathematical-model.md#171-persistence)) |
+| ΔH = −μ cos α, μ = μ_max e^−ρ(1−cos β), μ_max = 6 × 10⁶, Δt = 20 s, ρ = 3 | `persistence` ([model §17.1](../../mathematical-model.md#171-persistence)) with `retractions: true` and `lattice_positions: true` **[A]**; μ_max = 7.5 × 10⁶, calibrated to the paper's speed **[A]** (the `exact-*` variants: exact centres, 6 × 10⁶) |
 | Static RN: 3000 rods, radius 1 µm, height 20 µm, random position and orientation (≈ 17 % of space) | `initialization.scatter.rods` and `frozen_types: [rn]`; the rods hold 17.2 % of the sites |
 | 30 + 3000 T cells, 10 + 135 DCs, placed as 27 µm³ blocks that grow | `initialization.scatter: {side: 3, counts: {t_cell: 3030, dc: 145}}` |
 | Measurements start after 400 s; centres every 10 s | the runner below |
@@ -228,6 +262,9 @@ T cells and DCs.
   is not said, here or in the later papers of the group that reuse the model (Vroomans
   et al. 2012, *PLoS Comput. Biol.* 8, e1002763). TissueSim offers both
   (`retractions: false | true`); the experiments below decide.
+* **Positions.** Whether the "mean position of the cell", whose displacement renews
+  the target direction, is exact or held in integer lattice coordinates is not said.
+  It decides whether Fig. 2A has its switch (below).
 * **Not stated:** how contacts are sampled (every MCS or every 10 s), whether "at least
   one direct neighbor" means a face or any of the 26 neighbours, the neighbour set of
   copy proposals, whether the Hamiltonian's double sum counts a bond once or twice, the
@@ -260,10 +297,40 @@ neighbourhood changes nothing. Biasing retractions as well, the reading in which
 copy is weighed by the shift of the cell's centre it causes, is the one change that
 gives the paper's motility.
 
-Then, with retractions biased: the Δt series (25 min each, seed 1) and the μ_max
-diagnostics showed that μ stays near μ_max for every Δt (no collapse), which led to the
-rounded-position experiment above; counting bonds twice together with biased
-retractions slowed the cells at every Δt (M = 5–9), without a switch.
+**The switch with Δt.** With exact centres and biased retractions, M rises smoothly
+with Δt (30, 42, 52, 63 µm²/min for Δt = 5, 10, 15, 20 s) where the paper's jumps
+between 10 and 15 s (3, 4, 55, 102). The μ diagnostics showed why: a cell follows a new
+direction within a few seconds, so its displacement over any Δt agrees with its target
+and μ never collapses (median μ ≈ 0.8 μ_max at every Δt). A switch needs short-period
+displacements that disagree with the target: measured between centres rounded to sites,
+as a program holding positions as integers would, a cell that moves about a site in 5–10
+s gets a coarse or zero displacement, μ collapses and the cell stops; over 15–20 s the
+rounding no longer matters. Counting bonds twice with biased retractions gave no switch
+(M = 5–9 at every Δt).
+
+With rounded centres the switch's position depends on the speed (it falls where a
+cell moves about 2 µm per Δt) and its sharpness on what happens to a cell whose rounded
+displacement is zero. The rules tried (25-min runs, seed 1; M from the slope of ⟨x⟩
+against √t at Δt = 5, 10, 15, 20 s; paper 3, 4, 55, 102):
+
+| Zero displacement | Previous direction missing | μ_max | M | ⟨x⟩ at 25 min (µm) |
+|---|---|---|---|---|
+| direction kept | – | 6 × 10⁶ | 0, 1, 18, 41 | 3, 14, 48, 69 |
+| direction kept | – | 7 × 10⁶ | 0, 11, 48, 82 | 5, 38, 77, 97 |
+| direction kept | – | 7.5 × 10⁶ | 0, 20, 62, 116 | 7, 51, 88, 114 |
+| **no direction** | **μ = μ_max e^−3 (a right angle)** | **7.5 × 10⁶** | **0, 0, 48, 97** | **1, 1, 77, 107** |
+| no direction | μ = μ_max (no turn) | 6 × 10⁶ | 0, 8, 25, 44 | 2, 34, 58, 73 |
+| no direction | μ = μ_max (no turn) | 7.5 × 10⁶ | 2, 30, 61, 109 | 18, 65, 92, 111 |
+| no direction | μ = μ_max ⟨e^−ρ(1−cos β)⟩ over the sphere | 7.5 × 10⁶ | 0, 0, 60, 94 | 1, 2, 84, 108 |
+| no direction, and the centre in ΔH rounded too | μ_max e^−3 | 6 × 10⁶ | 0, 1, 17, 35 | 3, 14, 46, 66 |
+
+Keeping the direction lets slow cells escape too easily (Δt = 10 s is half fast); giving
+a cell without a direction full μ_max makes Δt = 10 s fast. Clearing the direction and
+treating its absence as a right-angle turn (the default, in bold) gives the switch
+between 10 and 15 s with the paper's fast branch; averaging over the unknown direction
+matches the fast branch even more closely but changes nothing else. In all of them a
+trapped cell escapes only when its neighbours push it, which is why the slow branch and
+the low-μ speeds stay frozen.
 
 Two observables of the runs fix two further open choices: face contacts sampled every
 10 s (see *How each observable is measured*) and a steady-state window for Fig. 3.
@@ -271,8 +338,8 @@ Two observables of the runs fix two further open choices: face contacts sampled 
 ## Running it
 
 Everything below runs from the repository root. A 40-minute run of the default model
-takes about 8 minutes on one core; the whole set (29 runs, 3 of them 100 minutes long)
-about an hour on four.
+takes about 8 minutes on one core; the whole set (31 runs, 3 of them 100 minutes long)
+about an hour and a half on four.
 
 ```bash
 cargo build --release -p tissue-sim-core --example beltman_2007
@@ -287,8 +354,9 @@ at 400):
 |---|---|---|
 | `default-s1`, `-s2`, `-s3` | `beltman-2007.yaml` | 1–3, 2800 |
 | `long-default-s1`, `long-rods1000-s1`, `long-rods0-s1` | `beltman-2007.yaml`, `variants/rods1000.yaml`, `variants/rods0.yaml` | 1, 6400 |
-| `dt{5,10,15}-s1`, `lattice-dt{5,10,15,20}-s1` | `variants/dt*.yaml`, `variants/lattice-dt*.yaml` | 1, 1900 |
-| `mu{0..6}-s1`, `surface{8000..24000}-s1` | `variants/mu*.yaml`, `variants/surface*.yaml` | 1, 1300 |
+| `dt{5,10,15}-s1`, `dt{10,15}-s2` | `variants/dt*.yaml` | 1 or 2, 1900 |
+| `exact-dt{5,10,15,20}-s1` | `variants/exact-dt*.yaml` | 1, 1900 |
+| `mu{0..6}-s1`, `exact-mu{0..6}-s1`, `surface{8000..24000}-s1` | `variants/mu*.yaml`, `variants/exact-mu*.yaml`, `variants/surface*.yaml` | 1, 1300 |
 
 Then, with every run directory in RUNS_DIR:
 
@@ -300,5 +368,7 @@ python3 docs/case-studies/beltman-2007/tables.py            # the tables above
 [`make_variants.py`](make_variants.py) writes the variant projects of
 [`projects/beltman-2007/variants/`](../../../projects/beltman-2007/variants/) from the
 default project. The analysis needs Python 3 with numpy and matplotlib. The data and
-figures here were made with the engine at the commit recorded in each run's `run.json`
-(`engine_version` and the state digest), all runs from one build.
+figures here come from one build of commit e43f90d, except the `exact-mu*` runs, which
+come from a build of a072e0d; the two differ only in a rule that exact centres never
+trigger, and the `exact-dt*` runs of both builds are identical. Each run's `run.json`
+records its configuration and final state digest.

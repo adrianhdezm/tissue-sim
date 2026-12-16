@@ -61,6 +61,18 @@ TissueSim (paper, read from the figure).
 | 22000 | 14.3 | 4950 / 2905 | 2850 / 1940 | 237 / 139 | 137 / 93 |
 | 24000 | 14.7 | 5679 / 3199 | 3230 / 2120 | 272 / 153 | 154 / 101 |
 
+### Speed against μ_max: the two models (15 min)
+
+| μ_max (10⁶, paper's units) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |
+|---|---|---|---|---|---|
+| 0 | 0.4 | 0.4 | 0.4 | 133 | 20 |
+| 1 | 0.4 | 0.5 | 0.6 | 139 | 45 |
+| 2 | 0.4 | 2.1 | 2.3 | 278 | 200 |
+| 3 | 0.4 | 4.0 | 4.5 | 485 | 410 |
+| 4 | 0.8 | 5.7 | 6.5 | 702 | 650 |
+| 5 | 6.8 | 7.5 | 8.8 | 938 | 930 |
+| 6 | 10.8 | 9.4 | 11.0 | 1207 | 1240 |
+
 ### The text's "realistic" DC (surface 24 000, three times a sphere's)
 
 | Observable | TissueSim | Paper (text) |

@@ -361,7 +361,12 @@ model of J. B. Beltman et al., *J. Exp. Med.* 204, 771 (2007): 3030 T cells with
 persistent target direction and 145 dendritic cells in a 100 µm torus packed with a
 static network of 3000 rods. The [case study](docs/case-studies/beltman-2007/) runs it
 at full scale and compares T cell motility, streams, contact durations and scanning
-rates with the paper's Figs. 1–5. It adds `persistence`, `frozen_types` and
+rates with the paper's Figs. 1–5. With cell positions held on the lattice and μ_max
+calibrated to the paper's speed, it reproduces Fig. 2A, including the switch from
+stuck to persistent T cells between update intervals of 10 and 15 s (M = 97 µm²/min at
+20 s, paper 102), the streams of Fig. 3 and the scanning rates of Fig. 4; exact
+positions instead reproduce the speed's smooth rise with μ_max (Fig. 4B), and no single
+rule gives both. It adds `persistence`, `frozen_types` and
 `initialization.scatter` ([§17 of the model](docs/mathematical-model.md#17-persistent-motility-frozen-types-and-scattered-cells-beltman-et-al-2007)).
 
 ## Known limitations

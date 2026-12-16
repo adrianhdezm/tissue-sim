@@ -10,6 +10,7 @@ where the paper says:
 * `rods1000`, `rods0`: 1000 rods with 195 DCs and μ_max = 4.5 × 10⁶, no rods with 220
   DCs and μ_max = 4 × 10⁶ (Fig. 3, legend), in the paper's units: the default μ_max is
   calibrated to 1.25 times the paper's 6 × 10⁶, and so are these.
+* `exact-mu{0..6}`: exact centres and the paper's μ_max = 0, 1, …, 6 × 10⁶ (Fig. 4B, C).
 * `mu{0..6}`: μ_max = 0, 1, …, 6 × 10⁶ in the paper's units, i.e. 0 to 7.5 × 10⁶ (Fig.
   4B, C).
 * `surface{8000..24000}`: DC target surface 8000 to 24 000 in steps of 2000 (Fig. 4D, E).
@@ -60,6 +61,9 @@ def main():
              f"counts: {{t_cell: 3030, dc: {dcs}}}   # [P] Fig. 3: DCs fill the space of the rods"),
             (mu, f"      mu_max: {paper_mu * scale:.1f}             # [A] the paper's {paper_mu:.2g}, calibrated\n"),
         ])
+    for k in range(7):
+        variant(f"exact-mu{k}", f"exact centres and mu_max = {k} x 10^6 (the paper's values; Fig. 4B, C).",
+                [(lattice, ""), (mu, f"      mu_max: {k * 1e6:.1f}             # [P]\n")])
     for k in range(7):
         variant(f"mu{k}", f"mu_max = {k} x 10^6 in the paper's units (Fig. 4B, C).",
                 [(mu, f"      mu_max: {k * 1e6 * scale:.1f}             # [A] the paper's {k} x 10^6, calibrated\n")])

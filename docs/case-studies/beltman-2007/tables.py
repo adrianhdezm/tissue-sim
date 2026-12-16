@@ -127,6 +127,16 @@ def main():
                   f"{ref['t_total'][i]:.0f} / {ref['t_unique'][i]:.0f} |")
         print()
 
+    print("### Speed against μ_max: the two models (15 min)\n")
+    print("| μ_max (10⁶, paper's units) | default model (µm/min) | exact centres (µm/min) | paper (µm/min) | unique T cells per DC per h, exact centres | paper |")
+    print("|---|---|---|---|---|---|")
+    ref = PAPER["fig4bc_scan_vs_velocity"]
+    for k in range(7):
+        de, ex = runs(f"mu{k}"), runs(f"exact-mu{k}")
+        print(f"| {k} | {fmt(de, 'motility', 'mean_speed_um_per_min')} | {fmt(ex, 'motility', 'mean_speed_um_per_min')} | "
+              f"{ref['velocity_um_per_min'][k]} | {fmt(ex, C, 'dc_unique_per_h', digits=0)} | {ref['dc_unique'][k]:.0f} |")
+    print()
+
     big = runs("surface24000")
     if big:
         r = big[0]
