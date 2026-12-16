@@ -144,6 +144,42 @@ pub(crate) struct State {
     /// lattice does not, so an attempt between two medium sites ends without reading the
     /// lattice. It never changes an outcome or a random number.
     pub occupancy: Option<Vec<u64>>,
+    /// The order of the current pass with `sweep: permutation` (`None`: targets drawn
+    /// uniformly with replacement).
+    pub sweep: Option<SweepOrder>,
+}
+
+/// The visiting order of a permutation sweep: every site once per pass, reshuffled
+/// (Fisher–Yates, one bounded draw per site) when a pass ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SweepOrder {
+    pub order: Vec<u32>,
+    /// Index of the next target in `order`; `order.len()` starts a new pass.
+    pub next: usize,
+}
+
+impl SweepOrder {
+    /// A sweep over `n` sites whose first attempt draws the first order.
+    pub fn new(n: usize) -> Self {
+        Self {
+            order: (0..n as u32).collect(),
+            next: n,
+        }
+    }
+
+    #[inline]
+    fn target(&mut self, rng: &mut SimRng) -> usize {
+        if self.next == self.order.len() {
+            for i in (1..self.order.len()).rev() {
+                let j = uniform_below(rng, i as u32 + 1) as usize;
+                self.order.swap(i, j);
+            }
+            self.next = 0;
+        }
+        let t = self.order[self.next];
+        self.next += 1;
+        t as usize
+    }
 }
 
 /// Result of one copy attempt.
@@ -347,7 +383,10 @@ impl State {
         coupling: &C,
         rng: &mut SimRng,
     ) -> AttemptOutcome {
-        let target = uniform_below(rng, self.lattice.len() as u32) as usize;
+        let target = match &mut self.sweep {
+            None => uniform_below(rng, self.lattice.len() as u32) as usize,
+            Some(sweep) => sweep.target(rng),
+        };
         let nucleate = params.medium_nucleation_probability > 0.0
             && uniform_unit(rng) < params.medium_nucleation_probability;
         // A nucleated medium spin has no source site: the target stands in for it.

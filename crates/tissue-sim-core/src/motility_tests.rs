@@ -46,6 +46,8 @@ fn lymph_node(seed: u64, mu_max: f64) -> SimulationConfig {
             rho: 3.0,
             retractions: false,
             lattice_positions: false,
+            on_stop: crate::motility::OnStop::Clear,
+            restart: None,
         }],
         frozen_types: vec!["rn".into()],
         ..Default::default()
@@ -336,4 +338,79 @@ fn project_round_trips_through_yaml() {
     };
     let yaml = project.to_yaml();
     assert_eq!(crate::Project::from_yaml(&yaml).unwrap(), project, "{yaml}");
+}
+
+#[test]
+fn a_permutation_sweep_visits_every_site_once_per_pass_and_resumes_exactly() {
+    let mut c = lymph_node(13, 4.0);
+    c.sweep = crate::config::Sweep::Permutation;
+    let mut sim = Simulation::new(c.clone()).unwrap();
+    // After one MCS (one pass of N attempts) every site was a target exactly once: the
+    // order is a permutation and the pass is complete.
+    sim.run(1);
+    let sweep = sim.sweep().unwrap();
+    assert_eq!(sweep.next, sweep.order.len());
+    let mut sorted = sweep.order.clone();
+    sorted.sort_unstable();
+    assert!(sorted.iter().enumerate().all(|(k, &s)| s as usize == k));
+    sim.run(4);
+    sim.verify_invariants().unwrap();
+    // A different trajectory from random targets with the same seed.
+    let mut random = Simulation::new(lymph_node(13, 4.0)).unwrap();
+    random.run(5);
+    assert_ne!(random.state_hash(), sim.state_hash());
+    // Mid-pass checkpoint and resume.
+    sim.run_attempts(sim.attempts_per_mcs() / 3);
+    let bytes = sim.checkpoint().unwrap();
+    let mut resumed = Simulation::resume(&bytes).unwrap();
+    assert_eq!(resumed.sweep(), sim.sweep());
+    sim.run(6);
+    resumed.run(6);
+    assert_eq!(resumed.state_hash(), sim.state_hash());
+    let project = crate::Project {
+        name: "sweep".into(),
+        simulation: c,
+        ..Default::default()
+    };
+    assert_eq!(
+        crate::Project::from_yaml(&project.to_yaml()).unwrap(),
+        project
+    );
+}
+
+#[test]
+fn a_random_stop_draws_a_new_direction_at_the_restart_strength() {
+    let mut c = lymph_node(9, 4.0);
+    c.persistence[0].lattice_positions = true;
+    c.persistence[0].on_stop = crate::motility::OnStop::Random;
+    c.persistence[0].restart = Some(0.6);
+    let mut sim = Simulation::new(c.clone()).unwrap();
+    let t = sim.types().id("t_cell").unwrap();
+    let ids: Vec<CellId> = sim
+        .cells()
+        .ids()
+        .filter(|&i| sim.cells().cell_type(i) == t)
+        .collect();
+    let round = |p: [f64; 3]| p.map(f64::round);
+    let start: Vec<_> = ids
+        .iter()
+        .map(|&i| (round(sim.cell_centre(i).unwrap()), sim.heading(i).unwrap()))
+        .collect();
+    sim.run(10);
+    let mut stopped = 0;
+    for (&i, (p, (d0, _))) in ids.iter().zip(&start) {
+        let v = vector(*p, round(sim.cell_centre(i).unwrap()), 30.0);
+        let (d, mu) = sim.heading(i).unwrap();
+        assert!((dot(d, d) - 1.0).abs() < 1e-12, "always a direction");
+        if dot(v, v) == 0.0 {
+            stopped += 1;
+            assert!((mu - 0.6 * 4.0).abs() < 1e-12);
+            assert_ne!(d, *d0, "a new direction");
+        }
+    }
+    assert!(stopped > 0, "some cells did not move in 10 MCS");
+    sim.verify_invariants().unwrap();
+    let mut bad = c;
+    bad.persistence[0].restart = Some(1.5);
+    assert!(bad.validate().is_err());
 }

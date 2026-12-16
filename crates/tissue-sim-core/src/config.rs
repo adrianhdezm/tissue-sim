@@ -98,6 +98,11 @@ pub struct SimulationConfig {
     pub adhesion_matrix: AdhesionMatrix,
     /// Copy attempts per lattice site that make up one Monte Carlo step (MCS).
     pub attempts_per_site_per_mcs: u32,
+    /// How the target sites of copy attempts are chosen: `random` (the default; uniform,
+    /// with replacement) or `permutation` (every site once per pass, in a new random
+    /// order each pass).
+    #[serde(skip_serializing_if = "is_default")]
+    pub sweep: Sweep,
     /// Probability that a copy attempt proposes the medium spin instead of a neighbour's,
     /// whatever the neighbours are (nucleation of medium-filled vacancies). Applies from
     /// t = 0, not during the equilibration of the initial aggregate. 0 (the default): a
@@ -152,6 +157,18 @@ pub struct SimulationConfig {
     /// obstacles such as the reticular network of Beltman et al. 2007).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub frozen_types: Vec<String>,
+}
+
+/// How the target sites of copy attempts are chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sweep {
+    /// Each attempt draws its target uniformly from all sites (with replacement).
+    #[default]
+    Random,
+    /// The attempts visit every site once per pass of N attempts, in a random order
+    /// drawn (Fisher–Yates) at the start of each pass.
+    Permutation,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -364,6 +381,7 @@ impl Default for SimulationConfig {
             cell_types: default_type_names(),
             adhesion_matrix: AdhesionMatrix::default(),
             attempts_per_site_per_mcs: 16,
+            sweep: Sweep::Random,
             medium_nucleation_probability: 0.0,
             initialization: InitializationConfig::default(),
             morphogenesis: None,

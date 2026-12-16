@@ -313,6 +313,7 @@ pub(crate) fn build(config: &SimulationConfig, rng: &mut SimRng) -> Result<State
         neighbors,
         trackers: Default::default(),
         occupancy: None,
+        sweep: None,
     })
 }
 

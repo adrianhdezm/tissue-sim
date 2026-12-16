@@ -59,7 +59,7 @@ pub use biology::{
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{
     CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,
-    SurfaceConstraintConfig,
+    SurfaceConstraintConfig, Sweep,
 };
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
@@ -72,7 +72,7 @@ pub use morphogenesis::{
     GradientConfig, GradientOrigin, GrowthConfig, MorphogenesisConfig, MorphogenesisMeasurements,
     ReactionDiffusionConfig, SamConfig, TransitionConfig, TypeValues,
 };
-pub use motility::PersistenceRule;
+pub use motility::{OnStop, PersistenceRule};
 pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use scatter::{RodsConfig, ScatterConfig};

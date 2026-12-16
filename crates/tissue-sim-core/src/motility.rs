@@ -58,6 +58,35 @@ pub struct PersistenceRule {
     /// update. `false` (the default): exact centres.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lattice_positions: bool,
+    /// What an update whose displacement is zero does (possible only with
+    /// `lattice_positions`): `clear` (the default) leaves the cell without a target
+    /// direction until a later update measures a displacement, `keep` keeps direction
+    /// and μ, `random` draws a new direction uniformly (as Artistoo's re-implementation
+    /// of this rule does) with μ = `restart` · μ_max.
+    #[serde(skip_serializing_if = "is_default_stop")]
+    pub on_stop: OnStop,
+    /// μ / μ_max when a cell restarts: after `clear`, at the first update that measures a
+    /// displacement again; with `random`, at the stop itself. `None` (the default):
+    /// e^−ρ, the penalty of a right-angle turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<f64>,
+}
+
+/// What a zero displacement does to a motile cell's heading.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnStop {
+    /// No target direction until a displacement is measured again.
+    #[default]
+    Clear,
+    /// Direction and μ unchanged.
+    Keep,
+    /// A new uniformly random direction, with μ = `restart` · μ_max.
+    Random,
+}
+
+fn is_default_stop(s: &OnStop) -> bool {
+    *s == OnStop::Clear
 }
 
 impl Default for PersistenceRule {
@@ -69,6 +98,8 @@ impl Default for PersistenceRule {
             rho: 0.0,
             retractions: false,
             lattice_positions: false,
+            on_stop: OnStop::Clear,
+            restart: None,
         }
     }
 }
@@ -94,6 +125,14 @@ impl PersistenceRule {
         }
         crate::biology::finite_non_negative(&format!("{at}.mu_max"), self.mu_max)?;
         crate::biology::finite_non_negative(&format!("{at}.rho"), self.rho)?;
+        if let Some(r) = self.restart
+            && !(r.is_finite() && (0.0..=1.0).contains(&r))
+        {
+            return Err(SimulationError::invalid(
+                format!("{at}.restart"),
+                "must lie in [0, 1]",
+            ));
+        }
         if self.interval_mcs == 0 {
             return Err(SimulationError::invalid(
                 format!("{at}.interval_mcs"),

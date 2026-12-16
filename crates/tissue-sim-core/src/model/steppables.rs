@@ -130,6 +130,8 @@ pub(crate) struct Persist {
     pub rules: [Option<(f64, u64, f64)>; CellType::MAX],
     /// Whether displacements are measured between centres rounded to sites.
     pub lattice_positions: [bool; CellType::MAX],
+    /// What a zero displacement does, and μ / μ_max at a restart, per type.
+    pub on_stop: [(crate::motility::OnStop, Option<f64>); CellType::MAX],
     /// Whether the lattice is 3D (2D directions stay in the xy plane).
     pub three_d: bool,
 }
@@ -205,16 +207,29 @@ impl Persist {
             let v = centre.vector(h.last, now);
             h.last = now;
             let norm = libm::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            let (on_stop, restart) = self.on_stop[editor.cells().cell_type(id).index()];
+            // μ / μ_max of a restart: by default that of a right-angle turn.
+            let restart = restart.unwrap_or_else(|| libm::exp(-rho));
             if norm == 0.0 {
-                // No displacement (only possible with `lattice_positions`): no target
-                // direction, and so no bias, until the next update.
-                h.direction = [0.0; 3];
+                // No displacement (only possible with `lattice_positions`).
+                match on_stop {
+                    crate::motility::OnStop::Clear => h.direction = [0.0; 3],
+                    crate::motility::OnStop::Keep => {}
+                    crate::motility::OnStop::Random => {
+                        h.direction = self.random_direction(rng);
+                        h.mu = mu_max * restart;
+                    }
+                }
                 continue;
             }
             let v = v.map(|x| x / norm);
             let d = h.direction;
-            let cos_beta = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
-            h.mu = mu_max * libm::exp(-rho * (1.0 - cos_beta));
+            h.mu = if d == [0.0; 3] {
+                mu_max * restart
+            } else {
+                let cos_beta = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+                mu_max * libm::exp(-rho * (1.0 - cos_beta))
+            };
             h.direction = v;
         }
     }

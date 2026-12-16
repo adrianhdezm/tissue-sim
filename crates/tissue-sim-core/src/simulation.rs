@@ -56,6 +56,9 @@ impl Simulation {
 
     pub(crate) fn from_parts(config: SimulationConfig, mut state: State, rng: SimRng) -> Self {
         let params = Parameters::from_config(&config);
+        if config.sweep == crate::config::Sweep::Permutation {
+            state.sweep = Some(crate::monte_carlo::SweepOrder::new(state.lattice.len()));
+        }
         let mut model = Model::new(&config, &state.cells).map(Box::new);
         if let Some(model) = &mut model {
             model.install_trackers(&mut state);
@@ -537,6 +540,16 @@ impl Simulation {
             .trackers
             .verify(&state.lattice, &state.cells, &state.neighbors)?;
         Ok(())
+    }
+
+    /// The permutation sweep's order, for checkpoints (`None` with random targets).
+    pub(crate) fn sweep_mut(&mut self) -> Option<&mut crate::monte_carlo::SweepOrder> {
+        self.state.sweep.as_mut()
+    }
+
+    /// The permutation sweep's order, for checkpoints.
+    pub(crate) fn sweep(&self) -> Option<&crate::monte_carlo::SweepOrder> {
+        self.state.sweep.as_ref()
     }
 
     #[cfg(test)]
