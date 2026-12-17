@@ -1,0 +1,238 @@
+# Case study: Vroomans et al. (2012), chemotaxis of T cells towards dendritic cells
+
+R. M. A. Vroomans, A. F. M. Marée, R. J. de Boer & J. B. Beltman, *Chemotactic migration
+of T cells towards dendritic cells promotes the detection of rare antigens*, PLoS
+Computational Biology **8**, e1002763 (2012), doi:10.1371/journal.pcbi.1002763.
+
+T cells crawl through the T-cell zone of a lymph node and scan dendritic cells (DCs) for
+antigen. Do chemokines secreted by the DCs help or hamper that search? The paper extends
+the T cell–DC Cellular Potts model of Beltman et al. (2007; [case study](../beltman-2007/))
+with a chemokine that the DCs secrete, T cells that extend preferentially up its gradient,
+desensitization of T cells after a DC contact, and a flow of T cells through the tissue.
+Its answer: chemotaxis raises the number of different T cells each DC meets, most when
+T cells become insensitive on contact; without desensitization T cells crowd around the
+DCs and the gain saturates. With a single producing DC, chemotaxis raises the fraction of
+T cells that find it.
+
+The authors' code was not published. Every rule is read from the paper; the
+[plan](../../plans/t-cell-chemotaxis.md) lists them with a provenance tag: **[P]**
+published, **[I]** our reading of a detail the paper leaves open, **[C]** chosen here,
+**[S]** a published value rescaled. The engine gained two blocks and three options for
+this model ([mathematical model §18](../../mathematical-model.md#18-chemotaxis-towards-dendritic-cells-desensitization-and-cell-turnover-vroomans-et-al-2012)):
+`desensitization`, `turnover`, the chemotaxis options `extension_only` and
+`sensitive_only`, capsule `slabs`, grid `only`/`except` and non-overlapping discs.
+
+## Projects and runs
+
+Every run: a 500 × 500 µm field (1 site = 1 µm², 1 MCS = 1 s), wrapped along x, with a
+3 µm capsule along the top; about 6700 T cells (30 µm²), 9 DCs (100 µm², with
+dendrites) on a 3 × 3 grid and 900 non-overlapping discs of reticular network (radius
+4 µm, 18 % of the field). T cells that touch the bottom row shrink and leave; each is
+replaced at once by a new T cell at a random position below the capsule. T = 5, λ = 10,
+Table 1 energies. Measurements start at 100 MCS, time 00:00.
+
+| Project | What changes | Figures |
+|---|---|---|
+| [`vroomans-2012-2d`](../../../projects/vroomans-2012/vroomans-2012-2d.yaml) | every DC secretes; DC-contact desensitization, 15 min (the runner changes μc, the recovery time, removes desensitization or halves the T cells) | 1, 2, 3, 4, S1 |
+| [`vroomans-2012-2d-rare`](../../../projects/vroomans-2012/vroomans-2012-2d-rare.yaml) | only the central DC secretes; 6 h | S3 (2D counterpart of 5C) |
+
+The runs of [`run.sh`](run.sh) (about 5 h on four cores):
+
+| Runs | Length after 00:00 | Seeds | Figures |
+|---|---|---|---|
+| random (μc = 0); no desensitization at μc 0.5–2; DC contact with 5, 15 and 30 min recovery at μc 0.5–2.5 | 1 h | 1, 2 | 3, S1, 4A |
+| DC contact, 15 min, μc 0, 0.5, 1.5 | 6 h | 3 | 4B |
+| single producing DC, μc 0–2.5 | 6 h | 1, 2 | S3 |
+| no desensitization and DC contact at μc 2, with tracks | 1 h | 3 | 1 |
+| random, no desensitization and DC contact at μc 2, 3350 T cells, with tracks | 1 h | 3 | 2 |
+
+## Run it
+
+```bash
+# Every run, four at a time, into results/vroomans-2012/. Rerun to resume.
+docs/case-studies/vroomans-2012/run.sh
+
+# One run: contacts every MCS, entries and exits every 10 MCS, DC centres every 60 MCS
+cargo run --release -p tissue-sim-core --example vroomans_2012 -- \
+  projects/vroomans-2012/vroomans-2012-2d.yaml results/vroomans-2012/one 3700 --chemotaxis 2
+#   --recovery 300 | --no-desensitization | --t-cells 3350 | --tracks | --images 3700
+
+# Figures, data/ and figures/summary.md of this page (numpy, scipy, matplotlib, Pillow)
+python3 docs/case-studies/vroomans-2012/analyze.py docs/case-studies/vroomans-2012 results/vroomans-2012
+```
+
+The paper's values are in [`paper.py`](paper.py), read off its figures (about ±2 % of
+each axis) and from its text; the observables are computed in [`metrics.py`](metrics.py).
+The paper is not in the repository.
+
+## Readings that matter
+
+**The chemokine scale [C].** With the published p = 5, d = 0.01 and D = 10, the steady
+gradient next to a DC is of the order of 1 unit per µm, so a sensitive T cell's extension gains at
+most μc ≈ 2.5 against T = 5 and a persistence bonus of 16. In 1-h runs at the published
+scale, μc = 2 changed nothing measurable: 248–258 unique contacts per DC per hour and
+44 s contacts with or without chemotaxis (seed 1). The chemotaxis term is linear in the
+field, so multiplying p by K is the same as multiplying μc by K: runs with 100× at μc = 1
+and 50× at μc = 2 give identical contacts and entries (same seed). We swept
+K (10, 30, 100, 300 at μc = 0.5) and fixed K = 50, which puts the unique contacts and
+contact durations of Fig. 3 on the paper's μc axis at its upper end. We do not know which
+unit or scale the paper's code used (its D could be per substep, or its c in other units);
+this is the one free factor of the case study.
+
+**μp = 18, not 16 [C].** With the published μp = 16 the T cells move at 9.4 µm/min with
+M = 72 µm²/min (30-min runs, seed 1); the paper reports 11.0 and 92.2. μp = 18 gives
+10.6 µm/min and M ≈ 90 (P = 3.0 min against 2.9) at the cost of slightly shorter random
+contacts (41 s against 44). μp = 20 gives 11.8 µm/min and M = 110, μp = 24 14.1 and 146.
+
+**Persistence also on retractions [I]**, as in the Beltman et al. (2007) case study.
+Without it T cells crawl at 4 µm/min (M = 6). Doubling every J (a reading of the
+Hamiltonian as a sum over ordered pairs) slows them to 5.3 µm/min; it is not used.
+
+**A contact is a face pair [I]** ("touch each other at at least one grid point"), as in
+the earlier case studies. With it the random contacts last 41 s (paper 44 s).
+
+**The explicit solver's stability.** D = 10 µm²/s needs 50 forward-Euler steps per MCS
+(0.2 per step). The engine's old check (2·dim·D ≤ 1) accepted 40 steps (0.25 per step),
+at which a checkerboard mode grows (|1 − 8D − k| > 1) and the field reached ±10¹⁰. The
+check is now 2·dim·D + k ≤ 1.
+
+## The field (Fig. 1A)
+
+![Snapshot](figures/snapshot-F1-dc900-2.png)
+
+DC-contact mechanism, μc = 2, 15-min recovery, one hour after 00:00, coloured as the
+paper's Fig. 1A: sensitive T cells blue, insensitive T cells yellow, DCs red, reticular
+network green, capsule cyan. As in the paper, clouds of insensitive T cells surround
+every DC, and the T cells thin out near the bottom, where they leave.
+
+## Scanning: Fig. 3, Fig. S1 and Fig. 4A
+
+![Fig. 3, S1, 4A](figures/fig3-scanning.png)
+
+One-hour runs, seeds 1 and 2 (the paper: 20 runs); solid lines here, dashed lines the
+paper. The table is in [figures/summary.md](figures/summary.md) and
+[data/fig3_scanning.csv](data/fig3_scanning.csv). Unique contacts per DC per hour and
+mean contact durations:
+
+| μc | No desensitization | DC contact, 5 min | DC contact, 15 min | DC contact, 30 min |
+|---|---|---|---|---|
+| 0 | 278, 41 s (318, 44 s) | | | |
+| 0.5 | 313, 33 s (422, 30 s) | 383, 36 s (500, 36 s) | 416, 36 s (505, 36 s) | 425, 36 s (560, 37 s) |
+| 1 | 365, 27 s (435, 23 s) | 471, 31 s (595, 31 s) | 537, 32 s (620, 31 s) | 549, 33 s (675, 33 s) |
+| 1.5 | 380, 23 s (426, 20 s) | 548, 28 s (660, 28 s) | 633, 29 s (705, 29 s) | 649, 29 s (750, 31 s) |
+| 2 | 420, 20 s (412, 18 s) | 605, 26 s (715, 27 s) | 722, 26 s (770, 27 s) | 739, 27 s (810, 29 s) |
+| 2.5 | | 666, 24 s (760, 25 s) | 794, 25 s (810, 26 s) | 807, 26 s (860, 28 s) |
+
+What reproduces:
+
+* Chemotaxis raises the number of different T cells a DC meets, and shortens each
+  contact.
+* With the DC-contact mechanism the gain is about three times larger than without
+  desensitization (μc = 2: +160 % against +51 %; paper +142 % against +30 %), and it
+  grows with the recovery time (5 < 15 < 30 min at every μc).
+* Without desensitization, T cells crowd around the DCs. They make many more contacts in
+  all (2814 per DC per hour at μc = 2 against 1518 with DC contact, Fig. S1), most of them
+  repeated contacts with the same T cells. The contacts are the shortest (20 s against
+  26 s).
+* The contact durations of every mechanism follow the paper within 1–4 s.
+
+What differs:
+
+* **The rise at small μc is slower.** At μc = 0.5 the unique contacts are 75–80 % of the
+  paper's in every mechanism, and the random value is 13 % lower (278 against 318). The
+  curves meet the paper's at the largest μc. A larger K would lift the small-μc points
+  but overshoot the large-μc points (with K = 100: 1047 at μc = 2.5 with 15-min recovery,
+  against 810).
+* **Without desensitization the gain saturates less.** The paper's curve is flat from
+  μc = 0.5 (422–435); ours rises steadily to 420 at μc = 2.
+* **Fewer T cells enter with chemotaxis without desensitization** (2532 per hour at
+  μc = 2 against 3605 without chemotaxis; the paper: 3150 against 3450). With DC contact
+  and a 15-min recovery it falls by up to 16 % (the paper: 6 %), with a 5-min recovery by
+  up to 30 %.
+
+## Long-term scanning (Fig. 4B)
+
+![Fig. 4B](figures/fig4b-long.png)
+
+Six hours with seed 3 (the paper: 24 h, 10 runs). As in the paper, the unique contacts
+grow linearly, at a rate that chemotaxis raises: 237, 349 and 535 per DC per hour at
+μc = 0, 0.5 and 1.5, against the paper's 254, 462 and 617 (its 24-h values / 24). The
+gain at μc = 0.5 is smaller than the paper's, as in the 1-h runs.
+
+## Motility (Fig. 1B, C)
+
+![Fig. 1](figures/fig1-motility.png)
+
+All T cells over the first hour (random: seeds 1 and 2; chemotaxis at μc = 2: seed 3),
+10-s steps; Fürth fits of the MSD up to 30 min:
+
+| Mechanism | Speed, µm/min | M, µm²/min | P, min | MSD at 30 min, µm² |
+|---|---|---|---|---|
+| random | 10.6 (11.0) | 103 (92.2) | 4.6 (2.9) | 10703 (9700) |
+| no desensitization | 10.5 (12.9) | 86 (88.2) | 3.8 (1.4) | 9208 (9800) |
+| DC contact | 10.9 (12.8) | 98 (105.8) | 3.4 (1.8) | 10570 (11400) |
+
+The MSDs of all three mechanisms lie within 11 % of the paper's at 30 min, the fits give
+motility coefficients within 12 %, and chemotaxis shortens the persistence time, most
+without desensitization, as in the paper. Two differences: chemotaxis does not make the
+T cells faster here (the paper: 11.0 → 12.9 µm/min), and the persistence times are longer
+(3.4–4.6 against 1.4–2.9 min). The 30-min window includes the slow downward drift of the
+T cells to the exit, which bends the MSD upwards and lengthens the fitted P; in 30-min runs
+fitted up to 20 min, the random P is 3.0 min.
+
+## Migration angles (Fig. 2)
+
+![Fig. 2](figures/fig2-angles.png)
+
+Half the T-cell density (3350), μc = 2, seed 3; the angle between each 10-s step and the
+direction to the nearest DC, by distance to that DC and by whether the T cell touched a
+DC in the previous 15 min. The paper's observations hold:
+
+* **Random migration**, within 25 µm: T cells that just left a DC move away from it (red,
+  rising to 180°) and the others move towards it (green, falling), so that all steps
+  together are flat. A DC is found by T cells that happen to be heading to it. Farther
+  away the histograms are flat.
+* **No desensitization**, within 25 µm: most steps point towards or away from the DC
+  (a U shape): T cells circle the DC in a crowd and are pushed out. Steps of T cells
+  without a recent contact point towards it at every distance up to 100 µm.
+* **DC contact**: the U shape is deeper, and the recently contacted (insensitive) T cells
+  move away from the DC more clearly than in the random runs, at up to 100 µm.
+
+One difference: beyond 100 µm the paper's random runs show more steps away from the DC
+(its downward flow, which the paper's half density was chosen to reduce); ours are flat.
+
+## A single producing DC (Fig. S3, the 2D counterpart of Fig. 5C)
+
+![Fig. S3](figures/figS3-rare.png)
+
+Only the central DC secretes the chemokine; all DCs desensitize (DC contact, 15 min).
+The first 1000 T cells that enter after 00:00 are followed for 6 h, until they touch the
+producing DC or leave (about 3 % are still in the tissue at 6 h and are left out):
+
+| μc | 0 | 0.5 | 1 | 1.5 | 2 | 2.5 |
+|---|---|---|---|---|---|---|
+| T cells that find the producing DC (%; seeds 1, 2) | 6.2 | 10.3 | 13.8 | 16.2 | 17.4 | 17.3 |
+
+Chemotaxis nearly triples the fraction of T cells that find the producing DC (2.8×), and
+the gain saturates at large μc. The paper's 3D runs (Fig. 5C, grey) give 16 % without
+chemotaxis and 52 % at its strongest, a 3.3-fold gain that also saturates; its 2D runs
+(Fig. S3A, values not printed) "increased very strongly". Fewer T cells find the DC in 2D
+here than in the paper's 3D cube, where the DC is closer to every entry point (at most
+about 80 µm, against 300 µm here). As in the paper's 2D runs (Fig. S3B), chemotaxis does
+not shorten the search of the T cells that find the DC: the search time grows with the
+starting distance in the same way with and without chemotaxis (median 0.8–1.0 h at
+every μc).
+
+**Not run: the 3D model (Fig. 5).** The paper's 3D search times reach 40–50 h (Fig. 5D),
+and a 100 µm cube with 5000 T cells runs at about 1 MCS per second here, so one 3D run to
+the fate of its tracked T cells would take two days. The engine blocks work in 3D as in 2D;
+a 3D project is left for a machine with more time.
+
+## Deviations that remain open
+
+1. The gain of unique contacts at small μc is about 20 % smaller than the paper's, and the
+   no-desensitization curve does not saturate as early.
+2. Chemotaxis lowers the influx of T cells more than in the paper (μc = 2: −30 % against
+   −9 % without desensitization, −14 % against −6 % with a 15-min recovery).
+3. Chemotaxis does not raise the T cells' speed, and fitted persistence times are longer.
+4. One free factor: the chemokine production is 50× the published value.

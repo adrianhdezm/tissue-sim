@@ -102,3 +102,21 @@ fluctuations show no periodicity in long series. Table I's J_DC,T is corrected f
 its surface tension. Two deviations remain open: short update times slow the cells
 less than in the paper, and global streams in sparse networks are weaker. The 24
 runs take about 30 min on four cores.
+
+## Vroomans et al. (2012), chemotaxis of T cells towards dendritic cells
+
+[`projects/vroomans-2012/`](../../projects/vroomans-2012/) adds a chemokine secreted by
+dendritic cells to the T cell–DC model, with desensitization of T cells after a DC
+contact and a flow of T cells through a 500 µm square of lymph node (2D), from the
+paper's description. The [case study](vroomans-2012/) reproduces the paper's Fig. 3:
+chemotaxis raises the number of different T cells each DC meets and shortens the
+contacts; desensitization on contact triples the gain, more so with longer recovery
+times; without it T cells crowd around the DCs. Contact durations match within 1–4 s,
+unique contacts at the largest μc within 2–12 %. It also reproduces the linear
+long-term scanning of Fig. 4B, the migration-angle signatures of Fig. 2, the motility
+coefficients of Fig. 1, and, with a single producing DC, a nearly threefold rise in
+the T cells that find it without a shorter search (Fig. S3). One factor is free: the
+chemokine production is 50× the published value, which only rescales μc. The gain at
+small μc is about 20 % below the paper's, and chemotaxis lowers the T-cell influx more.
+The 3D runs of Fig. 5 (search times of 40–50 h) are not run. The run set takes about
+5 h on four cores.

@@ -45,17 +45,19 @@ The model extends the T-cell–DC model of Beltman et al. (2007; plan
 | Detail | Reading |
 |---|---|
 | "wrapped square" with a capsule at the top and an exit at the bottom | wrapped along x only [I] |
-| number and positions of the DCs | 9 on a 3 × 3 grid in 2D (Fig. 1A shows 9), 27 on a 3 × 3 × 3 grid in 3D, whose centre is the single producing DC of Fig. 5 [I] |
+| number and positions of the DCs | 9 on a 3 × 3 grid (Fig. 1A shows 9); the centre one is the single producing DC of the rare-antigen runs [I] |
 | capsule thickness | 3 µm [C] |
 | discs overlapping | not overlapping (Fig. 1A) [I] |
-| number of dendrites | 4 in 2D (3–5 arms in Fig. 1A) [C]; 40 in 3D (Beltman et al. 2007) [C] |
+| number of dendrites | 4 (3–5 arms in Fig. 1A) [C] |
 | μp's dependence on the turning angle | none: μ = μp [I] |
 | persistence on retractions | yes, as in the Beltman et al. (2007) case study [I] |
 | extension of a T cell into a DC site | counts like any extension [I] |
 | a contact | at least one face pair, as in the earlier case studies [I] |
 | entry region | below the capsule, the top 92% of the height (Fig. 1A) [I]; a new cell may take medium and T-cell sites, never all of a cell's sites [I] |
-| explicit diffusion | 50 forward-Euler steps per MCS in 2D (D = 0.2 per step), 40 in 3D [S] |
-| chemokine scale | see the case study: the published p gives gradients far too shallow for the published μc; p is multiplied by a calibrated factor [C] |
+| explicit diffusion | 50 forward-Euler steps per MCS (D = 0.2 per step) [S] |
+| chemokine scale | the published p gives gradients far too shallow for the published μc; p is multiplied by 50, which rescales μc (see the case study) [C] |
+| persistence strength | μp = 18 instead of 16, for the published speed and motility coefficient [C] |
+| tracked T cells with a single producing DC | the first 1000 that enter after 00:00, followed for 6 h (2D, Fig. S3) [C]; the 3D runs of Fig. 5 are not run (40–50 h search times) |
 
 ## 3. New engine parts
 
