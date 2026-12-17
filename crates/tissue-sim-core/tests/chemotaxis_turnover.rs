@@ -112,11 +112,18 @@ fn scatter_builds_slabs_grid_selections_and_separate_discs() {
     // none of them cut by another disc.
     let rn = sim.types().id("rn").unwrap();
     let cells = sim.cells();
-    let discs: Vec<CellId> = cells.ids().filter(|&id| cells.cell_type(id) == rn).collect();
+    let discs: Vec<CellId> = cells
+        .ids()
+        .filter(|&id| cells.cell_type(id) == rn)
+        .collect();
     assert_eq!(discs.len(), 40);
     for &id in &discs {
         // (a disc cut by the bottom edge has fewer)
-        assert!((1..=32).contains(&cells.area(id)), "a disc has {} sites", cells.area(id));
+        assert!(
+            (1..=32).contains(&cells.area(id)),
+            "a disc has {} sites",
+            cells.area(id)
+        );
     }
 }
 
@@ -176,7 +183,10 @@ fn chemotaxis_draws_sensitive_cells_to_the_producing_dc() {
     let attracted = near(
         "  chemotaxis:\n    - {field: chemokine, type: t_cell, lambda: 3.0, extension_only: true}\n",
     );
-    assert!(attracted > plain, "{attracted} vs {plain} T-cell sites near the DC");
+    assert!(
+        attracted > plain,
+        "{attracted} vs {plain} T-cell sites near the DC"
+    );
 }
 
 #[test]
@@ -251,4 +261,3 @@ fn projects_round_trip_and_bad_blocks_are_rejected() {
     let no_block = text.replace("desensitization:", "unused_block:");
     assert!(Project::from_yaml(&no_block).is_err());
 }
-

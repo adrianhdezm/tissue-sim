@@ -54,7 +54,12 @@ impl Sensitivity {
     /// insensitive until `steps + recovery`. Gradient: a sensitive cell whose centre site
     /// has a value above the threshold starts counting down; at the end of the countdown
     /// it becomes insensitive until `recovery` MCS later.
-    pub fn step(&mut self, steps: u64, world_fields: &[super::fields::Field], editor: &CellEditor<'_>) {
+    pub fn step(
+        &mut self,
+        steps: u64,
+        world_fields: &[super::fields::Field],
+        editor: &CellEditor<'_>,
+    ) {
         let cells = editor.cells();
         self.fit(cells.len());
         for id in cells.ids() {
@@ -278,8 +283,7 @@ impl Turnover {
                             .site([corner[0] + dx, corner[1] + dy, corner[2] + dz])?;
                         let id = lattice.get(s);
                         if !id.is_medium() {
-                            if !self.into[cells.cell_type(id).index()]
-                                || cells.target_area(id) == 0
+                            if !self.into[cells.cell_type(id).index()] || cells.target_area(id) == 0
                             {
                                 continue 'attempt;
                             }
@@ -316,7 +320,9 @@ impl Turnover {
         self.entered = r.u64()?;
         self.exited = r.u64()?;
         let n = r.len(u32::MAX as usize)?;
-        self.leaving = (0..n).map(|_| r.u32()).collect::<crate::error::Result<_>>()?;
+        self.leaving = (0..n)
+            .map(|_| r.u32())
+            .collect::<crate::error::Result<_>>()?;
         let n = r.len(u32::MAX as usize)?;
         self.pending = (0..n)
             .map(|_| r.u8().map(CellType::new))

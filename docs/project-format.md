@@ -95,6 +95,16 @@ The T-cell–dendritic-cell model of Beltman et al. (2007) adds four more blocks
 grid or at random positions, and random rods), `persistence` (persistent motility from
 a polarity that follows each cell's displacement, with stop signals on contact) and
 `dendrites` (dendritic cells probing with growing and retracting actin bundles).
+The chemotaxis model of Vroomans et al. (2012) adds two more
+([§18](mathematical-model.md#18-chemotaxis-towards-dendritic-cells-desensitization-and-cell-turnover-vroomans-et-al-2012)):
+`desensitization` (cells that stop responding to a chemokine for a while after touching
+a given type, or after sensing it above a threshold) and `turnover` (cells that touch one
+face of the lattice shrink and leave, and each is replaced at once by a new cell at a
+random position of an entry region). Chemotaxis rows gain `extension_only` (only the
+extending cell responds, the paper's eq. 3) and `sensitive_only` (only sensitive cells
+respond), and `initialization.scatter` gains `slabs` (a static layer such as a capsule),
+`only`/`except` (grid boxes to fill or leave empty), and discs or balls (`rods` with
+`length: 0`) that do not overlap (`separate: true`).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -114,4 +124,5 @@ The examples in [`projects/`](../projects):
 | [`cickovski-2005/`](../projects/cickovski-2005/) (4 projects) | 71 × 36 × 211, 1491 → ≈ 2200 (3D); 71 × 211 (2D) | 4 250 MCS | The 3D limb of CompuCell3D with an apical zone, a two-way cell-type map and density-triggered growth, plus 2D counterparts and variants without the apical zone. Import them in the web app |
 | [`beltman-2007/`](../projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 192³) |
 | [`beltman-2007-topology/`](../projects/beltman-2007-topology/) (6 projects) | 100³, 3030 T cells, 145 DCs, 3000 rods | 2 800 MCS | T-cell migration shaped by lymph node topology (Beltman et al. 2007, *J. Exp. Med.*): persistent T cells, DCs with a large surface, a static network; variants of Δt and network density. Run with the case study's runner; they also load in the web app |
+| [`vroomans-2012/`](../projects/vroomans-2012/) (2 projects) | 500² (2D), 6700 T cells, 9 DCs, 900 discs | 3 700–21 700 MCS | T-cell chemotaxis towards dendritic cells in a lymph node (Vroomans et al. 2012): a chemokine secreted by the DCs, desensitization after a DC contact, T cells that leave at the bottom and re-enter; one variant with a single producing DC. Run with the case study's runner |
 | [`shirinifard-2009/`](../projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. Run them with the CLI, or import the YAML together with its PIF file in the web app (180³ ≤ 192³; about a second per MCS there) |

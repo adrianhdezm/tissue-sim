@@ -216,3 +216,59 @@ def angles(run, tr, dims, periodic, recent_s=900, dt=10):
             recent |= (st <= t) & (en > t - recent_s)
         rec.append(recent)
     return np.concatenate(th), np.concatenate(dist), np.concatenate(rec)
+
+
+def rare(run, n=1000, after=0):
+    """The rare-antigen experiment (Fig. 5C, Fig. S3): the first `n` T cells that enter
+    more than `after` MCS after 00:00, and for each whether it touched an agDC before it
+    left. Returns a dict with the percentage that found it among those whose fate is
+    known, the percentage of all `n`, how many are still in the tissue at the end, and
+    per finder its starting distance (µm, from its entry position to the nearest agDC
+    centre) and search time (h)."""
+    t0, t1 = window(run)
+    enter, leave = {}, {}
+    for r in _rows(os.path.join(run, "events.csv")):
+        i, t = int(r["id"]), int(r["t"])
+        if r["event"] == "enter" and t > t0 + after and i not in enter:
+            enter[i] = (t, np.array([float(r["x"]), float(r["y"]), float(r["z"])]))
+        elif r["event"] == "exit":
+            leave[i] = t
+    chosen = sorted(enter, key=lambda i: (enter[i][0], i))[:n]
+    first = {}
+    for r in _rows(os.path.join(run, "contacts.csv")):
+        if r["dctype"].startswith("agdc"):
+            i, t = int(r["tcell"]), int(r["start"])
+            if i not in first or t < first[i]:
+                first[i] = t
+    ag = np.array([c for i, c in _centres_by_type(run, "agdc").items()])
+    found, lost, open_ = [], 0, 0
+    dist, time = [], []
+    for i in chosen:
+        t, p = enter[i]
+        if i in first and first[i] >= t:
+            found.append(i)
+            dist.append(float(np.min(np.linalg.norm(ag - p, axis=1))))
+            time.append((first[i] - t) / 3600.0)
+        elif i in leave:
+            lost += 1
+        else:
+            open_ += 1
+    k = len(chosen)
+    return {
+        "tracked": k,
+        "found": len(found),
+        "left": lost,
+        "in_tissue": open_,
+        "found_pct_known": 100.0 * len(found) / max(len(found) + lost, 1),
+        "found_pct": 100.0 * len(found) / max(k, 1),
+        "distance": np.array(dist),
+        "search_h": np.array(time),
+    }
+
+
+def _centres_by_type(run, prefix):
+    acc = defaultdict(list)
+    for r in _rows(os.path.join(run, "dcs.csv")):
+        if r["type"].startswith(prefix):
+            acc[int(r["id"])].append((float(r["x"]), float(r["y"]), float(r["z"])))
+    return {k: np.mean(v, axis=0) for k, v in acc.items()}

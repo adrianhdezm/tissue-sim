@@ -182,7 +182,11 @@ impl<'a> View<'a> {
             let e = acc.entry(id.get()).or_insert((p, [0.0; 3], 0));
             for a in 0..3 {
                 let dlt = p[a] - e.0[a];
-                e.1[a] += if self.periodic[a] { min_image(dlt, n[a]) } else { dlt };
+                e.1[a] += if self.periodic[a] {
+                    min_image(dlt, n[a])
+                } else {
+                    dlt
+                };
             }
             e.2 += 1;
         }
@@ -190,7 +194,11 @@ impl<'a> View<'a> {
             .map(|(id, (o, s, c))| {
                 let p = std::array::from_fn(|a| {
                     let v = o[a] + s[a] / c as f64;
-                    if self.periodic[a] { v.rem_euclid(n[a]) } else { v }
+                    if self.periodic[a] {
+                        v.rem_euclid(n[a])
+                    } else {
+                        v
+                    }
                 });
                 (id, (p, c))
             })
@@ -269,7 +277,11 @@ fn picture(view: &View<'_>, sensitive: Option<&[bool]>, names: &[String], z: usi
             let id = at(x, y);
             let edge = (px % k == k - 1 && x + 1 < w && at(x + 1, y) != id)
                 || (py % k == k - 1 && y + 1 < h && at(x, y + 1) != id);
-            let c = if edge && !id.is_medium() { [0, 0, 0] } else { colour(id) };
+            let c = if edge && !id.is_medium() {
+                [0, 0, 0]
+            } else {
+                colour(id)
+            };
             out.extend_from_slice(&c);
         }
     }
@@ -439,11 +451,7 @@ fn main() -> Result<(), Error> {
             }
             for (&id, &(c, _)) in &centres {
                 let e = state.positions.entry(id).or_insert_with(|| {
-                    let _ = writeln!(
-                        events,
-                        "{t},{id},enter,{:.2},{:.2},{:.2}",
-                        c[0], c[1], c[2]
-                    );
+                    let _ = writeln!(events, "{t},{id},enter,{:.2},{:.2},{:.2}", c[0], c[1], c[2]);
                     (c, c)
                 });
                 for (a, &x) in c.iter().enumerate() {

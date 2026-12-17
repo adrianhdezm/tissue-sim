@@ -72,7 +72,8 @@ simulation:
   frozen: [rn, capsule]
   persistence:
     types: [t_cell]
-    max_propensity: 16.0           # [P] μp = 16
+    max_propensity: 18.0           # [C] the paper's μp = 16 gives 9.4 µm/min, M 72 µm²/min;
+                                   # 18 gives 10.6 and 90 (paper 11.0, 92.2; see the case study)
     decay: 0.0                     # [P] the target direction follows the displacement;
                                    # no turning-angle dependence is described
     interval_mcs: 8                # [P] Δt = 8 s
@@ -96,7 +97,10 @@ simulation:
       diffusion: 0.2               # [S] D = 10 per MCS = 50 × 0.2 (4·0.2 + decay ≤ 1)
       decay: 0.0002                # [S] d = 0.01 per MCS = 50 × 0.0002
       secretion:
-        dc: 0.1                    # [S] p = 5 per MCS = 50 × 0.1
+        dc: 10.0                   # [C] p = 500 per MCS = 50 × 10: the paper's p = 5 per MCS
+                                   # (50 × 0.1) gives gradients too shallow to steer the
+                                   # T cells at μc ≤ 2.5; 100× matches the contact
+                                   # durations of Fig. 3B (see the case study)
   chemotaxis:
     - field: chemokine
       type: t_cell

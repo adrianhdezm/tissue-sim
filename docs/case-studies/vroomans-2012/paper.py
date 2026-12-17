@@ -24,8 +24,9 @@ DC_DURATION = {
 ENTERED_NO_DESENS = {0.0: 3450, 0.5: 3420, 1.0: 3380, 1.5: 3300, 2.0: 3150}
 ENTERED_DC_15 = {0.0: 3450, 0.5: 3250, 1.0: 3300, 1.5: 3300, 2.0: 3250, 2.5: 3250}
 
-# Fig. 4B: cumulative unique contacts per DC after 24 h.
-UNIQUE_24H = {"random": 6000, 0.5: 11000, 1.5: 14800, 2.5: 16300}
+# Fig. 4B (DC-contact, 15 min): cumulative unique contacts per DC after 24 h; the
+# curves are straight lines from the origin, so the rate per hour is the value / 24.
+UNIQUE_24H = {0.0: 6100, 0.5: 11100, 1.5: 14800}
 
 # Fig. 1 and text: mean speed (µm/min), motility coefficient M (µm²/min) and
 # persistence time P (min) from Fürth fits to 30-min MSD plots.
@@ -41,5 +42,9 @@ MSD_30 = {"random": 9700, "no desensitization": 9800, "DC contact": 11400}
 RESIDENCE_H = 1.5
 
 # Fig. 5C (3D, one producing DC, DC-contact with 15 min): % of 100 tracked T cells that
-# find the producing DC, mean over 10 runs, by μc.
+# find the producing DC, mean over 10 runs, by μc (3D values of μc), and the range of
+# the 10 runs.
 FOUND_3D = {0: 16, 10: 41.5, 20: 45.5, 30: 50, 40: 51.5, 50: 52}
+FOUND_3D_RANGE = {0: (11, 23), 10: (31, 48), 20: (40, 54), 30: (45, 58), 40: (44, 59), 50: (46, 64)}
+# Fig. 5D: search times reach 40–50 h; mean search time at 40 µm starting distance
+# about 16 h (random) and 11 h (strong chemotaxis).
