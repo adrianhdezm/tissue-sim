@@ -1,0 +1,56 @@
+{
+  "source": "Beltman et al., J. Exp. Med. 204, 771 (2007). Values read by eye from the figures (300 dpi rendering of the PDF) unless marked as text; reading error about 2 % of each axis.",
+  "fig2a_mean_displacement_um": {
+    "note": "mean displacement against the square root of time (min^1/2); lines for the target-direction update interval dt",
+    "sqrt_t": [0, 1, 2, 3, 4, 5],
+    "dt20": [0, 10, 34, 57, 83, 108],
+    "dt15": [0, 10, 30, 48, 65, 82],
+    "dt10": [0, 4.5, 9.5, 14.5, 19.5, 24],
+    "dt5": [0, 3.5, 8, 12, 16, 19.5]
+  },
+  "fig2a_motility_coefficient_um2_per_min": {"note": "text and legend", "dt5": 3, "dt10": 4, "dt15": 55, "dt20": 102},
+  "text_motility": {"M_range_um2_per_min": [50, 100], "persistence_time_min": 2, "velocity_fluctuations_um_per_min": [0, 25]},
+  "fig3a_angle_vs_distance_deg": {
+    "note": "x in cell diameters (6.6 um); runs: rods3000 (145 DCs, mu_max 6e6), rods1000 (195 DCs, 4.5e6), rods0 (220 DCs, 4e6)",
+    "x": [0.6, 0.8, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0],
+    "rods3000": [80, 78, 79, 83, 86, 89, 90, 90],
+    "rods1000": [70, 51, 52, 58, 60, 61, 63, 64],
+    "rods0": [46, 25, 24, 29, 31, 33, 35, 38]
+  },
+  "fig3b_angle_vs_lag_deg": {
+    "x_min": [0, 1, 2, 3, 5, 10, 14],
+    "rods3000": [55, 72, 80, 84, 82, 83, 86],
+    "rods1000": [49, 64, 68, 71, 72, 71, 70],
+    "rods0": [29, 34, 37, 40, 41, 41, 40]
+  },
+  "fig4a_contact_duration_histogram": {
+    "bin_s": 10,
+    "counts": [38400, 18900, 14400, 13200, 13000, 14000, 15000, 15800, 15500, 15000, 13800, 12000, 10000, 8000, 6600, 5200, 4100, 3500, 2600, 2000, 1700, 1400, 1100, 900, 700, 600, 500, 400, 300, 250],
+    "mean_min_text": 1.3,
+    "mean_over_1min_min_text": 1.9,
+    "max_min_text": 10
+  },
+  "fig4bc_scan_vs_velocity": {
+    "note": "15-min runs, mu_max 0..6e6 step 1e6; per hour; total and unique",
+    "velocity_um_per_min": [0.4, 0.6, 2.3, 4.5, 6.5, 8.8, 11.0],
+    "dc_total": [120, 160, 330, 600, 900, 1230, 1580],
+    "dc_unique": [20, 45, 200, 410, 650, 930, 1240],
+    "t_total": [6.5, 8, 16, 28, 43, 59, 75],
+    "t_unique": [1, 2, 9.5, 19, 31, 45, 59]
+  },
+  "fig4de_scan_vs_dc_surface": {
+    "note": "15-min runs; per hour; total and unique",
+    "surface": [8000, 10000, 12000, 14000, 16000, 18000, 20000, 22000, 24000],
+    "dc_total": [1080, 1290, 1580, 1880, 2030, 2410, 2530, 2850, 3230],
+    "dc_unique": [920, 1060, 1240, 1450, 1520, 1770, 1760, 1940, 2120],
+    "t_total": [52, 61, 75, 90, 97, 115, 121, 137, 154],
+    "t_unique": [44, 51, 59, 69, 73, 85, 84, 93, 101]
+  },
+  "text_scanning_realistic_dc": {
+    "note": "text, for a DC surface about 3x that of a sphere of the same volume",
+    "t_cells_in_contact_per_dc": 75, "dc_surface_fraction_t": 0.40,
+    "dc_scan_total_per_h": 3000, "dc_scan_unique_per_h": 2000,
+    "t_scan_total_per_h": 150, "t_scan_unique_per_h": 100
+  },
+  "fig5b": {"note": "six simulated T cells over ~33 min; speeds mostly 0-20 um/min, peaks to 30; velocity autocorrelation falls to ~0 within 0.5 min", "typical_speed_um_per_min": 10}
+}

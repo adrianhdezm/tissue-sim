@@ -222,6 +222,12 @@ pub(crate) struct Polarity {
     pub at_updates: bool,
     /// Whether a copy into a stopped cell skips the retraction term of the losing cell.
     pub passive: bool,
+    /// Displacements over Δt shorter than this (sites) are stops.
+    pub min_displacement: f64,
+    /// Whether a stop draws a random polarity (else polarity and μ are kept).
+    pub random_restart: bool,
+    /// μ / μ_max after a random restart.
+    pub restart: f64,
     /// Unit polarity of each cell (zero until set).
     pub direction: Vec<[f64; 3]>,
     /// μ from the turning rule.
@@ -289,8 +295,20 @@ impl Polarity {
         }
     }
 
+    /// The polarity update of cell `i` from its displacement `d` over Δt: a turn, or a
+    /// stop (shorter than `min_displacement`, or zero) handled by `on_stop`.
+    fn update(&mut self, i: usize, d: [f64; 3], rng: &mut SimRng) {
+        let n = norm(d);
+        if n > 0.0 && n >= self.min_displacement {
+            self.turn(i, d);
+        } else if self.random_restart {
+            self.direction[i] = random_direction(rng, self.grid.three_d);
+            self.mu[i] = self.max * self.restart;
+        }
+    }
+
     /// One MCS: the polarity update every `interval` steps, then the stop signals.
-    pub fn step(&mut self, steps: u64, editor: &CellEditor<'_>) {
+    pub fn step(&mut self, steps: u64, editor: &CellEditor<'_>, rng: &mut SimRng) {
         let cells = editor.cells();
         self.fit(cells.len());
         let centre = editor.centre();
@@ -307,7 +325,7 @@ impl Polarity {
             };
             if update {
                 let d = self.grid.difference(c, self.reference[i]);
-                self.turn(i, d);
+                self.update(i, d, rng);
                 self.reference[i] = c;
             }
             if self.receivers[t] && self.at_updates {

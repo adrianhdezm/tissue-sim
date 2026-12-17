@@ -144,6 +144,12 @@ impl Simulation {
             }
             None => w.u8(0),
         }
+        if let Some(sweep) = self.sweep() {
+            w.u64(sweep.next as u64);
+            for &s in &sweep.order {
+                w.u32(s);
+            }
+        }
         Ok(w.bytes)
     }
 
@@ -210,6 +216,7 @@ impl Simulation {
             neighbors,
             trackers: Default::default(),
             occupancy: None,
+            sweep: None,
         };
         let mut sim = Simulation::from_parts(config, state, rng);
         let has_model = r.u8()? == 1;
@@ -220,6 +227,23 @@ impl Simulation {
                 Ok(())
             }
         })?;
+        if let Some(sweep) = sim.sweep_mut() {
+            let n = sweep.order.len();
+            let next = r.u64()? as usize;
+            if next > n {
+                return Err(truncated());
+            }
+            sweep.next = next;
+            let mut seen = vec![false; n];
+            for slot in sweep.order.iter_mut() {
+                let s = r.u32()? as usize;
+                if s >= n || seen[s] {
+                    return Err(truncated());
+                }
+                seen[s] = true;
+                *slot = s as u32;
+            }
+        }
         sim.verify_invariants()
             .map_err(|e| SimulationError::invalid("checkpoint", e))?;
         Ok(sim)

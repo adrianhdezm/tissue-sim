@@ -138,6 +138,52 @@ fn same_seed_same_trajectory() {
     assert_eq!(run(), run());
 }
 
+/// The case study's engine options: a permutation sweep, and T cells that pick a random
+/// direction when they barely moved.
+const SWEEP: &str = r#"
+  sweep: permutation
+  persistence:
+    types: [nst, st]
+    retraction: true
+    min_displacement: 1.5
+    on_stop: random
+    restart: 0.5
+    stop: {types: [st], by: [agdc], at_updates: true, passive: true}
+"#;
+
+#[test]
+fn permutation_sweep_and_stop_rule_resume_exactly() {
+    let mut sim = Simulation::new(project(SWEEP).simulation).unwrap();
+    sim.run(25);
+    sim.verify_invariants().unwrap();
+    let bytes = sim.checkpoint().unwrap();
+    sim.run(25);
+    let mut resumed = Simulation::resume(&bytes).unwrap();
+    resumed.verify_invariants().unwrap();
+    resumed.run(25);
+    assert_eq!(resumed.state_hash(), sim.state_hash());
+    assert_eq!(resumed.lattice().sites(), sim.lattice().sites());
+    // A checkpoint cut short inside the sweep order is refused, not misread.
+    assert!(Simulation::resume(&bytes[..bytes.len() - 3]).is_err());
+}
+
+#[test]
+fn sweep_and_stop_rule_change_the_dynamics() {
+    let run = |extra: &str| {
+        let mut sim = Simulation::new(project(extra).simulation).unwrap();
+        sim.run(20);
+        sim.state_hash()
+    };
+    let random = "  persistence:\n    types: [nst, st]\n";
+    let perm = "  sweep: permutation\n  persistence:\n    types: [nst, st]\n";
+    let stop =
+        "  persistence:\n    types: [nst, st]\n    min_displacement: 1.5\n    on_stop: random\n";
+    assert_ne!(run(random), run(perm));
+    assert_ne!(run(random), run(stop));
+    // T cells still travel under the permutation sweep.
+    assert!(travel(perm, 60) > 2.0 * travel("  sweep: permutation\n", 60));
+}
+
 /// Mean distance travelled by the T cells' centres over `mcs` MCS (minimum image).
 fn travel(extra: &str, mcs: u64) -> f64 {
     let mut sim = Simulation::new(project(extra).simulation).unwrap();
@@ -308,7 +354,18 @@ fn projects_round_trip_through_yaml() {
     let plain = Project::from_yaml("version: 1\nname: plain\n")
         .unwrap()
         .to_yaml();
-    for key in ["frozen", "persistence", "dendrites", "scatter"] {
+    let sweep = project(SWEEP);
+    assert_eq!(Project::from_yaml(&sweep.to_yaml()).unwrap(), sweep);
+    for key in [
+        "frozen",
+        "persistence",
+        "dendrites",
+        "scatter",
+        "sweep",
+        "min_displacement",
+        "on_stop",
+        "restart",
+    ] {
         assert!(!plain.contains(key), "{key} written although unset");
     }
 }
@@ -329,6 +386,14 @@ fn bad_blocks_are_rejected() {
         (
             "  persistence:\n    types: [nst, st]\n    stop: {types: [st], by: [agdc], passive: true}\n",
             "persistence.stop.passive",
+        ),
+        (
+            "  persistence:\n    types: [nst]\n    min_displacement: -1.0\n",
+            "persistence.min_displacement",
+        ),
+        (
+            "  persistence:\n    types: [nst]\n    restart: 1.5\n",
+            "persistence.restart",
         ),
         (
             "  dendrites:\n    types: [dc]\n    stop_types: [dc]\n",

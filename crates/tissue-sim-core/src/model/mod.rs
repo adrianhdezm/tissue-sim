@@ -544,6 +544,9 @@ impl Model {
                 receivers,
                 at_updates: p.stop.as_ref().is_some_and(|s| s.at_updates),
                 passive: p.stop.as_ref().is_some_and(|s| s.passive),
+                min_displacement: p.min_displacement,
+                random_restart: p.on_stop == crate::motility::OnStop::Random,
+                restart: p.restart,
                 direction: Vec::new(),
                 mu: Vec::new(),
                 propensity: Vec::new(),
@@ -934,7 +937,16 @@ impl Model {
     pub fn step(&mut self, state: &mut State, rng: &mut SimRng) {
         self.world.steps += 1;
         if let Some(centre) = &mut state.trackers.centre {
-            centre.recentre();
+            if self.world.polarity.is_some() {
+                // Motile cells among frozen obstacles fragment, and a fragment more than
+                // half the lattice away has no defined centre: adding and later removing
+                // it around references that moved in between would leave the sum off by
+                // a period. Rebuilt from the lattice, every centre depends only on the
+                // current state (and a resumed run sees the same centres).
+                centre.rebuild_from(&state.lattice, &state.cells, &state.neighbors);
+            } else {
+                centre.recentre();
+            }
         }
         let mut editor = CellEditor::new(state);
         for step in &self.steps {

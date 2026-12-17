@@ -100,6 +100,12 @@ pub struct SimulationConfig {
     pub adhesion_matrix: AdhesionMatrix,
     /// Copy attempts per lattice site that make up one Monte Carlo step (MCS).
     pub attempts_per_site_per_mcs: u32,
+    /// How the target sites of an MCS are drawn: `random` (the default), uniformly with
+    /// replacement; `permutation`, every site once per pass in a fresh random order
+    /// (Beltman et al. 2007: "after all positions in the lattice have been considered
+    /// for updating").
+    #[serde(skip_serializing_if = "Sweep::is_random")]
+    pub sweep: Sweep,
     /// Probability that a copy attempt proposes the medium spin instead of a neighbour's,
     /// whatever the neighbours are (nucleation of medium-filled vacancies). Applies from
     /// t = 0, not during the equilibration of the initial aggregate. 0 (the default): a
@@ -280,6 +286,24 @@ impl Side {
     }
 }
 
+/// How copy attempts choose their target sites.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sweep {
+    /// Every target drawn uniformly among all sites, with replacement.
+    #[default]
+    Random,
+    /// Every site once per pass of `width · height · depth` attempts, in an order
+    /// reshuffled (Fisher–Yates) at the start of each pass.
+    Permutation,
+}
+
+impl Sweep {
+    fn is_random(&self) -> bool {
+        *self == Sweep::Random
+    }
+}
+
 fn is_zero(value: &f64) -> bool {
     *value == 0.0
 }
@@ -419,6 +443,7 @@ impl Default for SimulationConfig {
             cell_types: default_type_names(),
             adhesion_matrix: AdhesionMatrix::default(),
             attempts_per_site_per_mcs: 16,
+            sweep: Sweep::Random,
             medium_nucleation_probability: 0.0,
             initialization: InitializationConfig::default(),
             morphogenesis: None,

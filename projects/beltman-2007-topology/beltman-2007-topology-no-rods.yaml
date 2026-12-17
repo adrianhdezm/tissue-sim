@@ -42,6 +42,9 @@ simulation:
     - [5.0, 503.0, 10.0, 5.0]        # γ_T,DC = −2 × 10³ needs 5.03 × 10⁵ (see the case study)
     - [0.0, 500.0, 5.0, 0.0]
   attempts_per_site_per_mcs: 1     # [P] an MCS considers every site once
+  sweep: permutation               # [P] "after all positions in the lattice have been
+                                   # considered for updating": each site once per MCS,
+                                   # in a fresh random order
   initialization:
     scatter:
       cells:
@@ -65,8 +68,12 @@ simulation:
     max_propensity: 4000.0         # [P][S] Fig. 3 (blue): μ_max = 4 × 10⁶
     decay: 3.0                     # [P] ρ
     interval_mcs: 20               # [P] Δt = 20 s
-    retraction: true               # [I] as in docs/case-studies/beltman-2007: the term also
-                                   # favours retraction at the rear (see the case study)
+    retraction: true               # [I] the term also favours retraction at the rear: with
+                                   # extensions only, T cells crawl at 4–5 µm/min (paper ~11)
+    min_displacement: 1.5          # [C] fitted to Fig. 2A: a cell that moved less than
+    on_stop: random                # 1.5 µm in Δt has stopped, and sets off in a random
+                                   # direction at full μ_max (restart: 1, the default), the
+                                   # rule of the Artistoo re-implementation of this model
 protocol:
   simulation_mcs: 2800             # [C] 400 s, then a 40-min window (Fig. 5: 20–40 min)
   annealing_mcs: 0

@@ -471,6 +471,7 @@ const EXTRA_BLOCKS: Record<string, string> = {
   frozen: 'frozen cells',
   persistence: 'persistent motion',
   dendrites: 'dendrites',
+  sweep: 'permutation sweep',
 };
 const FORM_KEYS = new Set([
   'width', 'height', 'depth', 'boundary_condition', 'neighborhood', 'neighbor_order', 'proposal_neighbor_order',

@@ -58,7 +58,7 @@ pub use biology::{
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{
     CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,
-    SurfaceConstraintConfig,
+    SurfaceConstraintConfig, Sweep,
 };
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
@@ -74,8 +74,8 @@ pub use morphogenesis::{
 pub use motility::{
     ActRule, ContactBonds, DendriteAnchor, DendriteContactConfig, DendriteProtection,
     DendritesConfig, DesensitizationConfig, DesensitizationMechanism, EntryConfig, ExitConfig,
-    LatticeAxis, PersistenceConfig, Placement, RodsConfig, ScatterCellsConfig, ScatterConfig,
-    SlabConfig, StopSignalConfig, TurnoverConfig,
+    LatticeAxis, OnStop, PersistenceConfig, Placement, RodsConfig, ScatterCellsConfig,
+    ScatterConfig, SlabConfig, StopSignalConfig, TurnoverConfig,
 };
 pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
