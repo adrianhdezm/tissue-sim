@@ -152,8 +152,11 @@ impl CellWatcher for SurfaceTracker {
 /// it, in integers, so the state is exact. [`CentreTracker::centre`] reduces the sum to a
 /// position in the lattice before dividing, so a centre depends only on the cell's sites,
 /// never on its reference. A cell must stay smaller than half the lattice along every
-/// periodic axis; [`CentreTracker::recentre`] (once per MCS) moves each reference to the
-/// cell so that drifting cells keep their offsets small.
+/// periodic axis for its centre to be defined: a cell with a fragment more than half the
+/// lattice away has a centre that depends on where its sites were first seen
+/// ([`CentreTracker::disagreement`]). [`CentreTracker::recentre`] (once per MCS) moves
+/// each reference to the cell so that drifting cells keep their offsets small; with
+/// persistence the tracker is rebuilt from the lattice every MCS instead.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CentreTracker {
     dims: [i64; 3],
@@ -402,6 +405,66 @@ impl CellWatcher for CentreTracker {
                 self.add(id, s);
             }
         }
+    }
+}
+
+impl CentreTracker {
+    /// The first cell whose centre disagrees with `fresh`, a rebuild from `lattice`, with
+    /// a description; `None` when they agree. Centres must be equal, except for a cell
+    /// that spans more than half the lattice along a periodic axis (a cell with a far
+    /// fragment): its centre along that axis depends on where its sites were first seen,
+    /// so the two may differ by whole periods of the lattice, and only that is accepted.
+    pub fn disagreement(&self, fresh: &Self, lattice: &Lattice) -> Option<String> {
+        if self.count != fresh.count {
+            return Some("site counts differ".into());
+        }
+        for i in 0..self.count.len() {
+            if self.count[i] == 0 {
+                continue;
+            }
+            let (a, b) = (self.total(i), fresh.total(i));
+            for axis in 0..3 {
+                if a[axis] == b[axis] {
+                    continue;
+                }
+                let n = self.dims[axis];
+                let span = self.span(i, axis, lattice);
+                if !self.periodic[axis] || (a[axis] - b[axis]).rem_euclid(n) != 0 || 2 * span <= n {
+                    return Some(format!(
+                        "cell {i}: position sum {} instead of {} along axis {axis} \
+                         (span {span} of {n}, {} sites)",
+                        a[axis], b[axis], self.count[i]
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    /// The extent of cell `i` along `axis` on the ring of the lattice: its length minus
+    /// the longest run of coordinates holding none of its sites.
+    fn span(&self, i: usize, axis: usize, lattice: &Lattice) -> i64 {
+        let n = self.dims[axis] as usize;
+        let mut occupied = vec![false; n];
+        for (s, id) in lattice.sites().iter().enumerate() {
+            if id.index() == i {
+                occupied[self.coords(s)[axis] as usize] = true;
+            }
+        }
+        let mut gap = 0;
+        for start in 0..n {
+            let mut len = 0;
+            while len < n && !occupied[(start + len) % n] {
+                len += 1;
+            }
+            gap = gap.max(len);
+        }
+        (n - gap) as i64
+    }
+
+    /// Rebuilds every centre from the lattice.
+    pub fn rebuild_from(&mut self, lattice: &Lattice, cells: &Cells, neighbors: &Neighbors) {
+        CellWatcher::rebuild(self, lattice, cells, neighbors);
     }
 }
 
@@ -736,10 +799,24 @@ impl Trackers {
     ) -> Result<(), String> {
         let mut fresh = self.clone();
         fresh.rebuild(lattice, cells, neighbors);
-        if fresh != *self {
+        if fresh == *self {
+            return Ok(());
+        }
+        // Centres of cells wider than half the lattice may differ by whole periods.
+        let mut others = self.clone();
+        others.centre = fresh.centre.clone();
+        if others != fresh {
             return Err("a cell watcher is out of step with the lattice".into());
         }
-        Ok(())
+        match (&self.centre, &fresh.centre) {
+            (Some(a), Some(b)) => match a.disagreement(b, lattice) {
+                Some(e) => Err(format!(
+                    "the centre watcher is out of step with the lattice: {e}"
+                )),
+                None => Ok(()),
+            },
+            _ => Err("the centre watcher is missing".into()),
+        }
     }
 }
 

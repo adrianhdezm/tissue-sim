@@ -692,8 +692,8 @@ Cell ids follow that order. The cells then grow to their targets in the run itse
 
 ### 17.3 Persistent motility and stop signals
 
-`persistence: {types, max_propensity, decay, interval_mcs, retraction, stop: {types,
-by, at_updates, passive}}`. Each cell σ of a listed type has a unit polarity p_σ and a propensity μ_σ. A copy
+`persistence: {types, max_propensity, decay, interval_mcs, retraction, min_displacement,
+on_stop, restart, stop: {types, by, at_updates, passive}}`. Each cell σ of a listed type has a unit polarity p_σ and a propensity μ_σ. A copy
 of σ into site s adds
 
   ΔH = −μ_σ cos α,  cos α = p_σ · (x_s − c_σ) / |x_s − c_σ|,
@@ -706,7 +706,19 @@ and has no share in the full H.
 At t = 0 every polarity is uniform on the sphere (circle in 2D) and μ = μ_max. At the
 end of every MCS t with t mod Δt = 0, the displacement d = c_σ(t) − c_σ(t − Δt) (minimum
 image) becomes the polarity, and μ = μ_max·exp(−ρ(1 − cos β)), β the angle between d
-and the previous polarity; a zero displacement changes nothing.
+and the previous polarity. A displacement shorter than `min_displacement` sites (default
+0, so only a zero displacement) is a stop: with `on_stop: keep` (default) it changes
+nothing, and with `on_stop: random` the polarity becomes uniform on the sphere and
+μ = `restart`·μ_max (default 1). While persistence is on, the centres are recomputed from
+the lattice at the end of every MCS, so a cell spanning more than half the lattice (a
+long dendritic cell) keeps a consistent centre.
+
+`sweep: permutation` (a simulation field, default `random`) changes the attempt order:
+each pass over the lattice visits every site exactly once, in an order reshuffled
+(Fisher–Yates) at the start of the pass, instead of drawing targets independently. The
+source direction and acceptance rule are unchanged, so with one attempt per site per MCS
+every site is a target exactly once per MCS; this lowers the noise of a cell's
+centre-of-mass displacement over a few MCS. The order is saved in checkpoints.
 
 Stop signals: a cell of a `stop.types` type that shares at least one face (a pair of
 first-order neighbours) with a cell of a `stop.by` type has μ = 0 in the term, checked

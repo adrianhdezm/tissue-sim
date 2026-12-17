@@ -146,6 +146,7 @@ pub(crate) fn tile_square_aggregate(config: &SimulationConfig, rng: &mut impl Rn
         neighbors,
         trackers: Default::default(),
         occupancy: None,
+        sweep: None,
     }
 }
 
@@ -510,6 +511,7 @@ pub(crate) fn scatter_state(config: &SimulationConfig, rng: &mut SimRng) -> Resu
         neighbors,
         trackers: Default::default(),
         occupancy: None,
+        sweep: None,
     })
 }
 
@@ -594,6 +596,7 @@ impl Initializer {
             neighbors,
             trackers: Default::default(),
             occupancy: None,
+            sweep: None,
         };
         let mut simulation = Simulation::from_parts(config, state, rng);
         simulation.begin_sorting();

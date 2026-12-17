@@ -8,14 +8,10 @@ contacts.csv, dcs.csv, *.tsnap) and writes, into OUT_DIR:
                           one-site cross section of every cell type;
 * figures/fig2.png      — Fig. 2A, C: mean displacement against √t for Δt = 5, 10, 15,
                           20 s, and 10-min tracks in xy and xz;
-* figures/fig3.png      — Fig. 3A-B: mean angle between displacement vectors of T-cell
-                          pairs against their spatial and temporal distance, for the
-                          three network densities;
-* figures/fig4.png      — Fig. 4A-E: contact durations, and scanning rates against the
-                          mean T-cell velocity and the DC surface;
 * figures/fig5.png      — Fig. 5B: velocity of six T cells over 40 min and the
                           autocorrelation of their first 64 and of all their points;
-* figures/summary.md    — every number compared with the paper;
+* figures/summary.md    — the numbers of these figures (compare.py sets every figure
+                          next to the paper's);
 * data/*.csv            — the curves of the figures.
 
     python3 analyze.py OUT_DIR RUNS_DIR
@@ -27,7 +23,6 @@ Needs numpy and matplotlib.
 
 import csv
 import json
-import math
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -132,7 +127,7 @@ def angle_deg(a, b):
     return np.degrees(np.arccos(np.clip(c, -1, 1)))
 
 
-def spatial_correlation(P, lag_k=6, every_k=6, bin_d=0.05, max_d=10.0):
+def spatial_correlation(P, lag_k=1, every_k=6, bin_d=0.05, max_d=10.0):
     """Fig. 3A: mean angle between the displacement vectors (over lag_k steps) of all
     pairs of T cells at a time, against their distance in cell diameters; every
     `every_k` steps, pairs within one time only."""
@@ -153,60 +148,45 @@ def spatial_correlation(P, lag_k=6, every_k=6, bin_d=0.05, max_d=10.0):
         return x, sums / counts, counts
 
 
-def temporal_correlation(P, lag_k=6, radius=3.0, bin_s=10, max_s=1500):
-    """Fig. 3B: fixed locations are the positions of the cells at 00:00. Every record of a
-    cell within `radius` of a location (with its displacement over the last lag_k steps)
-    is paired with the records of other cells at the same location later on; the mean
-    angle between their displacement vectors against the time between them."""
+def temporal_correlation(P, radius=3.0, max_s=900):
+    """Fig. 3B: all pairs of records (displacement over the last 10 s) within `radius` of
+    a fixed location, the same cell's included, against the time between them."""
     loc = P[:, 0] % L
-    # Locations in periodic buckets at least `radius` wide: a cell's locations within
-    # `radius` lie in the 27 buckets around its own.
+    n_t = P.shape[1]
+    x = (P[:, 1:] % L).reshape(-1, 3)
+    v = (P[:, 1:] - P[:, :-1]).reshape(-1, 3)
+    tt = np.tile(np.arange(1, n_t), P.shape[0])
+    ok = np.linalg.norm(v, axis=1) > 0
+    x, v, tt = x[ok], v[ok], tt[ok]
+    v = v / np.linalg.norm(v, axis=1)[:, None]
+    nb = max_s // STEP + 1
+    s, c = np.zeros(nb), np.zeros(nb)
+    # Bucket the records so each location looks only at nearby ones.
     nbk = int(L // radius)
-    bkt = lambda p: np.floor(p / (L / nbk)).astype(int) % nbk  # noqa: E731
-    key = lambda b: (b[..., 0] * nbk + b[..., 1]) * nbk + b[..., 2]  # noqa: E731
-    lkey = key(bkt(loc))
-    order = np.argsort(lkey, kind="stable")
-    sorted_keys = lkey[order]
-    events = defaultdict(list)  # location -> [(k, cell, displacement)]
-    offsets = np.array([(a, b, c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)])
-    for k in range(lag_k, P.shape[1]):
-        pos = P[:, k] % L
-        d = P[:, k] - P[:, k - lag_k]
-        cb = bkt(pos)
-        cells, locs = [], []
-        for off in offsets:
-            q = key((cb + off) % nbk)
-            lo = np.searchsorted(sorted_keys, q, "left")
-            hi = np.searchsorted(sorted_keys, q, "right")
-            for j in range(int((hi - lo).max(initial=0))):
-                has = lo + j < hi
-                c = np.nonzero(has)[0]
-                cells.append(c)
-                locs.append(order[lo[has] + j])
-        cells, locs = np.concatenate(cells), np.concatenate(locs)
-        near = np.linalg.norm(min_image(pos[cells] - loc[locs]), axis=1) <= radius
-        for c, l_ in zip(cells[near], locs[near]):
-            events[l_].append((k, c, d[c]))
-    nb = max_s // bin_s + 1
-    sums, counts = np.zeros(nb), np.zeros(nb)
-    for ev in events.values():
-        if len(ev) < 2:
+    key = lambda p: ((np.floor(p / (L / nbk)).astype(int) % nbk) * [nbk * nbk, nbk, 1]).sum(-1)  # noqa: E731
+    order = np.argsort(key(x), kind="stable")
+    sk = key(x)[order]
+    offs = [(a, b, d) for a in (-1, 0, 1) for b in (-1, 0, 1) for d in (-1, 0, 1)]
+    for l_ in loc:
+        b0 = np.floor(l_ / (L / nbk)).astype(int)
+        cand = []
+        for o in offs:
+            q = (((b0 + o) % nbk) * [nbk * nbk, nbk, 1]).sum()
+            lo, hi = np.searchsorted(sk, q), np.searchsorted(sk, q, "right")
+            cand.append(order[lo:hi])
+        idx = np.concatenate(cand)
+        idx = idx[np.linalg.norm(min_image(x[idx] - l_), axis=1) < radius]
+        if len(idx) < 2:
             continue
-        ks = np.array([e[0] for e in ev])
-        cs = np.array([e[1] for e in ev])
-        ds = np.array([e[2] for e in ev])
-        i, j = np.triu_indices(len(ev), 1)
-        other = cs[i] != cs[j]
-        i, j = i[other], j[other]
-        dt = np.abs(ks[j] - ks[i]) * STEP
-        b = dt // bin_s
-        ok = b < nb
-        ang = angle_deg(ds[i[ok]], ds[j[ok]])
-        sums += np.bincount(b[ok], ang, nb)
-        counts += np.bincount(b[ok], minlength=nb)
-    x = np.arange(nb) * bin_s / 60.0
+        i, j = np.triu_indices(len(idx), 1)
+        a, b = idx[i], idx[j]
+        lag = np.abs(tt[a] - tt[b])
+        keep = lag < nb
+        cos = np.clip((v[a[keep]] * v[b[keep]]).sum(1), -1, 1)
+        s += np.bincount(lag[keep], np.degrees(np.arccos(cos)), nb)
+        c += np.bincount(lag[keep], minlength=nb)
     with np.errstate(invalid="ignore"):
-        return x, sums / counts, counts
+        return np.arange(nb) * STEP / 60.0, s / c, c
 
 
 def contact_durations(eps, end):
@@ -216,9 +196,9 @@ def contact_durations(eps, end):
 
 def scan_rates(eps, n_t, n_dc, w0, w1):
     """Per hour: DCs each T cell contacts (total, unique) and T cells each DC contacts,
-    from contacts that start in (w0, w1] or are present at w0."""
+    from the contacts that begin in (w0, w1]; unique counts distinct pairs."""
     hours = (w1 - w0) / 3600.0
-    sel = [(a, b) for a, b, s, e in eps if s <= w1 and (e is None or e > w0)]
+    sel = [(a, b) for a, b, s, e in eps if w0 < s <= w1]
     total = len(sel)
     unique = len(set(sel))
     return (total / n_t / hours, unique / n_t / hours,
@@ -355,137 +335,19 @@ def main():
     fig.savefig(figs / "fig2.png", dpi=120)
     plt.close(fig)
 
-    # ---------------------------------------------------------------- Fig. 3
-    topo = {"no-rods": ("blue", "no rods, 220 DCs, μ_max = 4000"),
-            "rods-1000": ("red", "1000 rods, 195 DCs, μ_max = 4500"),
-            "default": ("green", "3000 rods, 145 DCs, μ_max = 6000")}
-    fig, ax = plt.subplots(2, 1, figsize=(6.5, 8))
-    srows, trows, sum_rows = [], [], []
-    for name, (col, lab) in topo.items():
+    # ---------------------------------------------------------------- contacts
+    # Figs. 3 and 4 against the paper: compare.py. Here, the contacts at any time.
+    for name, label in (("default", "default (P = 12 000)"), ("surface-24000", "P = 24 000")):
         if name not in runs:
             continue
-        ids, P = stacks.get(name) or stack(read_tracks(runs[name]))
-        x, a, _ = spatial_correlation(P)
-        ax[0].plot(x, a, color=col, lw=1, label=lab)
-        srows += [(name, float(u), float(w)) for u, w in zip(x, a)]
-        xt, at, ct = temporal_correlation(P)
-        ok = ct > 20
-        ax[1].plot(xt[ok], at[ok], color=col, lw=1, label=lab)
-        trows += [(name, float(u), float(w), int(c)) for u, w, c in zip(xt, at, ct)]
-        far = np.nanmean(a[(x > 5)])
-        near = np.nanmean(a[(x > 0.8) & (x < 1.5)])
-        late = np.nanmean(at[(xt > 15) & ok])
-        early = np.nanmean(at[(xt > 0) & (xt <= 2) & ok])
-        v = speeds(P).mean()
-        disp = displacement_from_start(P, 60)[-1]
-        sum_rows.append(f"| {lab} | {v:.1f} | {disp:.0f} | {near:.0f} | {far:.0f} | {early:.0f} | {late:.0f} |")
-    for a in ax:
-        a.axhline(90, ls="--", color="k", lw=0.7)
-        a.set_ylim(0, 100)
-        a.set_ylabel("angle displacement vectors (degrees)")
-        a.legend(fontsize=8, loc="lower right")
-    ax[0].set_xlim(0, 10)
-    ax[0].set_xlabel("spatial distance (cell diameters)")
-    ax[0].set_title("A  in silico, spatial")
-    ax[1].set_xlim(0, 25)
-    ax[1].set_xlabel("temporal distance (min)")
-    ax[1].set_title("B  in silico, temporal")
-    fig.tight_layout()
-    fig.savefig(figs / "fig3.png", dpi=120)
-    plt.close(fig)
-    write_csv(data / "fig3a_spatial.csv", ["run", "distance_diameters", "mean_angle_deg"], srows)
-    write_csv(data / "fig3b_temporal.csv", ["run", "minutes", "mean_angle_deg", "pairs"], trows)
-    summary += ["## Fig. 3: T-cell streams against network density", "",
-                "| Run | Mean speed (µm/min) | Displacement at 10 min (µm) | Angle at 0.8–1.5 diameters (°) | Angle beyond 5 diameters (°) | Angle within 2 min (°) | Angle after 15 min (°) |",
-                "|---|---|---|---|---|---|---|", *sum_rows, "",
-                "Paper (Fig. 3A-B): far-apart angles ≈ 90° (3000 rods), ≈ 65° (1000 rods), "
-                "≈ 38° (no rods); nearby cells < 90° and correlated up to ~2 min with the default network.", ""]
-
-    # ---------------------------------------------------------------- Fig. 4
-    fig, ax = plt.subplots(1, 5, figsize=(22, 4.2))
-    w1_15 = START + 900
-    if "default" in runs:
-        eps = read_contacts(runs["default"])
-        dur = contact_durations(eps, run_end(runs["default"]))
-        ax[0].hist(dur, bins=np.arange(0, 510, 10), color="0.4")
-        ax[0].set_xlabel("contact duration (s)")
-        ax[0].set_ylabel("times occurring")
-        ax[0].set_title("A  contact durations (40 min)")
-        long = dur[dur > 60]
-        summary += ["## Fig. 4A: contacts", "",
-                    f"* {len(dur)} complete contacts in 40 min; mean {dur.mean() / 60:.2f} min "
-                    f"(paper 1.3 min), {long.mean() / 60:.2f} min over those > 1 min (paper 1.9), "
-                    f"longest {dur.max() / 60:.1f} min (paper ≲ 10 min).",
-                    f"* {100 * np.mean(dur <= 10):.0f}% last one 10-s sample.", ""]
-        counts, edges = np.histogram(dur, bins=np.arange(0, int(dur.max()) + 20, 10))
-        write_csv(data / "fig4a_durations.csv", ["duration_from_s", "contacts"],
-                  [(int(e), int(c)) for e, c in zip(edges, counts)])
-    mus, surfs = [], []
-    for name, run in runs.items():
-        if name == "default" or name.startswith("mu-") or name.startswith("surface-"):
-            tr = read_tracks(run, until=w1_15)
-            ids, P = stack(tr)
-            v = speeds(P).mean()
-            eps = read_contacts(run)
-            with open(run / "dcs.csv") as f:
-                n_dc = len({r["id"] for r in csv.DictReader(f)})
-            rates = scan_rates(eps, len(ids), n_dc, START, w1_15)
-            s = mean_dc_surface(run, until=w1_15)
-            if name == "default":
-                mus.append((6000.0, v, *rates))
-                surfs.append((12000.0, s, *rates))
-            elif name.startswith("mu-"):
-                mus.append((float(name[3:]), v, *rates))
-            else:
-                surfs.append((float(name[8:]), s, *rates))
-    mus.sort()
-    surfs.sort()
-    for a, xs, idx, lab in ((ax[1], mus, 2, "scan rate DCs (T cells hour$^{-1}$)"),
-                            (ax[2], mus, 4, "scan rate T cells (DCs hour$^{-1}$)"),
-                            (ax[3], surfs, 2, "scan rate DCs (T cells hour$^{-1}$)"),
-                            (ax[4], surfs, 4, "scan rate T cells (DCs hour$^{-1}$)")):
-        if not xs:
-            continue
-        arr = np.array([r[1:] for r in xs])
-        # T cells per DC per hour (indices 2, 3 of the rates) or DCs per T cell (0, 1).
-        tot, uni = (arr[:, 3], arr[:, 4]) if idx == 2 else (arr[:, 1], arr[:, 2])
-        ax_x = arr[:, 0]
-        a.plot(ax_x, tot, "v--", color="k", label="total")
-        a.plot(ax_x, uni, "o-", color="k", label="unique")
-        a.set_ylabel(lab)
-        a.set_xlabel("mean T cell velocity (µm min$^{-1}$)" if xs is mus else "surface area DC")
-        a.legend(fontsize=8)
-    for a, t in zip(ax[1:], "BCDE"):
-        a.set_title(f"{t}  (15 min)")
-    fig.tight_layout()
-    fig.savefig(figs / "fig4.png", dpi=120)
-    plt.close(fig)
-    hdr = ["x", "measure", "dcs_per_t_total", "dcs_per_t_unique", "ts_per_dc_total", "ts_per_dc_unique"]
-    write_csv(data / "fig4bc_velocity.csv", ["mu_max"] + hdr[1:], [(m, *r) for m, *r in mus])
-    write_csv(data / "fig4de_surface.csv", ["target_P"] + hdr[1:], [(m, *r) for m, *r in surfs])
-    summary += ["## Fig. 4B-E: scanning rates (first 15 min)", "",
-                "| μ_max | Mean speed (µm/min) | DCs per T cell per h (total / unique) | T cells per DC per h (total / unique) |",
-                "|---|---|---|---|"]
-    summary += [f"| {m:.0f} | {v:.1f} | {a:.0f} / {b:.0f} | {c:.0f} / {d:.0f} |" for m, v, a, b, c, d in mus]
-    summary += ["", "| Target P | Measured DC surface | DCs per T cell per h (total / unique) | T cells per DC per h (total / unique) |",
-                "|---|---|---|---|"]
-    summary += [f"| {m:.0f} | {s:.0f} | {a:.0f} / {b:.0f} | {c:.0f} / {d:.0f} |" for m, s, a, b, c, d in surfs]
-    summary += ["", "Paper, default: a DC scans 3000 T cells per hour (2000 unique) and is in "
-                "contact with 75 at a time; a T cell scans 150 DCs per hour (100 unique). "
-                "Rates grow with the T-cell velocity and the DC surface.", ""]
-    if "default" in runs:
-        eps = read_contacts(runs["default"])
-        end = run_end(runs["default"])
-        at = [sum(1 for _, _, s, e in eps if s <= t and (e is None or e > t)) for t in range(START + 600, end + 1, 600)]
-        with open(runs["default"] / "dcs.csv") as f:
+        eps = read_contacts(runs[name])
+        end = run_end(runs[name])
+        with open(runs[name] / "dcs.csv") as f:
             n_dc = len({r["id"] for r in csv.DictReader(f)})
-        summary += [f"* Default, 40 min: {np.mean(at) / n_dc:.0f} T cells in contact with a DC at "
-                    "any time (paper 75).", ""]
-    if "surface-24000" in runs:
-        eps = read_contacts(runs["surface-24000"])
-        at = [sum(1 for _, _, s, e in eps if s <= t and (e is None or e > t)) for t in range(START + 300, START + 901, 300)]
-        summary += [f"* Target surface 24 000, 15 min: {np.mean(at) / n_dc:.0f} T cells in contact "
-                    "with a DC at any time.", ""]
+        at = [sum(1 for _, _, s, e in eps if s <= t and (e is None or e > t))
+              for t in range(START + 300, end + 1, 300)]
+        summary += [f"* {label}: {np.mean(at) / n_dc:.0f} T cells in contact with a DC at "
+                    "any time (paper, for a DC surface ~3 times a sphere's: 75).", ""]
 
     # ---------------------------------------------------------------- Fig. 5
     if "default" in stacks:

@@ -17,7 +17,8 @@ use crate::error::{Result, SimulationError};
 /// cell's centre of mass to the site (Beltman et al. 2007, eq. 2). Every `interval_mcs`
 /// the polarity becomes the cell's displacement over the period, and the directional
 /// propensity μ = μ_max·exp(−ρ(1 − cos β)), β the angle between that displacement and the
-/// previous polarity. Polarities start random, with μ = μ_max.
+/// previous polarity. Polarities start random, with μ = μ_max. A displacement shorter
+/// than `min_displacement` sites (or zero) is a stop, handled by `on_stop`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PersistenceConfig {
@@ -37,6 +38,43 @@ pub struct PersistenceConfig {
     /// Stop signals (`None`: none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop: Option<StopSignalConfig>,
+    /// A displacement over Δt shorter than this many sites counts as a stop, and
+    /// `on_stop` applies. 0 (the default): only a zero displacement.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub min_displacement: f64,
+    /// What a polarity update does for a cell that has stopped: `keep` (the default)
+    /// keeps its polarity and μ; `random` draws a polarity uniformly, with
+    /// μ = `restart` · μ_max (the rule of the Artistoo re-implementation of the model).
+    #[serde(skip_serializing_if = "OnStop::is_keep")]
+    pub on_stop: OnStop,
+    /// μ / μ_max after a random restart (`on_stop: random`), in [0, 1].
+    #[serde(skip_serializing_if = "is_one")]
+    pub restart: f64,
+}
+
+/// What a polarity update does for a cell whose displacement is a stop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnStop {
+    /// Polarity and μ unchanged.
+    #[default]
+    Keep,
+    /// A new uniformly random polarity, with μ = `restart` · μ_max.
+    Random,
+}
+
+impl OnStop {
+    fn is_keep(&self) -> bool {
+        *self == OnStop::Keep
+    }
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
+}
+
+fn is_one(x: &f64) -> bool {
+    *x == 1.0
 }
 
 impl Default for PersistenceConfig {
@@ -49,6 +87,9 @@ impl Default for PersistenceConfig {
             interval_mcs: 20,
             retraction: false,
             stop: None,
+            min_displacement: 0.0,
+            on_stop: OnStop::Keep,
+            restart: 1.0,
         }
     }
 }
@@ -584,6 +625,13 @@ pub(crate) fn validate(sim: &SimulationConfig) -> Result<()> {
         not_frozen("persistence.types", &persistent)?;
         finite_non_negative("persistence.max_propensity", p.max_propensity)?;
         finite_non_negative("persistence.decay", p.decay)?;
+        finite_non_negative("persistence.min_displacement", p.min_displacement)?;
+        if !(p.restart.is_finite() && (0.0..=1.0).contains(&p.restart)) {
+            return Err(SimulationError::invalid(
+                "persistence.restart",
+                "must lie in [0, 1]",
+            ));
+        }
         if p.interval_mcs == 0 {
             return Err(SimulationError::invalid(
                 "persistence.interval_mcs",

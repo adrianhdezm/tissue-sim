@@ -93,8 +93,11 @@ The T-cell–dendritic-cell model of Beltman et al. (2007) adds four more blocks
 ([§17](mathematical-model.md#17-immune-cells-frozen-types-scattered-cells-persistence-and-dendrites-beltman-et-al-2007)):
 `frozen` types (a static reticular network), `initialization.scatter` (cubic cells on a
 grid or at random positions, and random rods), `persistence` (persistent motility from
-a polarity that follows each cell's displacement, with stop signals on contact) and
-`dendrites` (dendritic cells probing with growing and retracting actin bundles).
+a polarity that follows each cell's displacement, with stop signals on contact and an
+optional random restart when a cell barely moved) and `dendrites` (dendritic cells
+probing with growing and retracting actin bundles). The simulation field
+`sweep: permutation` visits every site once per pass in a shuffled order instead of
+drawing targets at random.
 The chemotaxis model of Vroomans et al. (2012) adds two more
 ([§18](mathematical-model.md#18-chemotaxis-towards-dendritic-cells-desensitization-and-cell-turnover-vroomans-et-al-2012)):
 `desensitization` (cells that stop responding to a chemokine for a while after touching

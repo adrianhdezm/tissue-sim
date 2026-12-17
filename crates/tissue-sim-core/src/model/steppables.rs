@@ -288,7 +288,7 @@ impl Steppable for Step {
             Step::Persistence => {
                 let steps = world.steps;
                 if let Some(p) = &mut world.polarity {
-                    p.step(steps, editor);
+                    p.step(steps, editor, rng);
                 }
             }
             Step::Dendrites => {
