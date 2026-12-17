@@ -23,6 +23,7 @@
 //! * At every whole MCS of the run (never during equilibration or the annealing of a
 //!   measured copy): the step counter, then the steppables in list order.
 
+pub(crate) mod act;
 pub(crate) mod fields;
 pub(crate) mod motility;
 pub(crate) mod steppables;
@@ -101,6 +102,9 @@ pub(crate) struct World {
     pub sensitivity: Option<turnover::Sensitivity>,
     /// Cell turnover (`None` without `turnover`).
     pub turnover: Option<turnover::Turnover>,
+    /// Site activities read from a checkpoint, moved into their watcher when it is built
+    /// (empty otherwise).
+    pub pending_activity: Vec<u16>,
 }
 
 impl World {
@@ -167,6 +171,8 @@ pub(crate) struct Model {
     sensing_contacts: Option<(Vec<u8>, [bool; CellType::MAX], [bool; CellType::MAX])>,
     /// Types whose centres the immune-cell parts need (`None` when no part needs them).
     centre_types: Option<[bool; CellType::MAX]>,
+    /// Max_Act per type, when the project has `act`.
+    act_max: Option<[u16; CellType::MAX]>,
 }
 
 impl Model {
@@ -211,6 +217,7 @@ impl Model {
             dendrites: None,
             sensitivity: None,
             turnover: None,
+            pending_activity: Vec::new(),
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -635,6 +642,28 @@ impl Model {
             });
             steps.push(Step::Turnover);
         }
+        let mut act_max = None;
+        if !sim.act.is_empty() {
+            let mut max = [0u16; CellType::MAX];
+            let mut scale = [0.0; CellType::MAX];
+            for rule in &sim.act {
+                let t = ty(&rule.cell_type).index();
+                max[t] = rule.max as u16;
+                scale[t] = rule.lambda / rule.max as f64;
+            }
+            act_max = Some(max);
+            terms.push(Term::Act(act::Act { scale }));
+            steps.push(Step::ActDecay);
+        }
+        if !sim.connectivity.is_empty() {
+            let bonds = crate::neighborhood::offsets(sim.geometry().dim(), sim.bond_order());
+            let c = act::Connectivity::new(mask(&sim.connectivity), &bonds);
+            if sim.connectivity_penalty > 0.0 {
+                terms.push(Term::Connectivity(c, sim.connectivity_penalty));
+            } else {
+                constraints.push(Constraint::Connectivity(c));
+            }
+        }
         let linked = sim.links.as_ref().map(|l| mask(&l.types));
         if linked.is_some() && link_faces.is_none() {
             world.links = vec![Vec::new(); cells.len()];
@@ -654,6 +683,7 @@ impl Model {
             stop_contacts,
             sensing_contacts,
             centre_types,
+            act_max,
         };
         model.reset_targets(cells);
         Some(model)
@@ -727,6 +757,12 @@ impl Model {
         if let Some(t) = &x.turnover {
             t.write(w);
         }
+        if let Some(a) = &trackers.activity {
+            w.u64(a.activity.len() as u64);
+            for &v in &a.activity {
+                w.u32(v as u32);
+            }
+        }
     }
 
     /// Reads what [`Model::write_checkpoint`] wrote.
@@ -782,6 +818,12 @@ impl Model {
         if let Some(t) = &mut x.turnover {
             t.read(r)?;
         }
+        if self.act_max.is_some() {
+            let n = r.len(limit)?;
+            x.pending_activity = (0..n)
+                .map(|_| r.u32().map(|v| v.min(u16::MAX as u32) as u16))
+                .collect::<crate::error::Result<_>>()?;
+        }
         Ok(())
     }
 
@@ -830,6 +872,13 @@ impl Model {
         if let Some((bonds, receivers, senders)) = &self.sensing_contacts {
             trackers.sensing = Some(ContactTracker::new(bonds.clone(), *receivers, *senders));
         }
+        if let Some(max) = self.act_max {
+            let mut a = act::ActivityTracker::new(max);
+            if self.world.pending_activity.len() == state.lattice.len() {
+                a.activity = self.world.pending_activity.clone();
+            }
+            trackers.activity = Some(a);
+        }
         trackers.rebuild(&state.lattice, &state.cells, &state.neighbors);
         trackers
     }
@@ -838,6 +887,7 @@ impl Model {
     /// move from the world (a checkpoint's) into their watcher, which keeps them.
     pub fn install_trackers(&mut self, state: &mut State) {
         state.trackers = self.trackers(state);
+        self.world.pending_activity = Vec::new();
         if self.link_faces.is_some() {
             self.world.links = Vec::new();
         }
@@ -1272,6 +1322,11 @@ impl Model {
         }
         if let Some(t) = &w.turnover {
             t.hash_into(write);
+        }
+        if let Some(a) = &trackers.activity {
+            for v in &a.activity {
+                write(&v.to_le_bytes());
+            }
         }
         if self.morphogenesis.is_none() {
             return;

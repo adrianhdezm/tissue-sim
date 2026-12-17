@@ -830,3 +830,57 @@ The explicit solver (§14.2) now requires 2·dim·D + k ≤ 1 per step, the cond
 every step to be a convex combination of non-negative values. The former bound,
 2·dim·D ≤ 1, let D = 1/(2·dim) with k > 0 through, where the checkerboard mode grows by
 |1 − 4·dim·D − k| = 1 + k per step without bound.
+
+## 19. The Act model and the connectivity constraint (Niculescu et al. 2015)
+
+The blocks of the shape-driven migration model of Niculescu, Textor & de Boer (2015,
+*PLoS Comput. Biol.* **11**, e1004280); the case study is
+`docs/case-studies/niculescu-2015/`.
+
+### 19.1 Activity
+
+`act: [{type, lambda, max}]`. Every site s carries an integer activity a(s) **[P]**. A copy
+that gives s to a cell of an Act type sets a(s) = Max_Act of that type; a copy that gives
+it to the medium or to a cell of another type sets a(s) = 0 **[P]**. At the end of every
+MCS every positive activity falls by one **[P]**, so a site remembers for Max_Act MCS that
+its cell gained it.
+
+### 19.2 Energy
+
+A copy from site u (cell σ_u) into site v (cell σ_v ≠ σ_u) adds **[P]**
+
+  ΔH_Act = −(λ_Act / Max_Act) · (GM(u) − GM(v)),
+
+  GM(x) = (Π_{y ∈ V(x)} a(y))^{1/|V(x)|},
+
+with V(x) the site x and the sites of x's bond neighbourhood (the 8 Moore neighbours with
+`neighbor_order: 2`) that belong to x's cell, and GM = 0 for the medium. The site itself
+belongs to V(x): the paper's Fig. 1 multiplies 5 values for u (its 4 same-cell neighbours
+and u) and 4 for v, giving the printed 1.46 (1.455 to three decimals) **[D]**; a unit test
+reproduces it. One zero in V(x) makes GM(x) = 0 **[P]**. λ_Act and Max_Act are those of
+σ_u's type when it is an Act type, else those of σ_v's type **[I]**: a retraction of an
+Act cell by the medium (or by a cell without activity) adds +(λ/Max)·GM(v) and so resists
+it. The term is not the gradient of a potential and has no share in the full H.
+
+### 19.3 Connectivity
+
+`connectivity: [types]` (2D, bond order ≥ 2). A copy that takes site s from a cell of a
+listed type is refused when the cell's sites among the 8 neighbours of s, walked round
+the ring NW, N, NE, E, SE, S, SW, W, change between "in the cell" and "not in it" more
+than twice **[P]** (Merks et al. 2006, as used by the paper for its multicellular runs).
+The check is local: it keeps cells in one piece without searching the whole cell. As in
+the Tissue Simulation Toolkit, on which the paper's code is built, the check is not
+enforced when the 8 neighbours hold no medium and no cell other than the losing cell
+and one more (a site between two cells only): without that exemption, cells packed
+without medium can hardly exchange sites.
+
+`connectivity_penalty: P` (default 0) makes the constraint soft: such a copy is not
+refused but adds P to ΔH (the toolkit's `conn_diss`, 1000 in the paper's code). With
+P = 0 it is refused.
+
+### 19.4 Prescribed linear gradients
+
+A field's `initial_slope: [s_x, s_y, s_z]` adds s_x·x + s_y·y + s_z·z to its initial value.
+With no diffusion, decay or source the field stays as it starts: the paper's chemokine
+C(x, y) = y/3 on a 100 × 300 lattice **[P]**.
+

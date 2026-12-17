@@ -1,0 +1,69 @@
+# TissueSim project
+#
+# One Act cell in a linear chemokine gradient, after I. Niculescu, J. Textor &
+# R. J. de Boer, PLoS Comput. Biol. 11, e1004280 (2015), Figs 6-8 and Methods: the
+# single-cell physics of Figs 2-5 on a 100 x 300 lattice whose chemoattractant rises
+# linearly from 0 at y = 0 to 100 at y = 300. The case study is
+# docs/case-studies/niculescu-2015/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# [C] chosen here
+version: 1
+name: niculescu-2015-chemotaxis
+description: >-
+  An Act cell (amoeboid: λ_Act = 200, Max_Act = 20) starts in the middle of a fixed
+  linear chemokine gradient and crawls up it; copies that move the cell's border up the
+  gradient are favoured by λ_Chemotaxis times the concentration difference.
+reference: I. Niculescu, J. Textor & R. J. de Boer, PLoS Comput. Biol. 11, e1004280 (2015)
+simulation:
+  width: 100                       # [P] 100 x 300 lattice
+  height: 300
+  boundary_condition:              # [P] "wrapped"; [I] wrapped along x only: wrapping
+    x: periodic                    # along the gradient would join C = 100 to C = 0
+    y: non_periodic
+  neighbor_order: 2                # [I] Moore neighbourhood
+  proposal_neighbor_order: 2
+  seed: 1
+  cell_types: [cell]
+  temperature: 20.0                # [P]
+  lambda_area: 50.0                # [P]
+  target_cell_area: 500
+  target_cell_areas: {cell: 500}   # [P]
+  adhesion_matrix:
+    - [0.0, 20.0]                  # [P]
+    - [20.0, 100.0]                # [P]
+  attempts_per_site_per_mcs: 1     # [P]
+  surface_constraint:
+    lambda: 2.0                    # [P]
+    target: {cell: 340}            # [P]
+  initialization:
+    scatter:
+      cells:
+        - type: cell               # [C] a 22 x 22 block in the middle, at (50, 150);
+          count: 1                 # measured until it reaches y = 50 or y = 250
+          size: 22
+          placement: grid
+  act:
+    - type: cell
+      lambda: 200.0                # [P] amoeboid (keratocyte-like: Max_Act = 80)
+      max: 20
+  fields:
+    - name: chemokine              # [P] C(x, y) = y/3: slope 0.33, C = 0 at y = 0 and
+      solver:                      # 100 at y = 300, constant in time
+        explicit:
+          steps_per_mcs: 1
+      diffusion: 0.0
+      initial_slope: [0.0, 0.3333333333333333, 0.0]
+  chemotaxis:
+    - field: chemokine
+      type: cell
+      lambda: 150.0                # [P] λ_Chemotaxis (0-150 in Figs 7-8)
+      extension_only: true         # [I] ΔH = −λ(C_v − C_u) for copies of the cell into
+                                   # a site (extensions). Counting retractions too doubles
+                                   # the response of the plain CPM cell (see the case study)
+protocol:
+  simulation_mcs: 5000             # [P] 5000 MCS per run (Fig. 8)
+  annealing_mcs: 0
+  snapshot_mcs: [0, 5000]
+  samples_per_decade: 0
+  sample_interval_mcs: 1000

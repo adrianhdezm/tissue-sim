@@ -18,7 +18,8 @@ use crate::hamiltonian::AdhesionMatrix;
 use crate::lattice::Geometry;
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
 use crate::motility::{
-    DendritesConfig, DesensitizationConfig, PersistenceConfig, ScatterConfig, TurnoverConfig,
+    ActRule, DendritesConfig, DesensitizationConfig, PersistenceConfig, ScatterConfig,
+    TurnoverConfig,
 };
 use crate::neighborhood::{
     Boundaries, BoundaryCondition, MAX_ORDER_2D, MAX_ORDER_3D, NeighborLookup, Neighborhood,
@@ -161,6 +162,17 @@ pub struct SimulationConfig {
     /// Loss and recovery of chemotactic sensitivity (see [`DesensitizationConfig`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub desensitization: Option<DesensitizationConfig>,
+    /// The Act model of Niculescu et al. (2015), one row per type (see [`ActRule`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub act: Vec<ActRule>,
+    /// Types whose cells must stay connected: a copy that could split one is refused
+    /// (the local check of Merks et al. 2006; 2D only).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connectivity: Vec<String>,
+    /// With a value > 0, `connectivity` is soft: such a copy is not refused but adds this
+    /// energy to ΔH (the Tissue Simulation Toolkit's `conn_diss`).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub connectivity_penalty: f64,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -354,7 +366,11 @@ impl InitializationConfig {
     pub fn planned_cells(&self) -> usize {
         match &self.scatter {
             Some(s) => {
-                s.cells.iter().map(|g| g.count as usize).sum::<usize>()
+                // Grid boxes left out by `only`/`except` get no cell.
+                s.cells
+                    .iter()
+                    .map(|g| (0..g.count).filter(|&k| g.places(k)).count())
+                    .sum::<usize>()
                     + s.rods.as_ref().map_or(0, |r| r.count as usize)
             }
             None => self.cell_count as usize,
@@ -420,6 +436,9 @@ impl Default for SimulationConfig {
             dendrites: None,
             turnover: None,
             desensitization: None,
+            act: Vec::new(),
+            connectivity: Vec::new(),
+            connectivity_penalty: 0.0,
         }
     }
 }
@@ -743,6 +762,8 @@ impl SimulationConfig {
             || self.dendrites.is_some()
             || self.turnover.is_some()
             || self.desensitization.is_some()
+            || !self.act.is_empty()
+            || !self.connectivity.is_empty()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.

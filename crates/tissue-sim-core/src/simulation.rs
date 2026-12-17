@@ -304,7 +304,7 @@ impl Simulation {
                     "surface" => energy.surface = value,
                     "area" => energy.area = value,
                     "links" => energy.links = value,
-                    "chemotaxis" | "persistence" | "dendrites" => {}
+                    "chemotaxis" | "persistence" | "dendrites" | "act" | "connectivity" => {}
                     _ => unreachable!("every term has a breakdown field"),
                 }
             }
@@ -538,6 +538,21 @@ impl Simulation {
     #[cfg(test)]
     pub(crate) fn state_mut(&mut self) -> &mut State {
         &mut self.state
+    }
+
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> &State {
+        &self.state
+    }
+
+    /// The activity of every site under the Act model (row-major), or `None` without an
+    /// `act` block.
+    pub fn activity(&self) -> Option<&[u16]> {
+        self.state
+            .trackers
+            .activity
+            .as_ref()
+            .map(|a| a.activity.as_slice())
     }
 }
 

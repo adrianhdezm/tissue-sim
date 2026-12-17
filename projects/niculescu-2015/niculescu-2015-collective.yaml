@@ -1,0 +1,55 @@
+# TissueSim project
+#
+# Many keratocyte-like Act cells, after I. Niculescu, J. Textor & R. J. de Boer, PLoS
+# Comput. Biol. 11, e1004280 (2015), Fig. 9 and Methods: collective migration. Cells
+# of area 200 cover half of the lattice, with neutral cell-cell adhesion
+# (γ_cell,medium = 0). The case study varies Max_Act, J_cell,cell and the coverage.
+# The case study is docs/case-studies/niculescu-2015/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# [C] chosen here   [S] scaled from a published value
+version: 1
+name: niculescu-2015-collective
+description: >-
+  Keratocyte-like Act cells (Max_Act = 80) at 50% coverage on a wrapped lattice with
+  neutral adhesion: at high density they align and migrate collectively.
+reference: I. Niculescu, J. Textor & R. J. de Boer, PLoS Comput. Biol. 11, e1004280 (2015)
+simulation:
+  width: 500                       # [P] wrapped 500 x 500
+  height: 500
+  boundary_condition: periodic     # [P] wrapped
+  neighbor_order: 2                # [I] Moore neighbourhood
+  proposal_neighbor_order: 2
+  seed: 1
+  cell_types: [cell]
+  temperature: 20.0                # [P]
+  lambda_area: 50.0                # [P]
+  target_cell_area: 200
+  target_cell_areas: {cell: 200}   # [P] A = 200
+  adhesion_matrix:
+    - [0.0, 20.0]                  # [P] J_cell,medium = 20, J_medium,medium = 0
+    - [20.0, 40.0]                 # [P] J_cell,cell = 40: γ = 0, neutral (−60 medium,
+                                   # −160 high)
+  attempts_per_site_per_mcs: 1     # [P]
+  surface_constraint:
+    lambda: 2.0                    # [P]
+    target: {cell: 180}            # [P] P = 180
+  initialization:
+    scatter:
+      cells:
+        - type: cell               # [C] 14 x 14 blocks on a 25 x 25 grid (625 cells,
+          count: 625               # 50% of the lattice at the target area)
+          size: 14
+          placement: grid
+  act:
+    - type: cell
+      lambda: 200.0                # [I] not given for Fig. 9; the value of Figs 3-8
+      max: 80                      # [P] keratocyte-like (amoeboid: 20)
+  connectivity: [cell]             # [P] Merks et al. connectivity constraint
+  connectivity_penalty: 1000.0     # [P] conn_diss of the authors' code (S1 Code)
+protocol:
+  simulation_mcs: 20000            # [S] the paper runs 500 000 MCS
+  annealing_mcs: 0
+  snapshot_mcs: [0, 20000]
+  samples_per_decade: 0
+  sample_interval_mcs: 1000

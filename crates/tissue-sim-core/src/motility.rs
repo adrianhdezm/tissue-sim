@@ -53,6 +53,33 @@ impl Default for PersistenceConfig {
     }
 }
 
+/// The Act model of Niculescu, Textor & de Boer (2015) for one cell type: every site a
+/// cell of `type` gains takes the activity `max`, which falls by one per MCS; a copy
+/// from site u into site v adds −(λ/max)(GM(u) − GM(v)), GM the geometric mean of the
+/// activities of a site and of its cell's sites among its bond neighbours.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ActRule {
+    /// The Act type.
+    #[serde(rename = "type")]
+    pub cell_type: String,
+    /// λ_Act (energy units).
+    pub lambda: f64,
+    /// Max_Act (MCS), 1–65535.
+    pub max: u32,
+}
+
+impl Default for ActRule {
+    /// The amoeboid cell of the paper: λ_Act = 200, Max_Act = 20.
+    fn default() -> Self {
+        Self {
+            cell_type: String::new(),
+            lambda: 200.0,
+            max: 20,
+        }
+    }
+}
+
 /// Stop signals: a cell of one of `types` that shares a face with a cell of one of `by`
 /// has μ = 0. When the last such contact breaks, its polarity and μ are set from its
 /// displacement since the last polarity update, by the rule of [`PersistenceConfig`].
@@ -500,6 +527,52 @@ pub(crate) fn validate(sim: &SimulationConfig) -> Result<()> {
             Ok(())
         }
     };
+    let mut act_types = [false; CellType::MAX];
+    for (k, rule) in sim.act.iter().enumerate() {
+        let field = format!("act[{k}]");
+        let i = resolve(&types, &format!("{field}.type"), &rule.cell_type)?;
+        if i == 0 {
+            return Err(SimulationError::invalid(
+                field,
+                "the medium has no activity",
+            ));
+        }
+        if frozen[i] {
+            return Err(SimulationError::invalid(field, "cannot be a frozen type"));
+        }
+        if std::mem::replace(&mut act_types[i], true) {
+            return Err(SimulationError::invalid(field, "lists a type twice"));
+        }
+        finite_non_negative(&format!("{field}.lambda"), rule.lambda)?;
+        if !(1..=u16::MAX as u32).contains(&rule.max) {
+            return Err(SimulationError::invalid(
+                format!("{field}.max"),
+                "must lie in [1, 65535]",
+            ));
+        }
+    }
+    finite_non_negative("connectivity_penalty", sim.connectivity_penalty)?;
+    if sim.connectivity_penalty > 0.0 && sim.connectivity.is_empty() {
+        return Err(SimulationError::invalid(
+            "connectivity_penalty",
+            "needs `connectivity` to list the types",
+        ));
+    }
+    if !sim.connectivity.is_empty() {
+        type_mask(&types, "connectivity", &sim.connectivity)?;
+        if sim.is_3d() {
+            return Err(SimulationError::invalid(
+                "connectivity",
+                "is only available on 2D lattices",
+            ));
+        }
+        if sim.bond_order() < 2 {
+            return Err(SimulationError::invalid(
+                "connectivity",
+                "needs `neighbor_order` ≥ 2 (the 8 Moore neighbours are bonds)",
+            ));
+        }
+    }
     if let Some(p) = &sim.persistence {
         if p.types.is_empty() {
             return Err(SimulationError::invalid(

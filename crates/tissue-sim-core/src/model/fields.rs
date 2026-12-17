@@ -113,9 +113,18 @@ impl Field {
                 periodic,
             },
         };
+        let mut values = vec![config.initial; n];
+        if config.initial_slope != [0.0; 3] {
+            let [sx, sy, sz] = config.initial_slope;
+            let (w, h) = (dims[0], dims[1]);
+            for (s, v) in values.iter_mut().enumerate() {
+                let (x, y, z) = (s % w, (s / w) % h, s / (w * h));
+                *v += sx * x as f64 + sy * y as f64 + sz * z as f64;
+            }
+        }
         Self {
             name: config.name.clone(),
-            values: vec![config.initial; n],
+            values,
             sources: fixed.iter().any(Option::is_some)
                 || secretion.iter().any(|&s| s != 0.0)
                 || uptake.iter().any(Option::is_some),

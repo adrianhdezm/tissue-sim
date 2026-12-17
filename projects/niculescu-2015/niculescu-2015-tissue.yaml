@@ -1,0 +1,64 @@
+# TissueSim project
+#
+# An amoeboid T cell crawling through tightly packed skin, after I. Niculescu,
+# J. Textor & R. J. de Boer, PLoS Comput. Biol. 11, e1004280 (2015), Figs 10-11 and
+# Methods. Skin cells are plain CPM cells with a tight perimeter; the T cell is an Act
+# cell. The case study varies the T cell's Max_Act, the skin density and the skin's
+# λ_Perimeter. The case study is docs/case-studies/niculescu-2015/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# [C] chosen here
+version: 1
+name: niculescu-2015-tissue
+description: >-
+  One amoeboid Act T cell (area 100, λ_Act = 2000, Max_Act = 20) among nearly rigid
+  skin cells (area 152, perimeter 145) that cover the wrapped lattice. The T cell
+  squeezes between them and scans them.
+reference: I. Niculescu, J. Textor & R. J. de Boer, PLoS Comput. Biol. 11, e1004280 (2015)
+simulation:
+  width: 500                       # [I] not given for Figs 10-11; the 500 x 500 of
+  height: 500                      #     Fig. 9 (150 x 150 scans every cell, Fig. 11C)
+  boundary_condition: periodic     # [P] wrapped
+  neighbor_order: 2                # [I] Moore neighbourhood
+  proposal_neighbor_order: 2
+  seed: 1
+  cell_types: [skin, tcell]
+  temperature: 20.0                # [P]
+  lambda_area: 50.0                # [P]
+  target_cell_area: 152
+  target_cell_areas: {skin: 152, tcell: 100}   # [P]
+  adhesion_matrix:                 # rows/columns: medium, skin, tcell
+    - [0.0, 20.0, 20.0]            # [P] J_skin,medium = J_tcell,medium = 20
+    - [20.0, 20.0, 20.0]           # [P] J_skin,skin = J_skin,tcell = 20
+    - [20.0, 20.0, 100.0]          # [P] J_tcell,tcell = 100
+  attempts_per_site_per_mcs: 1     # [P]
+  surface_constraint:
+    lambda: 2.0                    # [P] λ_Perimeter = 2
+    lambda_by_type: {skin: 2.0, tcell: 2.0}    # [P] skin rigidity: 0-10 in Fig. 11E-H
+    target: {skin: 145, tcell: 140}            # [P]
+  initialization:
+    scatter:
+      cells:
+        - type: skin               # [C] 12 x 12 blocks on a 41 x 41 grid (100% of the
+          count: 1681              # lattice at the target area); the T cell takes the
+          size: 12                 # middle box
+          placement: grid
+          except: [840]
+        - type: tcell
+          count: 1681
+          size: 10
+          placement: grid
+          only: [840]
+  act:
+    - type: tcell
+      lambda: 2000.0               # [P] λ_Act = 2000
+      max: 20                      # [P] amoeboid (keratocyte-like: 80)
+  connectivity: [tcell]            # [P] "to keep the Act cells from breaking"; refused.
+                                   # The authors' code checks every cell, with a
+                                   # penalty of 1000 (see the case study)
+protocol:
+  simulation_mcs: 20000            # [P] 20 000 MCS per run (Fig. 11)
+  annealing_mcs: 0
+  snapshot_mcs: [0, 20000]
+  samples_per_decade: 0
+  sample_interval_mcs: 1000

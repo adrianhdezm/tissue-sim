@@ -105,6 +105,14 @@ extending cell responds, the paper's eq. 3) and `sensitive_only` (only sensitive
 respond), and `initialization.scatter` gains `slabs` (a static layer such as a capsule),
 `only`/`except` (grid boxes to fill or leave empty), and discs or balls (`rods` with
 `length: 0`) that do not overlap (`separate: true`).
+The Act model of Niculescu et al. (2015) adds two more
+([§19](mathematical-model.md#19-the-act-model-and-the-connectivity-constraint-niculescu-et-al-2015)):
+`act` (one row per type, `{type, lambda, max}`: sites a cell gains remember the copy for
+`max` MCS, and copies from active into less active sites are favoured by up to `lambda`)
+and `connectivity` (types whose cells may not be split by a copy; 2D;
+`connectivity_penalty` makes it a ΔH penalty instead of a refusal). A field gains
+`initial_slope` (`[s_x, s_y, s_z]`, added to `initial`: a fixed linear gradient when it
+neither diffuses nor decays).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -125,4 +133,5 @@ The examples in [`projects/`](../projects):
 | [`beltman-2007/`](../projects/beltman-2007/) (7 projects) | 100³, 3500 T cells, 30 specific T cells, 150 DCs, 3000 rods | 8 600–221 000 MCS | T-cell motility and T-cell–DC contacts in a lymph node (Beltman et al. 2007): persistent T cells on a static network, DCs with dendrites, stop signals and stronger adhesion to antigen-bearing DCs. Run with the case study's runner; they also load in the web app (100³ ≤ 192³) |
 | [`beltman-2007-topology/`](../projects/beltman-2007-topology/) (6 projects) | 100³, 3030 T cells, 145 DCs, 3000 rods | 2 800 MCS | T-cell migration shaped by lymph node topology (Beltman et al. 2007, *J. Exp. Med.*): persistent T cells, DCs with a large surface, a static network; variants of Δt and network density. Run with the case study's runner; they also load in the web app |
 | [`vroomans-2012/`](../projects/vroomans-2012/) (2 projects) | 500² (2D), 6700 T cells, 9 DCs, 900 discs | 3 700–21 700 MCS | T-cell chemotaxis towards dendritic cells in a lymph node (Vroomans et al. 2012): a chemokine secreted by the DCs, desensitization after a DC contact, T cells that leave at the bottom and re-enter; one variant with a single producing DC. Run with the case study's runner |
+| [`niculescu-2015/`](../projects/niculescu-2015/) (4 projects) | 200² with 1 cell; 100 × 300 in a gradient; 500² with 625 cells; 500² with 1 T cell in 1680 skin cells | 5 000–30 000 MCS | Shape-driven migration with the Act model (Niculescu et al. 2015): amoeboid and keratocyte-like single cells, chemotaxis in a linear gradient, collective migration, a T cell crawling through skin. They run with the CLI or the web app; the case study's runner records tracks and shapes |
 | [`shirinifard-2009/`](../projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. Run them with the CLI, or import the YAML together with its PIF file in the web app (180³ ≤ 192³; about a second per MCS there) |
