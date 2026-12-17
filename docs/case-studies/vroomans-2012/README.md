@@ -235,4 +235,26 @@ a 3D project is left for a machine with more time.
 2. Chemotaxis lowers the influx of T cells more than in the paper (μc = 2: −30 % against
    −9 % without desensitization, −14 % against −6 % with a 15-min recovery).
 3. Chemotaxis does not raise the T cells' speed, and fitted persistence times are longer.
+   We found no engine fault behind the speed. Checked (1-h runs, μc = 2, seed 3 unless
+   noted):
+   * **The chemotaxis term itself.** In a fixed linear gradient (2 units/µm, λ = 2.5) on
+     a 200 × 100 field, 60 free T cells drift up it at 4.4 µm/min and move faster
+     (16.2 against 15.4 µm/min). In the same gradient with 620 T cells (96 % full), the
+     drift falls to 0.4 µm/min, and the speed stays 11.3–11.4 µm/min up to λ = 5 and
+     drops to 10.5 at λ = 10.
+   * **Where the T cells move.** At full density, T cells move at 10.4–10.8 µm/min at
+     every distance from a DC. The exception is cells within 25 µm of a DC under the
+     DC-contact mechanism, which reach 11.7–12.5. At half density (Fig. 2 runs),
+     chemotactic T cells more than 60 µm from a DC are faster than random ones (12.4–13.4
+     against 12.1). Those within 30 µm are slower (9.0–10.5 without desensitization),
+     because they crowd around the DC. The mean is lower overall (11.4 against 12.1).
+   * **Chemotaxis on retractions too** (`extension_only: false`, the reading that the
+     persistence term needs): the speed stays 10.5–10.8 µm/min, and the unique contacts
+     fall.
+   * **No chemotaxis bonus for invading DC sites** (`towards: [medium, t_cell]`): the
+     speed stays 10.6–10.8 µm/min. More T cells enter (3397 against 3164 per hour without
+     desensitization).
+   In this model, the chemotactic drift of a packed tissue is converted into crowding
+   around the DCs rather than into faster motion. The paper's 12.9 µm/min must come from
+   a detail it does not describe.
 4. One free factor: the chemokine production is 50× the published value.
