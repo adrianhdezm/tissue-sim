@@ -72,6 +72,11 @@ impl<'a> CellEditor<'a> {
         self.state.trackers.contacts.as_ref()
     }
 
+    /// The desensitizing contacts, if tracked.
+    pub fn sensing(&self) -> Option<&super::watchers::ContactTracker> {
+        self.state.trackers.sensing.as_ref()
+    }
+
     /// The site nearest a cell's centre of mass (needs the centre tracker).
     pub fn nearest_site(&self, id: CellId) -> Option<usize> {
         self.centre().nearest_site(id)
@@ -128,6 +133,10 @@ pub(crate) enum Step {
     Persistence,
     /// The actin bundles of [`World::dendrites`].
     Dendrites,
+    /// Loss and recovery of chemotactic sensitivity ([`World::sensitivity`]).
+    Sensitivity,
+    /// Cells leaving and entering ([`World::turnover`]).
+    Turnover,
 }
 
 /// `cell_behaviour` growth and transitions, resolved to type indices.
@@ -278,6 +287,13 @@ impl Steppable for Step {
                     d.step(editor, rng);
                 }
             }
+            Step::Sensitivity => {
+                let steps = world.steps;
+                if let Some(s) = &mut world.sensitivity {
+                    s.step(steps, &world.fields, editor);
+                }
+            }
+            Step::Turnover => super::turnover::Turnover::step(world, editor, rng),
             Step::Fields => {
                 for field in &mut world.fields {
                     field.step(editor.lattice(), editor.cells());

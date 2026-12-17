@@ -331,11 +331,14 @@ impl FieldConfig {
                         "must be at least 1",
                     ));
                 }
-                if self.diffusion * 2.0 * dim > 1.0 {
+                // A forward-Euler step keeps the field non-negative and stable only if
+                // the weight of a site's own value, 1 − 2·dim·D − decay, is ≥ 0. (With
+                // 2·dim·D = 1 and any decay, the checkerboard mode grows without bound.)
+                if self.diffusion * 2.0 * dim + self.decay > 1.0 {
                     return Err(SimulationError::invalid(
                         format!("{field}.diffusion"),
                         format!(
-                            "the explicit solver is unstable above D = 1/{} per step",
+                            "the explicit solver is unstable unless {}·D + decay ≤ 1 per step",
                             2.0 * dim
                         ),
                     ));
@@ -681,6 +684,13 @@ pub struct ChemotaxisRule {
     /// Types of the cells it may replace (the medium included; empty: all).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub towards: Vec<String>,
+    /// Only copies of a cell of `type` into a site count (extensions; Vroomans et al.
+    /// 2012, eq. 3), not the swapped roles of CompuCell3D's rule.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub extension_only: bool,
+    /// Only cells that are sensitive under `desensitization` respond.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sensitive_only: bool,
 }
 
 impl LinksConfig {
@@ -732,6 +742,12 @@ impl ChemotaxisRule {
             return Err(SimulationError::invalid(
                 format!("{at}.lambda"),
                 "must be finite",
+            ));
+        }
+        if self.sensitive_only && sim.desensitization.is_none() {
+            return Err(SimulationError::invalid(
+                format!("{at}.sensitive_only"),
+                "needs a `desensitization` block",
             ));
         }
         if self.saturation.is_some_and(|s| !(s.is_finite() && s > 0.0)) {

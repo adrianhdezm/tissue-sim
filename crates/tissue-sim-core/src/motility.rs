@@ -205,11 +205,16 @@ impl Default for DendriteContactConfig {
     }
 }
 
-/// A scattered initial condition: frozen-style rods, then small cubic cells at random
-/// (or grid) positions, in the medium. Built from the seed; no equilibration or typing.
+/// A scattered initial condition: slabs, grid-placed cells, frozen-style rods, then small
+/// cubic cells at random positions, in the medium. Built from the seed; no equilibration
+/// or typing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScatterConfig {
+    /// Flat layers spanning the lattice, one cell each, placed first (a lymph-node
+    /// capsule).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slabs: Vec<SlabConfig>,
     /// Cylindrical rods, one cell each (`None`: none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rods: Option<RodsConfig>,
@@ -229,8 +234,52 @@ pub struct RodsConfig {
     pub count: u32,
     /// Radius (sites).
     pub radius: f64,
-    /// Length (sites).
+    /// Length (sites); 0 makes a disc (2D) or a ball (3D) of `radius`.
     pub length: f64,
+    /// Whether a rod is placed only where all its sites are free (random positions are
+    /// redrawn, up to 10 000 times per rod).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub separate: bool,
+}
+
+/// A layer of sites `from ≤ coordinate < from + thickness` along `axis`, spanning the
+/// other axes: one cell of `type`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SlabConfig {
+    /// Type of the slab.
+    #[serde(rename = "type")]
+    pub cell_type: String,
+    /// Axis normal to the slab.
+    pub axis: LatticeAxis,
+    /// First coordinate of the slab along `axis`.
+    pub from: u32,
+    /// Thickness (sites).
+    pub thickness: u32,
+}
+
+/// A lattice axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LatticeAxis {
+    /// The x axis.
+    X,
+    /// The y axis.
+    #[default]
+    Y,
+    /// The z axis.
+    Z,
+}
+
+impl LatticeAxis {
+    /// Index of the axis (x = 0).
+    pub fn index(self) -> usize {
+        match self {
+            LatticeAxis::X => 0,
+            LatticeAxis::Y => 1,
+            LatticeAxis::Z => 2,
+        }
+    }
 }
 
 /// How a group of cells is placed.
@@ -264,6 +313,13 @@ pub struct ScatterCellsConfig {
     /// Placement.
     #[serde(skip_serializing_if = "Placement::is_random")]
     pub placement: Placement,
+    /// Grid placement only: the grid boxes (indices 0…count−1, x fastest) that get a cell
+    /// (empty: all of them).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<u32>,
+    /// Grid placement only: grid boxes left empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<u32>,
 }
 
 impl Default for ScatterCellsConfig {
@@ -273,6 +329,137 @@ impl Default for ScatterCellsConfig {
             count: 1,
             size: 3,
             placement: Placement::Random,
+            only: Vec::new(),
+            except: Vec::new(),
+        }
+    }
+}
+
+impl ScatterCellsConfig {
+    /// Whether grid box `k` gets a cell.
+    pub fn places(&self, k: u32) -> bool {
+        (self.only.is_empty() || self.only.contains(&k)) && !self.except.contains(&k)
+    }
+}
+
+/// Cell turnover through a tissue (Vroomans et al. 2012): a cell of a listed type that
+/// has a site in the outermost layer of the lattice on the `exit` side gets target
+/// area 0, shrinks and disappears; every cell that has disappeared that way is replaced
+/// at once by a new cell of the same type, a cube of `entry.size` sites at a uniformly
+/// random position of the entry region, on sites of the medium or of cells of the
+/// `entry.into` types (each of which keeps at least one site). The number of cells
+/// stays constant.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TurnoverConfig {
+    /// The types that leave and enter.
+    pub types: Vec<String>,
+    /// Where cells leave.
+    pub exit: ExitConfig,
+    /// Where new cells enter.
+    pub entry: EntryConfig,
+}
+
+/// The side of the lattice where cells leave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExitConfig {
+    /// Axis normal to the exit side (a non-periodic axis).
+    pub axis: LatticeAxis,
+    /// `true`: the last layer along the axis; `false`: the first.
+    pub high: bool,
+}
+
+/// Where new cells enter: the box `min ≤ p < max` (per axis; z ignored in 2D).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EntryConfig {
+    /// Lower corner of the entry region.
+    pub min: [u32; 3],
+    /// Upper corner (exclusive).
+    pub max: [u32; 3],
+    /// Side of the new cell's cube.
+    pub size: u32,
+    /// Types whose sites a new cell may take (besides the medium).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub into: Vec<String>,
+    /// Random positions tried per new cell and MCS before waiting for the next MCS.
+    pub attempts: u32,
+}
+
+impl Default for EntryConfig {
+    fn default() -> Self {
+        Self {
+            min: [0; 3],
+            max: [0; 3],
+            size: 3,
+            into: Vec::new(),
+            attempts: 1000,
+        }
+    }
+}
+
+/// How cells lose their response to a chemokine (Vroomans et al. 2012).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesensitizationMechanism {
+    /// Insensitive on contact with a cell of a `by` type, for `recovery_mcs` from then.
+    #[default]
+    Contact,
+    /// Insensitive `desensitization_mcs` after first sensing the field above
+    /// `threshold` at the centre, then for `recovery_mcs`.
+    Gradient,
+}
+
+/// Which bonds make a contact.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContactBonds {
+    /// Face (first-order) neighbours.
+    #[default]
+    Face,
+    /// Every bond of the Hamiltonian's neighbourhood.
+    All,
+}
+
+/// Sensitivity of cells to the chemotaxis rows marked `sensitive_only`: each cell of a
+/// listed type is sensitive or insensitive, and changes by `mechanism`, checked at the
+/// end of every MCS. Every cell starts (and enters) sensitive.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DesensitizationConfig {
+    /// The types that can lose sensitivity.
+    pub types: Vec<String>,
+    /// How they lose it.
+    pub mechanism: DesensitizationMechanism,
+    /// `contact`: the types whose contact desensitizes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub by: Vec<String>,
+    /// `contact`: the bonds that count as a contact.
+    pub bonds: ContactBonds,
+    /// MCS a cell stays insensitive.
+    pub recovery_mcs: u32,
+    /// `gradient`: MCS from first sensing the field above the threshold to losing
+    /// sensitivity.
+    pub desensitization_mcs: u32,
+    /// `gradient`: the field sensed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub field: String,
+    /// `gradient`: the threshold.
+    pub threshold: f64,
+}
+
+impl Default for DesensitizationConfig {
+    fn default() -> Self {
+        Self {
+            types: Vec::new(),
+            mechanism: DesensitizationMechanism::Contact,
+            by: Vec::new(),
+            bonds: ContactBonds::Face,
+            recovery_mcs: 900,
+            desensitization_mcs: 300,
+            field: String::new(),
+            threshold: 0.0,
         }
     }
 }
@@ -424,6 +611,68 @@ pub(crate) fn validate(sim: &SimulationConfig) -> Result<()> {
     if let Some(s) = &sim.initialization.scatter {
         validate_scatter(sim, s, &types)?;
     }
+    if let Some(t) = &sim.turnover {
+        if t.types.is_empty() {
+            return Err(SimulationError::invalid(
+                "turnover.types",
+                "must list at least one type",
+            ));
+        }
+        let moving = type_mask(&types, "turnover.types", &t.types)?;
+        not_frozen("turnover.types", &moving)?;
+        let into = type_mask(&types, "turnover.entry.into", &t.entry.into)?;
+        not_frozen("turnover.entry.into", &into)?;
+        let a = t.exit.axis.index();
+        let dims = [sim.width, sim.height, sim.depth];
+        if (a == 2 && !sim.is_3d())
+            || sim.boundary_condition.axis(a) == crate::neighborhood::BoundaryCondition::Periodic
+        {
+            return Err(SimulationError::invalid(
+                "turnover.exit.axis",
+                "must be a non-periodic axis of the lattice",
+            ));
+        }
+        let e = &t.entry;
+        let axes = if sim.is_3d() { 3 } else { 2 };
+        if e.size == 0
+            || e.attempts == 0
+            || (0..axes).any(|k| e.min[k] + e.size > e.max[k] || e.max[k] > dims[k])
+        {
+            return Err(SimulationError::invalid(
+                "turnover.entry",
+                "needs size ≥ 1, attempts ≥ 1 and a region inside the lattice that holds a cube",
+            ));
+        }
+    }
+    if let Some(d) = &sim.desensitization {
+        if d.types.is_empty() {
+            return Err(SimulationError::invalid(
+                "desensitization.types",
+                "must list at least one type",
+            ));
+        }
+        type_mask(&types, "desensitization.types", &d.types)?;
+        match d.mechanism {
+            DesensitizationMechanism::Contact => {
+                if d.by.is_empty() {
+                    return Err(SimulationError::invalid(
+                        "desensitization.by",
+                        "the contact mechanism needs the desensitizing types",
+                    ));
+                }
+                type_mask(&types, "desensitization.by", &d.by)?;
+            }
+            DesensitizationMechanism::Gradient => {
+                if !sim.fields.iter().any(|f| f.name == d.field) {
+                    return Err(SimulationError::invalid(
+                        "desensitization.field",
+                        "the gradient mechanism needs one of the `fields`",
+                    ));
+                }
+                finite_non_negative("desensitization.threshold", d.threshold)?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -447,10 +696,10 @@ fn validate_scatter(sim: &SimulationConfig, s: &ScatterConfig, types: &CellTypes
                 "cannot be the medium",
             ));
         }
-        if !(r.radius.is_finite() && r.radius > 0.0 && r.length.is_finite() && r.length > 0.0) {
+        if !(r.radius.is_finite() && r.radius > 0.0 && r.length.is_finite() && r.length >= 0.0) {
             return Err(SimulationError::invalid(
                 "initialization.scatter.rods",
-                "radius and length must be > 0",
+                "radius must be > 0 and length ≥ 0",
             ));
         }
         if r.radius + r.length > 1000.0 {
@@ -462,6 +711,22 @@ fn validate_scatter(sim: &SimulationConfig, s: &ScatterConfig, types: &CellTypes
     }
     let dims = [sim.width, sim.height, sim.depth];
     let dim = if sim.is_3d() { 3 } else { 2 };
+    for (k, slab) in s.slabs.iter().enumerate() {
+        let at = format!("initialization.scatter.slabs[{k}]");
+        if resolve(types, &format!("{at}.type"), &slab.cell_type)? == 0 {
+            return Err(SimulationError::invalid(
+                format!("{at}.type"),
+                "cannot be the medium",
+            ));
+        }
+        let a = slab.axis.index();
+        if a >= dim || slab.thickness == 0 || slab.from + slab.thickness > dims[a] {
+            return Err(SimulationError::invalid(
+                at,
+                "must be at least one site thick and lie inside the lattice",
+            ));
+        }
+    }
     for (k, c) in s.cells.iter().enumerate() {
         let at = format!("initialization.scatter.cells[{k}]");
         if resolve(types, &format!("{at}.type"), &c.cell_type)? == 0 {
@@ -490,6 +755,15 @@ fn validate_scatter(sim: &SimulationConfig, s: &ScatterConfig, types: &CellTypes
                     "grid placement needs count = k^dimension cells that fit side by side",
                 ));
             }
+        }
+        if (!c.only.is_empty() || !c.except.is_empty())
+            && (c.placement != Placement::Grid
+                || c.only.iter().chain(&c.except).any(|&i| i >= c.count))
+        {
+            return Err(SimulationError::invalid(
+                format!("{at}.only/except"),
+                "select grid boxes 0…count−1 of a grid placement",
+            ));
         }
     }
     Ok(())

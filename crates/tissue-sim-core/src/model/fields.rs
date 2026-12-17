@@ -153,15 +153,32 @@ impl Field {
             } => {
                 let mut next = std::mem::take(&mut self.scratch);
                 next.resize(self.values.len(), 0.0);
+                // The sites with a source and their types: the lattice does not change
+                // during the steps of one MCS, and a site without one is left unchanged.
+                let active: Vec<(usize, usize)> = if self.sources {
+                    let types = cells.types();
+                    lattice
+                        .sites()
+                        .iter()
+                        .enumerate()
+                        .map(|(s, id)| (s, types[id.index()].index()))
+                        .filter(|&(_, t)| {
+                            self.fixed[t].is_some()
+                                || self.secretion[t] != 0.0
+                                || self.uptake[t].is_some()
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 for _ in 0..*steps {
-                    if self.sources {
-                        sources(
-                            &mut self.values,
+                    for &(site, t) in &active {
+                        source(
+                            &mut self.values[site],
+                            t,
                             &self.fixed,
                             &self.secretion,
                             &self.uptake,
-                            lattice,
-                            cells,
                         );
                     }
                     explicit_step(
@@ -194,19 +211,30 @@ fn sources(
 ) {
     let types = cells.types();
     for (c, id) in values.iter_mut().zip(lattice.sites()) {
-        let t = types[id.index()].index();
-        if let Some(v) = fixed[t] {
-            *c = v;
-        }
-        let before = *c;
-        let s = secretion[t];
-        if s != 0.0 {
-            *c += s;
-        }
-        if let Some((max, relative)) = uptake[t] {
-            let u = relative * before;
-            *c -= if u > max { max } else { u };
-        }
+        source(c, types[id.index()].index(), fixed, secretion, uptake);
+    }
+}
+
+/// The sources of one site of type `t`.
+#[inline]
+fn source(
+    c: &mut f64,
+    t: usize,
+    fixed: &[Option<f64>; MAX],
+    secretion: &[f64; MAX],
+    uptake: &[Option<(f64, f64)>; MAX],
+) {
+    if let Some(v) = fixed[t] {
+        *c = v;
+    }
+    let before = *c;
+    let s = secretion[t];
+    if s != 0.0 {
+        *c += s;
+    }
+    if let Some((max, relative)) = uptake[t] {
+        let u = relative * before;
+        *c -= if u > max { max } else { u };
     }
 }
 
@@ -245,6 +273,7 @@ fn explicit_step(
     };
     let three_d = d > 1;
     let decays = decay != 0.0;
+    let exempt = no_decay.iter().any(|&b| b);
     for z in 0..d {
         // Rows of the planes below and above (or `None`).
         let (zm, zp) = if three_d {
@@ -279,7 +308,7 @@ fn explicit_step(
                 }
                 let count = others + xm.is_some() as u8 as f64 + xp.is_some() as u8 as f64;
                 let mut v = c + diffusion * (sum - count * c);
-                if decays && !no_decay[types[sites[i].index()].index()] {
+                if decays && (!exempt || !no_decay[types[sites[i].index()].index()]) {
                     v -= decay * c;
                 }
                 next[i] = v;

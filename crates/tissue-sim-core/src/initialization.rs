@@ -314,6 +314,22 @@ pub(crate) fn scatter_state(config: &SimulationConfig, rng: &mut SimRng) -> Resu
         }
         Some(out)
     };
+    for slab in &scatter.slabs {
+        cell_types.push(ty(&slab.cell_type));
+        let id = cell_types.len() as u32;
+        let a = slab.axis.index();
+        for (s, owner) in sites.iter_mut().enumerate() {
+            let (x, y, z) = (
+                s % dims[0] as usize,
+                (s / dims[0] as usize) % dims[1] as usize,
+                s / (dims[0] as usize * dims[1] as usize),
+            );
+            let v = [x, y, z][a] as u32;
+            if *owner == 0 && v >= slab.from && v < slab.from + slab.thickness {
+                *owner = id;
+            }
+        }
+    }
     for (k, group) in scatter.cells.iter().enumerate() {
         if group.placement != Placement::Grid {
             continue;
@@ -324,6 +340,9 @@ pub(crate) fn scatter_state(config: &SimulationConfig, rng: &mut SimRng) -> Resu
         for gz in 0..layers {
             for gy in 0..side {
                 for gx in 0..side {
+                    if !group.places((gz * side + gy) * side + gx) {
+                        continue;
+                    }
                     let g = [gx, gy, gz];
                     let corner: [i64; 3] = std::array::from_fn(|a| {
                         if a == 2 && dim == 2 {
@@ -358,46 +377,62 @@ pub(crate) fn scatter_state(config: &SimulationConfig, rng: &mut SimRng) -> Resu
         let half = rods.length / 2.0;
         let r2 = rods.radius * rods.radius;
         let reach = half + rods.radius;
+        let mut block: Vec<usize> = Vec::new();
         for _ in 0..rods.count {
-            let centre: [f64; 3] = std::array::from_fn(|a| {
-                if a == 2 && dim == 2 {
-                    0.0
-                } else {
-                    uniform_unit(rng) * dims[a] as f64
-                }
-            });
-            let dir = crate::model::steppables::random_direction(rng, dim == 3);
             let id = cell_types.len() as u32 + 1;
-            let mut claimed = 0u32;
-            let lo = |a: usize| libm::floor(centre[a] - reach) as i64;
-            let hi = |a: usize| libm::ceil(centre[a] + reach) as i64;
-            let (z0, z1) = if dim == 3 { (lo(2), hi(2)) } else { (0, 0) };
-            for z in z0..=z1 {
-                for y in lo(1)..=hi(1) {
-                    for x in lo(0)..=hi(0) {
-                        let v = [
-                            x as f64 - centre[0],
-                            y as f64 - centre[1],
-                            z as f64 - centre[2],
-                        ];
-                        let along = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2];
-                        if along.abs() > half {
-                            continue;
-                        }
-                        let off: f64 = (0..3).map(|a| (v[a] - along * dir[a]).powi(2)).sum();
-                        if off > r2 {
-                            continue;
-                        }
-                        if let Some(s) = site([x, y, z])
-                            && sites[s] == 0
-                        {
-                            sites[s] = id;
-                            claimed += 1;
+            for _ in 0..if rods.separate { 10_000 } else { 1 } {
+                let centre: [f64; 3] = std::array::from_fn(|a| {
+                    if a == 2 && dim == 2 {
+                        0.0
+                    } else {
+                        uniform_unit(rng) * dims[a] as f64
+                    }
+                });
+                let dir = crate::model::steppables::random_direction(rng, dim == 3);
+                block.clear();
+                let mut blocked = false;
+                let lo = |a: usize| libm::floor(centre[a] - reach) as i64;
+                let hi = |a: usize| libm::ceil(centre[a] + reach) as i64;
+                let (z0, z1) = if dim == 3 { (lo(2), hi(2)) } else { (0, 0) };
+                for z in z0..=z1 {
+                    for y in lo(1)..=hi(1) {
+                        for x in lo(0)..=hi(0) {
+                            let v = [
+                                x as f64 - centre[0],
+                                y as f64 - centre[1],
+                                z as f64 - centre[2],
+                            ];
+                            let along = if rods.length > 0.0 {
+                                v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2]
+                            } else {
+                                0.0
+                            };
+                            if along.abs() > half {
+                                continue;
+                            }
+                            let off: f64 = (0..3).map(|a| (v[a] - along * dir[a]).powi(2)).sum();
+                            if off > r2 {
+                                continue;
+                            }
+                            if let Some(s) = site([x, y, z]) {
+                                if sites[s] == 0 {
+                                    block.push(s);
+                                } else {
+                                    blocked = true;
+                                }
+                            }
                         }
                     }
                 }
+                if !(rods.separate && blocked) {
+                    break;
+                }
+                block.clear();
             }
-            if claimed > 0 {
+            for &s in &block {
+                sites[s] = id;
+            }
+            if !block.is_empty() {
                 cell_types.push(t);
             }
         }

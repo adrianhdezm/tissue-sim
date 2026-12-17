@@ -27,6 +27,7 @@ pub(crate) mod fields;
 pub(crate) mod motility;
 pub(crate) mod steppables;
 pub(crate) mod terms;
+pub(crate) mod turnover;
 pub(crate) mod watchers;
 
 use crate::cell::{CellId, CellType, Cells};
@@ -96,6 +97,10 @@ pub(crate) struct World {
     pub polarity: Option<motility::Polarity>,
     /// Actin bundles (`None` without `dendrites`).
     pub dendrites: Option<motility::Dendrites>,
+    /// Chemotactic sensitivity (`None` without `desensitization`).
+    pub sensitivity: Option<turnover::Sensitivity>,
+    /// Cell turnover (`None` without `turnover`).
+    pub turnover: Option<turnover::Turnover>,
 }
 
 impl World {
@@ -158,6 +163,8 @@ pub(crate) struct Model {
     link_faces: Option<Vec<u8>>,
     /// Face indices, receivers and senders of the stop-signal contacts.
     stop_contacts: Option<(Vec<u8>, [bool; CellType::MAX], [bool; CellType::MAX])>,
+    /// Bond indices, receivers and senders of the desensitizing contacts.
+    sensing_contacts: Option<(Vec<u8>, [bool; CellType::MAX], [bool; CellType::MAX])>,
     /// Types whose centres the immune-cell parts need (`None` when no part needs them).
     centre_types: Option<[bool; CellType::MAX]>,
 }
@@ -202,6 +209,8 @@ impl Model {
             ruptured_links: 0,
             polarity: None,
             dendrites: None,
+            sensitivity: None,
+            turnover: None,
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -478,6 +487,8 @@ impl Model {
                         } else {
                             mask(&r.towards)
                         },
+                        extension_only: r.extension_only,
+                        sensitive_only: r.sensitive_only,
                     })
                     .collect(),
             ));
@@ -576,6 +587,54 @@ impl Model {
             terms.push(Term::Dendrites);
             steps.push(Step::Dendrites);
         }
+        let mut sensing_contacts = None;
+        if let Some(d) = &sim.desensitization {
+            let types_mask = mask(&d.types);
+            let gradient = match d.mechanism {
+                crate::motility::DesensitizationMechanism::Contact => {
+                    let bonds = match d.bonds {
+                        crate::motility::ContactBonds::Face => faces(),
+                        crate::motility::ContactBonds::All => Vec::new(),
+                    };
+                    sensing_contacts = Some((bonds, types_mask, mask(&d.by)));
+                    None
+                }
+                crate::motility::DesensitizationMechanism::Gradient => {
+                    add_centres(&types_mask);
+                    Some((field(&d.field), d.threshold))
+                }
+            };
+            world.sensitivity = Some(turnover::Sensitivity {
+                types: types_mask,
+                gradient,
+                recovery: d.recovery_mcs as u64,
+                desensitization: d.desensitization_mcs as u64,
+                state: Vec::new(),
+                until: Vec::new(),
+            });
+            steps.push(Step::Sensitivity);
+        }
+        if let Some(t) = &sim.turnover {
+            let a = t.exit.axis.index();
+            let dims = [sim.width, sim.height, sim.depth];
+            world.turnover = Some(turnover::Turnover {
+                grid,
+                types: mask(&t.types),
+                exit_axis: a,
+                exit_layer: if t.exit.high { dims[a] - 1 } else { 0 },
+                min: t.entry.min,
+                max: t.entry.max,
+                size: t.entry.size,
+                into: mask(&t.entry.into),
+                attempts: t.entry.attempts,
+                three_d: sim.is_3d(),
+                leaving: Vec::new(),
+                pending: Vec::new(),
+                entered: 0,
+                exited: 0,
+            });
+            steps.push(Step::Turnover);
+        }
         let linked = sim.links.as_ref().map(|l| mask(&l.types));
         if linked.is_some() && link_faces.is_none() {
             world.links = vec![Vec::new(); cells.len()];
@@ -593,6 +652,7 @@ impl Model {
             linked,
             link_faces,
             stop_contacts,
+            sensing_contacts,
             centre_types,
         };
         model.reset_targets(cells);
@@ -661,6 +721,12 @@ impl Model {
         if let Some(d) = &x.dendrites {
             d.write(w);
         }
+        if let Some(s) = &x.sensitivity {
+            s.write(w);
+        }
+        if let Some(t) = &x.turnover {
+            t.write(w);
+        }
     }
 
     /// Reads what [`Model::write_checkpoint`] wrote.
@@ -710,6 +776,12 @@ impl Model {
             let sites = d.count.len();
             d.read(r, sites)?;
         }
+        if let Some(s) = &mut x.sensitivity {
+            s.read(r)?;
+        }
+        if let Some(t) = &mut x.turnover {
+            t.read(r)?;
+        }
         Ok(())
     }
 
@@ -754,6 +826,9 @@ impl Model {
         }
         if let Some((faces, receivers, senders)) = &self.stop_contacts {
             trackers.contacts = Some(ContactTracker::new(faces.clone(), *receivers, *senders));
+        }
+        if let Some((bonds, receivers, senders)) = &self.sensing_contacts {
+            trackers.sensing = Some(ContactTracker::new(bonds.clone(), *receivers, *senders));
         }
         trackers.rebuild(&state.lattice, &state.cells, &state.neighbors);
         trackers
@@ -1038,6 +1113,18 @@ impl Model {
             m.push("bundle_sites", sites as f64);
             m.push("growing_bundles", growing as f64);
         }
+        if let Some(s) = &w.sensitivity {
+            let insensitive = cells
+                .ids()
+                .filter(|&id| cells.area(id) > 0 && !s.is_sensitive(id))
+                .count();
+            m.push("insensitive_cells", insensitive as f64);
+        }
+        if let Some(t) = &w.turnover {
+            m.push("entered", t.entered as f64);
+            m.push("exited", t.exited as f64);
+            m.push("leaving", t.leaving.len() as f64);
+        }
         for f in &w.fields {
             let (mut sum, mut min, mut max) = (0.0, f64::INFINITY, f64::NEG_INFINITY);
             let (mut medium_sum, mut medium_n) = (0.0, 0u64);
@@ -1064,6 +1151,22 @@ impl Model {
             );
         }
         Some(m)
+    }
+
+    /// Whether each cell (by id) is sensitive to the `sensitive_only` chemotaxis rows
+    /// (`None` without `desensitization`).
+    pub fn sensitivity(&self, n: usize) -> Option<Vec<bool>> {
+        let s = self.world.sensitivity.as_ref()?;
+        Some(
+            (0..n as u32)
+                .map(|i| s.is_sensitive(CellId::new(i)))
+                .collect(),
+        )
+    }
+
+    /// Cells that entered and left so far (`None` without `turnover`).
+    pub fn turnover_counts(&self) -> Option<(u64, u64)> {
+        self.world.turnover.as_ref().map(|t| (t.entered, t.exited))
     }
 
     /// Checks the model's invariants.
@@ -1163,6 +1266,12 @@ impl Model {
         }
         if let Some(d) = &w.dendrites {
             d.hash_into(write);
+        }
+        if let Some(s) = &w.sensitivity {
+            s.hash_into(write);
+        }
+        if let Some(t) = &w.turnover {
+            t.hash_into(write);
         }
         if self.morphogenesis.is_none() {
             return;

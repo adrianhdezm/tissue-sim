@@ -687,6 +687,8 @@ pub(crate) struct Trackers {
     pub links: Option<LinkTracker>,
     /// Face contacts of receiving cells with signalling cells.
     pub contacts: Option<ContactTracker>,
+    /// Contacts that desensitize cells to a chemokine.
+    pub sensing: Option<ContactTracker>,
 }
 
 impl Trackers {
@@ -697,6 +699,7 @@ impl Trackers {
             && self.centre.is_none()
             && self.links.is_none()
             && self.contacts.is_none()
+            && self.sensing.is_none()
     }
 
     /// Recomputes every watcher (used whenever a state is built or verified).
@@ -711,6 +714,9 @@ impl Trackers {
             t.rebuild(lattice, cells, neighbors);
         }
         if let Some(t) = &mut self.contacts {
+            t.rebuild(lattice, cells, neighbors);
+        }
+        if let Some(t) = &mut self.sensing {
             t.rebuild(lattice, cells, neighbors);
         }
     }
@@ -754,6 +760,9 @@ impl CellWatcher for Trackers {
         if let Some(t) = &mut self.contacts {
             t.on_copy(lattice, cells, site, around, old, new);
         }
+        if let Some(t) = &mut self.sensing {
+            t.on_copy(lattice, cells, site, around, old, new);
+        }
     }
 
     fn on_add_cell(&mut self) {
@@ -767,6 +776,9 @@ impl CellWatcher for Trackers {
             t.on_add_cell();
         }
         if let Some(t) = &mut self.contacts {
+            t.on_add_cell();
+        }
+        if let Some(t) = &mut self.sensing {
             t.on_add_cell();
         }
     }
