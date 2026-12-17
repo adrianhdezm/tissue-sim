@@ -173,8 +173,9 @@ All T cells over the first hour (random: seeds 1 and 2; chemotaxis at μc = 2: s
 | DC contact | 10.9 (12.8) | 98 (105.8) | 3.4 (1.8) | 10570 (11400) |
 
 The MSDs of all three mechanisms lie within 11 % of the paper's at 30 min, the fits give
-motility coefficients within 12 %, and chemotaxis shortens the persistence time, most
-without desensitization, as in the paper. Two differences: chemotaxis does not make the
+motility coefficients within 12 %, and chemotaxis shortens the persistence time, as in the
+paper (here most with DC contact, 3.4 against 4.6 min; in the paper most without
+desensitization, 1.4 against 2.9 min). Two differences: chemotaxis does not make the
 T cells faster here (the paper: 11.0 → 12.9 µm/min), and the persistence times are longer
 (3.4–4.6 against 1.4–2.9 min). The 30-min window includes the slow downward drift of the
 T cells to the exit, which bends the MSD upwards and lengthens the fitted P; in 30-min runs
@@ -239,8 +240,9 @@ a 3D project is left for a machine with more time.
    noted):
    * **The chemotaxis term itself.** In a fixed linear gradient (2 units/µm, λ = 2.5) on
      a 200 × 100 field, 60 free T cells drift up it at 4.4 µm/min and move faster
-     (16.2 against 15.4 µm/min). In the same gradient with 620 T cells (96 % full), the
-     drift falls to 0.4 µm/min, and the speed stays 11.3–11.4 µm/min up to λ = 5 and
+     (16.2 against 15.4 µm/min; a small sample: only 309 10-s steps in the middle of
+     the field, against 2636 without chemotaxis, as few cells remain there). In the same
+     gradient with 620 T cells (96 % full), the drift falls to 0.4 µm/min, and the speed stays 11.2–11.4 µm/min up to λ = 5 and
      drops to 10.5 at λ = 10.
    * **Where the T cells move.** At full density, T cells move at 10.4–10.8 µm/min at
      every distance from a DC. The exception is cells within 25 µm of a DC under the
