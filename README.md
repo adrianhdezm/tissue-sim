@@ -46,6 +46,9 @@ file extend it, and each extension is checked against a published article in a
   vascular tumour of Shirinifard et al. (2009).
 * **Immune cells**: persistent motility, frozen networks and dendrites, for T cells and
   dendritic cells in a lymph node (Beltman et al. 2007).
+* **Chemotaxis in a tissue with turnover**: a chemokine from dendritic cells,
+  desensitization after contact, and T cells that leave and re-enter the lymph node
+  (Vroomans et al. 2012).
 
 ## Quick start
 

@@ -903,6 +903,8 @@ fn chemotactic(lambda: f64, towards: Vec<String>, saturation: Option<f64>) -> Si
         lambda,
         saturation,
         towards,
+        extension_only: false,
+        sensitive_only: false,
     }];
     config.validate().unwrap();
     let mut sim = Simulation::new(config).unwrap();

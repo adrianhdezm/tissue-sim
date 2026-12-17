@@ -17,7 +17,9 @@ use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
 use crate::lattice::Geometry;
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
-use crate::motility::{DendritesConfig, PersistenceConfig, ScatterConfig};
+use crate::motility::{
+    DendritesConfig, DesensitizationConfig, PersistenceConfig, ScatterConfig, TurnoverConfig,
+};
 use crate::neighborhood::{
     Boundaries, BoundaryCondition, MAX_ORDER_2D, MAX_ORDER_3D, NeighborLookup, Neighborhood,
 };
@@ -153,6 +155,12 @@ pub struct SimulationConfig {
     /// Dendrites driven by actin bundles (see [`DendritesConfig`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dendrites: Option<DendritesConfig>,
+    /// Cells that leave at one side and enter in a region (see [`TurnoverConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turnover: Option<TurnoverConfig>,
+    /// Loss and recovery of chemotactic sensitivity (see [`DesensitizationConfig`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desensitization: Option<DesensitizationConfig>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -410,6 +418,8 @@ impl Default for SimulationConfig {
             frozen: Vec::new(),
             persistence: None,
             dendrites: None,
+            turnover: None,
+            desensitization: None,
         }
     }
 }
@@ -731,6 +741,8 @@ impl SimulationConfig {
             || !self.frozen.is_empty()
             || self.persistence.is_some()
             || self.dendrites.is_some()
+            || self.turnover.is_some()
+            || self.desensitization.is_some()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.

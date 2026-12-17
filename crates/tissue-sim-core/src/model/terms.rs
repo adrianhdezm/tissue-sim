@@ -102,6 +102,10 @@ pub(crate) struct Chemotaxis {
     pub saturation: Option<f64>,
     /// Types it may replace (all true when the list is empty).
     pub towards: [bool; CellType::MAX],
+    /// Only extensions of a cell of `cell_type` count.
+    pub extension_only: bool,
+    /// Only sensitive cells respond.
+    pub sensitive_only: bool,
 }
 
 impl Chemotaxis {
@@ -323,11 +327,22 @@ impl EnergyTerm for Term {
                 let (t_old, t_new) = (cells.cell_type(old), cells.cell_type(new));
                 let mut e = 0.0;
                 for row in rows {
-                    let applies =
-                        (!new.is_medium() && t_new == row.cell_type && row.towards[t_old.index()])
-                            || (!old.is_medium()
-                                && t_old == row.cell_type
-                                && row.towards[t_new.index()]);
+                    let sensitive = |id: CellId| {
+                        !row.sensitive_only
+                            || world
+                                .sensitivity
+                                .as_ref()
+                                .is_none_or(|s| s.is_sensitive(id))
+                    };
+                    let applies = (!new.is_medium()
+                        && t_new == row.cell_type
+                        && row.towards[t_old.index()]
+                        && sensitive(new))
+                        || (!row.extension_only
+                            && !old.is_medium()
+                            && t_old == row.cell_type
+                            && row.towards[t_new.index()]
+                            && sensitive(old));
                     if applies {
                         let values = &world.fields[row.field].values;
                         e += row.lambda * (row.f(values[source]) - row.f(values[site]));

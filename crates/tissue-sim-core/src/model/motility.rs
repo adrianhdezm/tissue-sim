@@ -262,6 +262,21 @@ impl Polarity {
         }
     }
 
+    /// Starts a cell that has just entered: a random polarity, μ = μ_max and its
+    /// reference at its current centre.
+    pub fn start(&mut self, id: CellId, editor: &CellEditor<'_>, rng: &mut SimRng) {
+        self.fit(editor.cells().len());
+        if !self.persistent[editor.cells().cell_type(id).index()] {
+            return;
+        }
+        let i = id.index();
+        self.direction[i] = random_direction(rng, self.grid.three_d);
+        self.mu[i] = self.max;
+        self.propensity[i] = self.max;
+        self.stopped[i] = false;
+        self.reference[i] = editor.centre().centre(id).unwrap_or([0.0; 3]);
+    }
+
     /// New polarity along `d` and μ from the angle between `d` and the old polarity; no
     /// change for a zero displacement.
     fn turn(&mut self, i: usize, d: [f64; 3]) {

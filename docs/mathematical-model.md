@@ -554,7 +554,7 @@ At each site x of type τ (medium is a type here):
   c′(x) = c(x) + D Σ_faces (c(y) − c(x)) − k c(x),
 
 where a face across a no-flux edge is left out and k is skipped in the types of
-`no_decay_in`. Stability needs D · 2·dim ≤ 1 and k < 1 (checked at load).
+`no_decay_in`. Stability needs 2·dim·D + k ≤ 1 (checked at load; see §18.5).
 
 **Kernel** (`solver: { kernel: { order: K, coarse_grain: g } }`): CompuCell3D's
 `KernelDiffusionSolver`. The field is sampled on a coarse grid (one site in g per axis,
@@ -759,3 +759,74 @@ The runner of the case study and the stop signals count contacts the same way: t
 cells are in contact when they share at least one face. The `ContactTracker` keeps, for
 each cell of the receiving types, the number of its face bonds with cells of the
 signalling types, updated at every accepted copy.
+
+## 18. Chemotaxis towards dendritic cells: desensitization and cell turnover (Vroomans et al. 2012)
+
+The blocks of the chemotaxis model of Vroomans, Marée, de Boer & Beltman (2012); the
+readings of details the paper leaves open are listed in
+`docs/plans/t-cell-chemotaxis.md`, and the case study is
+`docs/case-studies/vroomans-2012/`.
+
+### 18.1 Chemotaxis on extensions of sensitive cells
+
+Two options of a `chemotaxis` row (§16.2) restrict CompuCell3D's rule to eq. 3 of the
+paper, ΔH = −μc (c(target) − c(source)) for a copy of a T cell into a site:
+
+* `extension_only: true`: only a copy of a cell of `type` into a site counts (the row
+  no longer applies with the roles swapped, when the replaced cell is of `type`);
+* `sensitive_only: true`: the row applies only to cells that are sensitive under the
+  `desensitization` block (18.2), which it requires.
+
+### 18.2 Desensitization
+
+`desensitization: {types, mechanism, by, bonds, recovery_mcs, desensitization_mcs,
+field, threshold}`. Each cell of a listed type is sensitive or insensitive; every cell
+starts, and enters (18.4), sensitive. At the end of every MCS t, for every live cell:
+
+1. an insensitive cell whose recovery time has passed becomes sensitive;
+2. `mechanism: contact`: a sensitive cell that shares a bond with a cell of a `by` type
+   (`bonds: face`, a pair of first-order neighbours, or `all`, any bond of the
+   Hamiltonian's neighbourhood) becomes insensitive until t + `recovery_mcs`;
+   `mechanism: gradient`: a sensitive cell whose centre site (§15) holds a value of
+   `field` above `threshold` starts a countdown; `desensitization_mcs` later it becomes
+   insensitive until `recovery_mcs` after that.
+
+Contacts are kept by a `ContactTracker` (§17.5) over the chosen bonds. Observable:
+`insensitive_cells`.
+
+### 18.3 Slabs, grid selection and discs
+
+`initialization.scatter.slabs: [{type, axis, from, thickness}]` places, before
+everything else, one cell per slab on the sites with `from ≤ coordinate < from +
+thickness` along `axis` (a lymph-node capsule). A grid group (§17.2) can leave grid
+boxes empty with `except: [k…]` or fill only `only: [k…]` (box k = (gz·n + gy)·n + gx),
+so that one box of a grid can hold a cell of another type. Rods of `length: 0` are discs
+(2D) or balls (3D) of `radius`, and `separate: true` redraws a rod's position (up to
+10 000 times) until all its sites are free.
+
+### 18.4 Turnover
+
+`turnover: {types, exit: {axis, high}, entry: {min, max, size, into, attempts}}`. At the
+end of every MCS, in this order:
+
+1. a leaving cell that has no site left has exited (`exited`), and a cell of its type is
+   due to enter;
+2. every live cell of a listed type with a site in the outermost layer of the lattice
+   along `exit.axis` (the last layer with `high: true`, the first otherwise; the axis
+   must be non-periodic) gets target area 0 and starts leaving;
+3. each due cell enters as a cube of `size` sites at a uniformly random corner in the
+   box `min ≤ p < max`: the cube may hold only medium and sites of cells of the `into`
+   types that are not leaving, and each such cell must keep at least one site. Up to
+   `attempts` corners are drawn; if none fits, the cell waits for the next MCS. The new
+   cell has its type's target area, a random polarity with μ = μ_max under
+   `persistence`, and is sensitive.
+
+The number of cells of the listed types therefore stays constant (counting the leaving
+ones). Observables: `entered`, `exited` and `leaving`.
+
+### 18.5 Stability of the explicit solver
+
+The explicit solver (§14.2) now requires 2·dim·D + k ≤ 1 per step, the condition for
+every step to be a convex combination of non-negative values. The former bound,
+2·dim·D ≤ 1, let D = 1/(2·dim) with k > 0 through, where the checkerboard mode grows by
+|1 − 4·dim·D − k| = 1 + k per step without bound.

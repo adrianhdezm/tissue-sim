@@ -348,6 +348,17 @@ impl Simulation {
         )
     }
 
+    /// Whether each cell (by id) is sensitive to the chemokine under
+    /// `desensitization` (`None` without that block).
+    pub fn sensitivity(&self) -> Option<Vec<bool>> {
+        self.model.as_ref()?.sensitivity(self.state.cells.len())
+    }
+
+    /// Cells that entered and exited so far under `turnover` (`None` without it).
+    pub fn turnover_counts(&self) -> Option<(u64, u64)> {
+        self.model.as_ref()?.turnover_counts()
+    }
+
     /// Names of the fields of the model, in a fixed order: those of the morphogenesis
     /// extension (`activator`, `inhibitor`, `sam`), the prescribed gradients and the
     /// diffusing fields; empty without them.
