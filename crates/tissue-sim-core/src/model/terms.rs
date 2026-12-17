@@ -91,6 +91,10 @@ pub(crate) enum Term {
     /// The −E_extend of copies next to a bundle of [`World::dendrites`] (not a
     /// potential).
     Dendrites,
+    /// The Act model's −(λ/Max)(GM(u) − GM(v)) (Niculescu et al. 2015; not a potential).
+    Act(super::act::Act),
+    /// A soft connectivity constraint: a penalty for copies that could split a cell.
+    Connectivity(super::act::Connectivity, f64),
 }
 
 /// One chemotaxis row, resolved.
@@ -227,6 +231,8 @@ impl Term {
             Term::Chemotaxis(_) => "chemotaxis",
             Term::Persistence => "persistence",
             Term::Dendrites => "dendrites",
+            Term::Act(_) => "act",
+            Term::Connectivity(..) => "connectivity",
         }
     }
 }
@@ -244,6 +250,8 @@ impl EnergyTerm for Term {
         new: CellId,
     ) -> f64 {
         match self {
+            Term::Act(act) => act.delta(state, site, source, around, old, new),
+            Term::Connectivity(c, penalty) => c.delta(state, site, old, *penalty),
             Term::Persistence => world
                 .polarity
                 .as_ref()
@@ -427,7 +435,11 @@ impl EnergyTerm for Term {
                 }
                 e
             }
-            Term::Chemotaxis(_) | Term::Persistence | Term::Dendrites => 0.0,
+            Term::Chemotaxis(_)
+            | Term::Persistence
+            | Term::Dendrites
+            | Term::Act(_)
+            | Term::Connectivity(..) => 0.0,
             Term::Haptotaxis { mu } => {
                 if world.sam.is_empty() {
                     return 0.0;
@@ -480,6 +492,9 @@ pub(crate) enum Constraint {
     Frozen([bool; CellType::MAX]),
     /// No copy takes a site of a dendritic cell next to one of its bundle sites.
     Dendrites,
+    /// No copy takes a site whose loss could split a cell of a listed type (Merks et al.
+    /// 2006).
+    Connectivity(super::act::Connectivity),
 }
 
 impl Constraint {
@@ -503,6 +518,7 @@ impl Constraint {
                 .dendrites
                 .as_ref()
                 .is_none_or(|d| d.allows(state, site, old)),
+            Constraint::Connectivity(c) => c.allows(state, site, old),
         }
     }
 }

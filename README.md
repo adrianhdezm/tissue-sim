@@ -49,6 +49,9 @@ file extend it, and each extension is checked against a published article in a
 * **Chemotaxis in a tissue with turnover**: a chemokine from dendritic cells,
   desensitization after contact, and T cells that leave and re-enter the lymph node
   (Vroomans et al. 2012).
+* **Shape-driven migration**: the Act model, a memory of recent protrusions that turns
+  membrane ruffles into amoeboid crawling or keratocyte-like gliding, and a
+  connectivity constraint (Niculescu, Textor & de Boer 2015).
 
 ## Quick start
 
@@ -70,7 +73,7 @@ cd web && pnpm install && pnpm run wasm && pnpm run dev   # http://localhost:517
 * [Project files](docs/project-format.md): the YAML format, its options and the example projects
 * [Command-line usage](docs/cli.md): commands, overrides and the files a run writes
 * [Web application](docs/web-app.md): building and using the browser environment
-* [Case studies](docs/case-studies/): reproductions of seven published articles
+* [Case studies](docs/case-studies/): reproductions of eight published articles
 * [Mathematical model](docs/mathematical-model.md)
 * [Numerical methods, RNG contract, boundary estimator](docs/numerical-methods.md)
 * [Architecture, project format, WASM interface, worker protocol](docs/architecture.md)

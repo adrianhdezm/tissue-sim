@@ -1,0 +1,56 @@
+# TissueSim project
+#
+# One Act cell on an empty dish, after I. Niculescu, J. Textor & R. J. de Boer,
+# "Crawling and Gliding: A Computational Model for Shape-Driven Cell Migration",
+# PLoS Comput. Biol. 11, e1004280 (2015), Methods ("Simulation set-up and parameters"):
+# the single-cell simulations of Figs 2-5. λ_Act = 200, Max_Act = 20 is the amoeboid
+# cell; Max_Act = 80 the keratocyte-like cell. The case study is
+# docs/case-studies/niculescu-2015/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# [C] chosen here
+version: 1
+name: niculescu-2015-single
+description: >-
+  A single Act cell (area 500, perimeter target 340) on a 200 x 200 wrapped lattice.
+  Sites it gains take the activity Max_Act, which falls by one per MCS; copies from
+  active into less active sites are favoured by up to λ_Act. Small λ_Act or Max_Act
+  gives an amoeboid, deforming cell; large Max_Act a broad, gliding keratocyte-like cell.
+reference: I. Niculescu, J. Textor & R. J. de Boer, PLoS Comput. Biol. 11, e1004280 (2015)
+simulation:
+  width: 200                       # [P] wrapped 200 x 200 lattice
+  height: 200
+  boundary_condition: periodic     # [P]
+  neighbor_order: 2                # [I] Moore neighbourhood for J and the perimeter
+  proposal_neighbor_order: 2       # [I] copy from one of the 8 neighbours
+  seed: 1
+  cell_types: [cell]
+  temperature: 20.0                # [P] T = 20
+  lambda_area: 50.0                # [P] λ_Area = 50
+  target_cell_area: 500
+  target_cell_areas: {cell: 500}   # [P] A = 500
+  adhesion_matrix:                 # rows/columns: medium, cell
+    - [0.0, 20.0]                  # [P] J_medium,medium = 0, J_cell,medium = 20
+    - [20.0, 100.0]                # [P] J_cell,cell = 100 (unused: one cell)
+  attempts_per_site_per_mcs: 1     # [P] an MCS is as many attempts as sites
+  surface_constraint:
+    lambda: 2.0                    # [P] λ_Perimeter = 2
+    target: {cell: 340}            # [P] P = 340, counted as Moore bonds to other cells
+                                   # ("edges and corners of lattice sites")
+  initialization:
+    scatter:
+      cells:
+        - type: cell               # [C] a 22 x 22 block (484 sites) in the middle; it
+          count: 1                 # grows to A in a few MCS
+          size: 22
+          placement: grid
+  act:
+    - type: cell
+      lambda: 200.0                # [P] λ_Act (0-200 in Figs 4-5)
+      max: 20                      # [P] Max_Act (20-80 in Figs 4-5)
+protocol:
+  simulation_mcs: 30000            # [P] 30 000 MCS per run (Figs 4-5)
+  annealing_mcs: 0
+  snapshot_mcs: [0, 30000]
+  samples_per_decade: 0
+  sample_interval_mcs: 1000

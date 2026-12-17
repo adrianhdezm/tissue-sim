@@ -263,6 +263,11 @@ pub struct FieldConfig {
     /// Value of every site at t = 0.
     #[serde(skip_serializing_if = "is_zero")]
     pub initial: f64,
+    /// Added at t = 0 to the value of the site at (x, y, z): s_x·x + s_y·y + s_z·z, a
+    /// linear profile (with no diffusion, decay or source it stays fixed: the prescribed
+    /// gradient of Niculescu et al. 2015).
+    #[serde(skip_serializing_if = "is_zero3")]
+    pub initial_slope: [f64; 3],
     /// Sites of these types (the medium included) are held at the value (CompuCell3D's
     /// `ConstantConcentration`).
     #[serde(skip_serializing_if = "TypeMap::is_empty")]
@@ -282,6 +287,10 @@ fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
+fn is_zero3(v: &[f64; 3]) -> bool {
+    v.iter().all(|&x| x == 0.0)
+}
+
 /// Names that the morphogenesis fields use.
 const RESERVED_FIELD_NAMES: [&str; 3] = ["activator", "inhibitor", "sam"];
 
@@ -297,7 +306,7 @@ impl FieldConfig {
         }
         finite_non_negative(&format!("{field}.diffusion"), self.diffusion)?;
         finite_non_negative(&format!("{field}.decay"), self.decay)?;
-        if !self.initial.is_finite() {
+        if !self.initial.is_finite() || self.initial_slope.iter().any(|x| !x.is_finite()) {
             return Err(SimulationError::invalid(
                 format!("{field}.initial"),
                 "must be finite",

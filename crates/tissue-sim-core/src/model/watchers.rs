@@ -689,6 +689,8 @@ pub(crate) struct Trackers {
     pub contacts: Option<ContactTracker>,
     /// Contacts that desensitize cells to a chemokine.
     pub sensing: Option<ContactTracker>,
+    /// Site activities of the Act model.
+    pub activity: Option<super::act::ActivityTracker>,
 }
 
 impl Trackers {
@@ -700,6 +702,7 @@ impl Trackers {
             && self.links.is_none()
             && self.contacts.is_none()
             && self.sensing.is_none()
+            && self.activity.is_none()
     }
 
     /// Recomputes every watcher (used whenever a state is built or verified).
@@ -717,6 +720,9 @@ impl Trackers {
             t.rebuild(lattice, cells, neighbors);
         }
         if let Some(t) = &mut self.sensing {
+            t.rebuild(lattice, cells, neighbors);
+        }
+        if let Some(t) = &mut self.activity {
             t.rebuild(lattice, cells, neighbors);
         }
     }
@@ -761,6 +767,9 @@ impl CellWatcher for Trackers {
             t.on_copy(lattice, cells, site, around, old, new);
         }
         if let Some(t) = &mut self.sensing {
+            t.on_copy(lattice, cells, site, around, old, new);
+        }
+        if let Some(t) = &mut self.activity {
             t.on_copy(lattice, cells, site, around, old, new);
         }
     }

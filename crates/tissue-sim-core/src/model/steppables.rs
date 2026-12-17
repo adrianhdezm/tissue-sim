@@ -77,6 +77,13 @@ impl<'a> CellEditor<'a> {
         self.state.trackers.sensing.as_ref()
     }
 
+    /// Lowers every site activity of the Act model by one.
+    pub fn decay_activity(&mut self) {
+        if let Some(a) = &mut self.state.trackers.activity {
+            a.decay();
+        }
+    }
+
     /// The site nearest a cell's centre of mass (needs the centre tracker).
     pub fn nearest_site(&self, id: CellId) -> Option<usize> {
         self.centre().nearest_site(id)
@@ -137,6 +144,8 @@ pub(crate) enum Step {
     Sensitivity,
     /// Cells leaving and entering ([`World::turnover`]).
     Turnover,
+    /// Every site activity of the Act model falls by one.
+    ActDecay,
 }
 
 /// `cell_behaviour` growth and transitions, resolved to type indices.
@@ -294,6 +303,7 @@ impl Steppable for Step {
                 }
             }
             Step::Turnover => super::turnover::Turnover::step(world, editor, rng),
+            Step::ActDecay => editor.decay_activity(),
             Step::Fields => {
                 for field in &mut world.fields {
                     field.step(editor.lattice(), editor.cells());

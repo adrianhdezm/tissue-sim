@@ -120,3 +120,18 @@ chemokine production is 50× the published value, which only rescales μc. The g
 small μc is about 20 % below the paper's, and chemotaxis lowers the T-cell influx more.
 The 3D runs of Fig. 5 (search times of 40–50 h) are not run. The run set takes about
 5 h on four cores.
+
+## Niculescu, Textor & de Boer (2015), shape-driven cell migration
+
+[`projects/niculescu-2015/`](../../projects/niculescu-2015/) adds the Act model, a
+per-site memory of recent extensions that turns membrane ruffles into protrusions, to a
+single cell, a cell in a chemokine gradient, a dish of migrating cells and a T cell in
+skin. The [case study](niculescu-2015/) reproduces the single-cell maps of Figs 4–5
+(orientation, turning angle, length and speed within 1–3 % at all 16 parameter
+points), the chemotaxis curves of Fig. 8 for plain, amoeboid and keratocyte-like cells,
+the protrusion angles of Fig. 7, and the steep onset of collective migration of
+keratocyte-like cells at neutral adhesion (Fig. 9). The authors' published code
+confirms the Act rule and supplied the connectivity rule's exemption. In tissue
+(Fig. 11) persistence and speeds below full coverage match, but full skin does not slow
+the T cell as in the paper, and the scanned fractions depend on a lattice size the
+paper does not give. The run set takes about 6 h on four cores.
