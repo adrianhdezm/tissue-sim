@@ -109,10 +109,11 @@ simulation:
       diffusion: 0.2               # [S] D = 10 per MCS = 50 × 0.2 (4·0.2 + decay ≤ 1)
       decay: 0.0002                # [S] d = 0.01 per MCS = 50 × 0.0002
       secretion:
-        agdc: 10.0                 # [C] p = 500 per MCS = 50 × 10: the paper's p = 5 per MCS
-                                   # (50 × 0.1) gives gradients too shallow to steer the
-                                   # T cells at μc ≤ 2.5; 100× matches the contact
-                                   # durations of Fig. 3B (see the case study)
+        agdc: 5.0                # [C] p = 250 per MCS = 50 × 5: 50× the paper's p = 5 per MCS
+                                   # (50 × 0.1), whose gradients are too shallow to steer
+                                   # the T cells at μc ≤ 2.5. The term is linear in p, so
+                                   # the factor only rescales μc; 50 matches Fig. 3 best
+                                   # (see the case study)
   chemotaxis:
     - field: chemokine
       type: t_cell
