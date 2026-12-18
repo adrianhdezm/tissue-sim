@@ -1,0 +1,142 @@
+# TissueSim project
+#
+# T-cell chemotaxis towards a single antigen-bearing dendritic cell in 3D, after
+# R. M. A. Vroomans, A. F. M. Marée, R. J. de Boer & J. B. Beltman, "Chemotactic
+# migration of T cells towards dendritic cells promotes the detection of rare antigens",
+# PLoS Comput. Biol. 8, e1002763 (2012), Fig. 5 ("Finding a rare antigen-bearing DC"),
+# with the 3D defaults of the Methods: the DC-contact desensitization mechanism with a
+# 15-min recovery time, only the central DC secreting, μc = 20. The 2D counterpart is
+# vroomans-2012-2d-rare.yaml; the case study is docs/case-studies/vroomans-2012/.
+#
+# Provenance of every value:  [P] published   [I] our reading of an open detail
+# [C] chosen here   [S] scaled from a published value (explained on the line)
+# Units: 1 site = 1 µm³, 1 MCS = 1 s [P]. Measurements start at 100 MCS (time 00:00) [P].
+version: 1
+name: vroomans-2012-3d-rare
+description: >-
+  About 5000 persistent T cells crawl through a 100 µm cube of lymph-node T-cell zone
+  between 27 dendritic cells with dendrites and 3000 rods of reticular network. Only the
+  central DC secretes a chemokine; T cells extend preferentially up its gradient and lose
+  that response for 15 min after touching a DC. T cells leave at the bottom and re-enter
+  at random positions, under a capsule at the top. T cells are kept in one piece by the
+  3D connectivity constraint.
+reference: R. M. A. Vroomans et al., PLoS Comput. Biol. 8, e1002763 (2012)
+simulation:
+  width: 100                       # [P] 100 × 100 × 100 µm
+  height: 100
+  depth: 100
+  boundary_condition:              # [I] "(wrapped) 3D model space": wrapped along x and
+    x: periodic                    # z; the capsule closes the top and the cells leave
+    y: non_periodic                # at the bottom, so y is not wrapped (as in 2D)
+    z: periodic
+  neighbor_order: 3                # [P] J summed over the 26 neighbours of the 3×3×3 box
+  proposal_neighbor_order: 3       # [I] copy from one of the 26 neighbours (2D: the 8)
+  seed: 1
+  cell_types:
+    - t_cell
+    - dc
+    - agdc                         # the central DC: the only one that secretes
+    - rn                           # reticular network (static rods)
+    - capsule                      # lymph-node capsule (static, top)
+  temperature: 5.0                 # [P] T = 5
+  lambda_area: 10.0                # [P] λ = 10
+  target_cell_area: 150
+  target_cell_areas:
+    t_cell: 150                    # [P] 150 µm³
+    dc: 1400                       # [P] 1400 µm³
+    agdc: 1400
+    rn: 60                         # [C] unused: frozen
+    capsule: 30000                 # [C] unused: frozen
+  adhesion_matrix:                 # [P] Table 1 (the same in 2D and 3D); rows/columns:
+    - [0.0,  5.0, 4.0, 4.0, 0.0, 0.0]        # ECM (medium), t_cell, dc, agdc, rn, capsule
+    - [5.0, 10.0, 7.0, 7.0, 5.0, 5.0]   # γ_T,DC = 7 − (10 + 8)/2 = −2 [P]
+    - [4.0,  7.0, 8.0, 8.0, 4.0, 4.0]
+    - [4.0,  7.0, 8.0, 8.0, 4.0, 4.0]
+    - [0.0,  5.0, 4.0, 4.0, 0.0, 0.0]
+    - [0.0,  5.0, 4.0, 4.0, 0.0, 0.0]
+  attempts_per_site_per_mcs: 1     # [P] an MCS considers every site once
+  initialization:
+    scatter:
+      slabs:
+        - type: capsule            # [P] an obstacle spanning the top;
+          axis: y                  # [C] 3 µm thick, as in 2D
+          from: 0
+          thickness: 3
+      cells:
+        - type: dc                 # [I] DCs at "predefined coordinates ... distributed
+          count: 27                # approximately evenly": a 3 × 3 × 3 grid (the 2D
+          size: 3                  # field's 3 × 3), whose centre is the producing DC
+          placement: grid          # [P] 27 µm³ blocks
+          except: [13]
+        - type: agdc               # [P] "a single DC (located centrally in the field)"
+          count: 27
+          size: 3
+          placement: grid
+          only: [13]
+        - type: t_cell
+          count: 5000              # [P] "close to 5000"
+          size: 3                  # [P] 27 µm³ blocks at random positions
+      rods:
+        type: rn                   # [P] 3000 randomly oriented rods of radius 1 µm and
+        count: 3000                # length 20 µm, about 17% of the space; overlapping
+        radius: 1.0                # allowed [I]
+        length: 20.0
+        separate: false
+  frozen: [rn, capsule]
+  connectivity: [t_cell]           # [C] not in the paper: keeps T cells in one piece
+                                   # (the local check, with the Tissue Simulation
+                                   # Toolkit's exemption where two cells meet alone)
+  persistence:
+    types: [t_cell]
+    max_propensity: 30.0           # [P] μp = 30 (3D)
+    decay: 0.0                     # [P] the target direction follows the displacement
+    interval_mcs: 50               # [P] Δt = 50 s (3D)
+    retraction: true               # [I] as in the 2D projects
+  dendrites:
+    types: [dc, agdc]
+    bundles: 4                     # [C] as in 2D
+    extension_energy: 10000.0      # [P] E_extend
+    max_growth_mcs: 100            # [P] R_max (3D)
+    max_failures: 20               # [P] R_obst (3D)
+    retraction_probability: 0.3    # [P] P_retr
+    stop_types: [rn, capsule]
+    start_half_width: 2            # [I] a 5 × 5 × 5 µm block, as the 2D 5 × 5 block
+    protection: face               # [I] as in the 2D projects
+  fields:
+    - name: chemokine              # [P] dc/dt = p − d·c + D∇²c, arbitrary units,
+      solver:                      # produced in the DC, decaying everywhere, diffusing
+        explicit:                  # irrespective of the sites' occupancy
+          steps_per_mcs: 32        # [S] D = 5 µm²/s needs ≥ 31 explicit steps per second
+      diffusion: 0.15625           # [S] D = 5 per MCS = 32 × 0.15625 (6·D + decay ≤ 1)
+      decay: 0.00625               # [S] d = 0.2 per MCS = 32 × 0.00625
+      secretion:
+        agdc: 0.15625              # [S] p = 5 per MCS = 32 × 0.15625: the published
+                                   # value, unscaled (the 2D projects need 50×)
+  chemotaxis:
+    - field: chemokine
+      type: t_cell
+      lambda: 20.0                 # [P] μc (0–50 in Fig. 5C)
+      extension_only: true         # [P] eq. 3: extensions of T cells
+      sensitive_only: true         # [P] only sensitive T cells respond
+  desensitization:
+    types: [t_cell]
+    mechanism: contact             # [P] the DC-contact mechanism
+    by: [dc, agdc]
+    bonds: face                    # [I] "touch at at least one grid point": a face pair
+    recovery_mcs: 900              # [P] t_rec = 15 min (Fig. 5C)
+  turnover:
+    types: [t_cell]
+    exit:                          # [P] T cells touching the lower boundary get target
+      axis: y                      # area 0, shrink and leave
+      high: true
+    entry:                         # [P] a new T cell enters at once at a random position
+      min: [0, 3, 0]               # [I] below the capsule, the top 92% of the field,
+      max: [100, 92, 100]          # as in 2D
+      size: 3                      # [P] as a 27 µm³ block
+      into: [t_cell]               # [I] on medium or T-cell sites
+protocol:
+  simulation_mcs: 21700            # [C] 100 s, then 6 h
+  annealing_mcs: 0
+  snapshot_mcs: [0, 100]
+  samples_per_decade: 0
+  sample_interval_mcs: 600
