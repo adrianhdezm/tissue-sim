@@ -21,7 +21,7 @@
 
 These are possible future extensions:
 
-* perimeter and connectivity constraints
+* the connectivity constraint in 3D
 * other reaction–diffusion systems
 * side-by-side comparison of runs
 
@@ -31,4 +31,7 @@ diffusing fields with secretion and uptake, growth and division read from the fi
 elastic links and chemotaxis are available through the blocks of §13–16 of the model
 ([plan](plans/cell-death-and-tumour-growth.md)). Persistent motility with a
 polarity, stop signals, frozen cells and dendrites are available through the blocks of
-§17 ([plan](plans/t-cell-dc-interactions.md)).
+§17 ([plan](plans/t-cell-dc-interactions.md)). A surface (perimeter) constraint is
+available through `surface_constraint` (§10 of the model, Cickovski et al. 2005), and
+a connectivity constraint for 2D lattices through `connectivity` (§19.3, Niculescu et
+al. 2015).
