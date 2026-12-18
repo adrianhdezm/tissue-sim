@@ -608,15 +608,15 @@ pub(crate) fn validate(sim: &SimulationConfig) -> Result<()> {
             "needs `connectivity` to list the types",
         ));
     }
+    if sim.connectivity_strict && sim.connectivity.is_empty() {
+        return Err(SimulationError::invalid(
+            "connectivity_strict",
+            "needs `connectivity` to list the types",
+        ));
+    }
     if !sim.connectivity.is_empty() {
         type_mask(&types, "connectivity", &sim.connectivity)?;
-        if sim.is_3d() {
-            return Err(SimulationError::invalid(
-                "connectivity",
-                "is only available on 2D lattices",
-            ));
-        }
-        if sim.bond_order() < 2 {
+        if !sim.is_3d() && sim.bond_order() < 2 {
             return Err(SimulationError::invalid(
                 "connectivity",
                 "needs `neighbor_order` ≥ 2 (the 8 Moore neighbours are bonds)",

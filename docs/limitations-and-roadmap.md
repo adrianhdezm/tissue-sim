@@ -21,7 +21,6 @@
 
 These are possible future extensions:
 
-* the connectivity constraint in 3D
 * other reaction–diffusion systems
 * side-by-side comparison of runs
 
@@ -33,5 +32,5 @@ elastic links and chemotaxis are available through the blocks of §13–16 of th
 polarity, stop signals, frozen cells and dendrites are available through the blocks of
 §17 ([plan](plans/t-cell-dc-interactions.md)). A surface (perimeter) constraint is
 available through `surface_constraint` (§10 of the model, Cickovski et al. 2005), and
-a connectivity constraint for 2D lattices through `connectivity` (§19.3, Niculescu et
+a connectivity constraint for 2D and 3D lattices through `connectivity` (§19.3, Niculescu et
 al. 2015).

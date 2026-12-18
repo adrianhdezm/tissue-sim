@@ -112,8 +112,9 @@ The Act model of Niculescu et al. (2015) adds two more
 ([§19](mathematical-model.md#19-the-act-model-and-the-connectivity-constraint-niculescu-et-al-2015)):
 `act` (one row per type, `{type, lambda, max}`: sites a cell gains remember the copy for
 `max` MCS, and copies from active into less active sites are favoured by up to `lambda`)
-and `connectivity` (types whose cells may not be split by a copy; 2D;
-`connectivity_penalty` makes it a ΔH penalty instead of a refusal). A field gains
+and `connectivity` (types whose cells may not be split by a copy; 2D and 3D;
+`connectivity_penalty` makes it a ΔH penalty instead of a refusal, and
+`connectivity_strict: true` drops the exemption for sites where only two cells meet). A field gains
 `initial_slope` (`[s_x, s_y, s_z]`, added to `initial`: a fixed linear gradient when it
 neither diffuses nor decays).
 `tissue-sim new my.yaml` writes the defaults, and
