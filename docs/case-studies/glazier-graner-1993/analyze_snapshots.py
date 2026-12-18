@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Snapshot statistics used by the Glazier & Graner (1993) case study.
 
-The CLI measures boundary lengths with a Cauchy–Crofton estimator and reports ⟨n⟩ and
-μ₂ of interior cells. The 1993 article reports some quantities the CLI does not:
+The 1993 article reports quantities that the CLI's first versions did not:
 
 * the total boundary length as the *number of mismatched next-nearest-neighbour
   bonds* (Figs. 5a, 8a, 13a, 15c, 16a);
@@ -10,7 +9,10 @@ The CLI measures boundary lengths with a Cauchy–Crofton estimator and reports 
 * qualitative features of the patterns (clusters, monolayers, detached cells,
   medium-filled cavities).
 
-This script computes them from the snapshot JSON files that `tissue-sim run` writes
+The CLI now writes the first two at every sample time (columns `bonds_*`,
+`neighbor_mu3`, `neighbor_mu4` and the `*_moore` statistics of `measurements_*.csv`),
+with the same conventions; this script still gives the pattern features and serves as
+an independent check. It computes them from the snapshot JSON files that `tissue-sim run` writes
 (`snapshots/tNNNNN_{raw,annealed}.json`). It needs only Python 3 and NumPy.
 
 Usage:

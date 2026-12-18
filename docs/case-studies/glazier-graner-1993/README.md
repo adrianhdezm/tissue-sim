@@ -11,8 +11,10 @@ projects in [`projects/glazier-graner-1993/`](../../../projects/glazier-graner-1
   more slowly), and the sorting series fails only at T = 80. Vacancy nucleation needs a
   nucleation rate the article does not give; with p = 0.2 it matches Fig. 28.
 * [`run_all.sh`](run_all.sh): runs all 38 simulations and writes the tables.
-* [`analyze_snapshots.py`](analyze_snapshots.py): mismatched-bond counts, μ₂–μ₄,
-  clusters, detached cells and cavities from saved snapshots (Python 3 + NumPy).
+* [`analyze_snapshots.py`](analyze_snapshots.py): clusters, detached cells and cavities
+  from saved snapshots (Python 3 + NumPy). It also recomputes the mismatched-bond counts
+  and μ₂–μ₄, which the CLI now writes at every sample time (`bonds_*`, `neighbor_mu*`,
+  `*_moore`), with a type–type correlation function in `type_correlation_*.csv`.
 * [`sweep_table.py`](sweep_table.py): observables at chosen times for several runs.
 
 The article's observations of real tissue (Figs. 6, 10, 11, 17) are not simulations and
