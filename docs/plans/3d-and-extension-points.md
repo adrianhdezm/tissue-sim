@@ -249,9 +249,10 @@ conditions.
 * **Density-triggered domain growth** (paper §6, Fig. 9): the domain grows by n rows
   when cell density in a range box exceeds a threshold, then mitosis pauses for `delay`
   MCS. This is a second mode of `domain` next to today's constant `growth_per_mcs`.
-* **Connectivity constraint** (optional, later). 3D cells fragment more easily. A cheap
-  local test is not exact in 3D, so it ships as an approximate, opt-in constraint and is
-  documented as such.
+* **Connectivity constraint** (done: `connectivity`, §19.3 of the model). 3D cells
+  fragment more easily. The local test in the 3 × 3 × 3 box is sufficient but not
+  necessary: with `connectivity_strict` it never lets a cell split, but it refuses some
+  copies that a search of the whole cell would allow. It is opt-in.
 
 ### 3.6 Data volume: I/O and the web app
 

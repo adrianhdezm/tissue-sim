@@ -876,15 +876,33 @@ it. The term is not the gradient of a potential and has no share in the full H.
 
 ### 19.3 Connectivity
 
-`connectivity: [types]` (2D, bond order ≥ 2). A copy that takes site s from a cell of a
-listed type is refused when the cell's sites among the 8 neighbours of s, walked round
-the ring NW, N, NE, E, SE, S, SW, W, change between "in the cell" and "not in it" more
-than twice **[P]** (Merks et al. 2006, as used by the paper for its multicellular runs).
-The check is local: it keeps cells in one piece without searching the whole cell. As in
-the Tissue Simulation Toolkit, on which the paper's code is built, the check is not
-enforced when the 8 neighbours hold no medium and no cell other than the losing cell
-and one more (a site between two cells only): without that exemption, cells packed
-without medium can hardly exchange sites.
+`connectivity: [types]` (2D with bond order ≥ 2, or 3D with any bond order). In 2D, a
+copy that takes site s from a cell of a listed type is refused when the cell's sites
+among the 8 neighbours of s, walked round the ring NW, N, NE, E, SE, S, SW, W, change
+between "in the cell" and "not in it" more than twice **[P]** (Merks et al. 2006, as
+used by the paper for its multicellular runs). The check is local: it keeps cells in
+one piece without searching the whole cell. As in the Tissue Simulation Toolkit, on
+which the paper's code is built, the check is not enforced when the 8 neighbours hold
+no medium and no cell other than the losing cell and one more (a site between two cells
+only): without that exemption, cells packed without medium can hardly exchange sites.
+
+In 3D the same rule reads the 3 × 3 × 3 box around s **[C]**. The cell's sites among the
+26 neighbours of s are joined when they share a face; the copy is refused when they
+form more than one piece. In 2D the ring joins exactly the neighbours that share an
+edge, so this is the same rule one dimension up. The box is read from the coordinates,
+so the bond order does not matter. The exemption is the same (no medium and at most
+one other cell among the 26 neighbours).
+
+What the check guarantees, without the exemption (`connectivity_strict: true`, 2D and
+3D): every path of the cell through s, between two of its neighbours, can be rerouted
+through the box around s, so the loss of s never splits the cell. A cell that is one
+piece of 8-connected (2D) or 26-connected (3D) sites stays so; when copies come only
+from face neighbours (`proposal_neighbor_order: 1`), a cell that is one piece of
+face-connected sites also stays so. With copies from farther neighbours a cell can gain
+a site that touches it only at an edge or a corner, which the face-connected count
+(`fragmented_cells`) sees as a second piece. The check is sufficient, not necessary: it
+refuses some copies (around a hole in the box) that a search of the whole cell would
+allow. With the exemption a cell can split where it meets a single other cell.
 
 `connectivity_penalty: P` (default 0) makes the constraint soft: such a copy is not
 refused but adds P to ΔH (the toolkit's `conn_diss`, 1000 in the paper's code). With
