@@ -172,13 +172,17 @@ pub struct SimulationConfig {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub act: Vec<ActRule>,
     /// Types whose cells must stay connected: a copy that could split one is refused
-    /// (the local check of Merks et al. 2006; 2D only).
+    /// (the local check of Merks et al. 2006 in 2D, its face-connected analogue in 3D).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connectivity: Vec<String>,
     /// With a value > 0, `connectivity` is soft: such a copy is not refused but adds this
     /// energy to ΔH (the Tissue Simulation Toolkit's `conn_diss`).
     #[serde(skip_serializing_if = "is_zero")]
     pub connectivity_penalty: f64,
+    /// Enforce `connectivity` everywhere, without the Tissue Simulation Toolkit's
+    /// exemption for sites where only the losing cell and one other cell meet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub connectivity_strict: bool,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -464,6 +468,7 @@ impl Default for SimulationConfig {
             act: Vec::new(),
             connectivity: Vec::new(),
             connectivity_penalty: 0.0,
+            connectivity_strict: false,
         }
     }
 }

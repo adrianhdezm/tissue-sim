@@ -660,7 +660,8 @@ impl Model {
         }
         if !sim.connectivity.is_empty() {
             let bonds = crate::neighborhood::offsets(sim.geometry().dim(), sim.bond_order());
-            let c = act::Connectivity::new(mask(&sim.connectivity), &bonds);
+            let mut c = act::Connectivity::new(mask(&sim.connectivity), sim.geometry(), &bonds);
+            c.strict = sim.connectivity_strict;
             if sim.connectivity_penalty > 0.0 {
                 terms.push(Term::Connectivity(c, sim.connectivity_penalty));
             } else {
