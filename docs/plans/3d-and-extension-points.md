@@ -252,7 +252,8 @@ conditions.
 * **Connectivity constraint** (done: `connectivity`, §19.3 of the model). 3D cells
   fragment more easily. The local test in the 3 × 3 × 3 box is sufficient but not
   necessary: with `connectivity_strict` it never lets a cell split, but it refuses some
-  copies that a search of the whole cell would allow. It is opt-in.
+  copies that a search of the whole cell would allow, and packed cells can lock into
+  tangles. `connectivity_exact` does that search where the local test objects. Opt-in.
 
 ### 3.6 Data volume: I/O and the web app
 

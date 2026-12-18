@@ -904,6 +904,16 @@ a site that touches it only at an edge or a corner, which the face-connected cou
 refuses some copies (around a hole in the box) that a search of the whole cell would
 allow. With the exemption a cell can split where it meets a single other cell.
 
+`connectivity_exact: true` (3D) removes that last limit **[C]**. Where the check of the box
+objects, the cell is searched from one of its sites around s, by steps to any of the 26
+neighbours and without passing through s, until all its sites around s are found; the copy
+is refused only when one cannot be reached, so only when it would split a connected cell.
+There is no exemption. This matters where cells touch themselves: with the local check
+alone (with or without the exemption) a loop, once formed, can never open, and the 5000
+T cells of the 3D rare-antigen model of Vroomans et al. (2012), which grow from small
+blocks through the gaps of a network, lock into a tangle of strands within minutes. With
+the exact check they round up and crawl.
+
 `connectivity_penalty: P` (default 0) makes the constraint soft: such a copy is not
 refused but adds P to ΔH (the toolkit's `conn_diss`, 1000 in the paper's code). With
 P = 0 it is refused.

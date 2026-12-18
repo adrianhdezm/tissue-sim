@@ -599,6 +599,20 @@ pub(crate) fn validate(sim: &SimulationConfig) -> Result<()> {
             "needs `connectivity` to list the types",
         ));
     }
+    if sim.connectivity_exact {
+        let problem = if sim.connectivity.is_empty() {
+            Some("needs `connectivity` to list the types")
+        } else if !sim.is_3d() {
+            Some("is only available on 3D lattices")
+        } else if sim.connectivity_strict {
+            Some("excludes `connectivity_strict`")
+        } else {
+            None
+        };
+        if let Some(message) = problem {
+            return Err(SimulationError::invalid("connectivity_exact", message));
+        }
+    }
     if sim.connectivity_strict && sim.connectivity.is_empty() {
         return Err(SimulationError::invalid(
             "connectivity_strict",

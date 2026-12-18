@@ -300,7 +300,27 @@ fn explicit_step(
                 zp.map(|v| (v * h + y) * w),
             ];
             let others = rows.iter().filter(|r| r.is_some()).count() as f64;
-            for x in 0..w {
+            // The inner sites of a row with all its neighbour rows: the arithmetic of the
+            // general loop below, in the same order, without its branches.
+            let mut inner = 0..0;
+            if let [Some(a), Some(b), Some(e), Some(f)] = rows
+                && w > 2
+                && !exempt
+            {
+                inner = 1..w - 1;
+                let n = w - 2;
+                let at = |start: usize| &values[start..start + n];
+                let (left, mid, right) = (at(row), at(row + 1), at(row + 2));
+                let (a, b, e, f) = (at(a + 1), at(b + 1), at(e + 1), at(f + 1));
+                let out = &mut next[row + 1..row + 1 + n];
+                for x in 0..n {
+                    let c = mid[x];
+                    let sum = left[x] + right[x] + a[x] + b[x] + e[x] + f[x];
+                    let v = c + diffusion * (sum - 6.0 * c);
+                    out[x] = if decays { v - decay * c } else { v };
+                }
+            }
+            for x in (0..w).filter(|x| !inner.contains(x)) {
                 let i = row + x;
                 let c = values[i];
                 // Faces in a fixed order: −x, +x, −y, +y, −z, +z.

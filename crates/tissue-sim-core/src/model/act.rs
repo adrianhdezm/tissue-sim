@@ -20,8 +20,10 @@
 //! with a penalty, pays it) when removing the site could split the cell. In 2D: the
 //! cell's sites among the eight neighbours of the site, walked round in a ring, form more
 //! than one run (Merks et al. 2006). In 3D, its analogue: the cell's sites among the 26
-//! neighbours of the site, joined through shared faces, form more than one piece. As in the Tissue Simulation Toolkit, the check is not
-//! enforced where the neighbours hold no medium and only one other cell.
+//! neighbours of the site, joined through shared faces, form more than one piece. As in the
+//! Tissue Simulation Toolkit, the check is not enforced where the neighbours hold no
+//! medium and only one other cell. The exact 3D check instead searches the cell where the
+//! box objects, and refuses only copies that split it.
 
 use crate::cell::{CellId, CellType, Cells};
 use crate::lattice::{Geometry, Lattice};
@@ -188,6 +190,9 @@ pub(crate) struct Connectivity {
     pub local: Local,
     /// No exemption: the check applies wherever the losing cell meets.
     pub strict: bool,
+    /// 3D: refuse only the copies that really split the cell. Where the check of the box
+    /// objects, the cell is searched for a way round the site. No exemption.
+    pub exact: bool,
 }
 
 /// The neighbourhood of a connectivity check.
@@ -260,6 +265,31 @@ fn box_connected(inside: u32) -> bool {
     piece == inside
 }
 
+/// The site indices of [`BOX`] around `site` ([`NO_NEIGHBOR`] beyond a non-periodic edge).
+#[inline]
+fn box_sites(geometry: &Geometry, site: usize) -> [u32; 26] {
+    let mut index = [NO_NEIGHBOR; 26];
+    let (x, y, z) = geometry.coords3(site);
+    let at = [x as i64, y as i64, z as i64];
+    let dims = geometry.dims();
+    'offsets: for (k, o) in BOX.iter().enumerate() {
+        let mut c = [0u32; 3];
+        for a in 0..3 {
+            let n = dims[a] as i64;
+            let mut v = at[a] + o[a] as i64;
+            if v < 0 || v >= n {
+                if geometry.boundaries.axis(a) == BoundaryCondition::NonPeriodic {
+                    continue 'offsets;
+                }
+                v = v.rem_euclid(n);
+            }
+            c[a] = v as u32;
+        }
+        index[k] = geometry.index(c[0], c[1], c[2]) as u32;
+    }
+    index
+}
+
 impl Connectivity {
     /// The check of a 2D bond list (the bond neighbourhood must hold the 8 Moore
     /// offsets) or of a 3D geometry.
@@ -269,6 +299,7 @@ impl Connectivity {
                 types,
                 local: Local::Box(geometry),
                 strict: false,
+                exact: false,
             };
         }
         let order = [
@@ -291,6 +322,7 @@ impl Connectivity {
             types,
             local: Local::Ring(ring),
             strict: false,
+            exact: false,
         }
     }
 
@@ -332,34 +364,75 @@ impl Connectivity {
 
     fn allows_box(&self, geometry: &Geometry, state: &State, site: usize, old: CellId) -> bool {
         let sites = state.lattice.sites();
-        let mut index = [NO_NEIGHBOR; 26];
-        let (x, y, z) = geometry.coords3(site);
-        let at = [x as i64, y as i64, z as i64];
-        let dims = geometry.dims();
+        let index = box_sites(geometry, site);
         let mut inside = 0u32;
-        'offsets: for (k, o) in BOX.iter().enumerate() {
-            let mut c = [0u32; 3];
-            for a in 0..3 {
-                let n = dims[a] as i64;
-                let mut v = at[a] + o[a] as i64;
-                if v < 0 || v >= n {
-                    if geometry.boundaries.axis(a) == BoundaryCondition::NonPeriodic {
-                        continue 'offsets;
-                    }
-                    v = v.rem_euclid(n);
-                }
-                c[a] = v as u32;
-            }
-            let i = geometry.index(c[0], c[1], c[2]);
-            index[k] = i as u32;
-            if sites[i] == old {
+        for (k, &i) in index.iter().enumerate() {
+            if i != NO_NEIGHBOR && sites[i as usize] == old {
                 inside |= 1 << k;
             }
         }
         if box_connected(inside) {
             return true;
         }
+        if self.exact {
+            return Self::joined_without(geometry, state, site, old, inside, &index);
+        }
         !self.strict && Self::exempt(sites, index.into_iter())
+    }
+
+    /// Whether the sites of `old` around `site` (the bits `inside` of the box, with site
+    /// indices `index`) are joined to each other through sites of `old` other than `site`,
+    /// by steps to any of the 26 neighbours: the loss of `site` then leaves a connected
+    /// cell connected. Searches the cell from one of them until all are found.
+    fn joined_without(
+        geometry: &Geometry,
+        state: &State,
+        site: usize,
+        old: CellId,
+        inside: u32,
+        index: &[u32; 26],
+    ) -> bool {
+        let sites = state.lattice.sites();
+        let mut wanted: Vec<u32> = (0..26)
+            .filter(|k| inside >> k & 1 == 1)
+            .map(|k| index[k])
+            .collect();
+        let first = wanted.pop().expect("at least two sites");
+        // The sites seen, in an open-addressing table at most half full.
+        let size = (2 * state.cells.area(old) as usize + 2).next_power_of_two();
+        let mut seen = vec![NO_NEIGHBOR; size];
+        let mut insert = |s: u32| -> bool {
+            let mut k = s.wrapping_mul(0x9E37_79B1) as usize & (size - 1);
+            while seen[k] != NO_NEIGHBOR {
+                if seen[k] == s {
+                    return false;
+                }
+                k = (k + 1) & (size - 1);
+            }
+            seen[k] = s;
+            true
+        };
+        insert(site as u32);
+        insert(first);
+        let mut queue = vec![first];
+        let mut next = 0;
+        while next < queue.len() {
+            let around = box_sites(geometry, queue[next] as usize);
+            next += 1;
+            for s in around {
+                if s == NO_NEIGHBOR || sites[s as usize] != old || !insert(s) {
+                    continue;
+                }
+                if let Some(k) = wanted.iter().position(|&w| w == s) {
+                    wanted.swap_remove(k);
+                    if wanted.is_empty() {
+                        return true;
+                    }
+                }
+                queue.push(s);
+            }
+        }
+        false
     }
 
     /// Merks's exemption, as in the Tissue Simulation Toolkit: no medium among the
@@ -866,6 +939,59 @@ protocol:
         assert!(c.allows(s.state(), at(&s, 3, 5, 5), CellId::new(2)));
     }
 
+    /// A ring of eight sites in the plane z = 5: any one may go (the rest is an open
+    /// chain), which the check of the box refuses; then the chain's inner sites may not.
+    #[test]
+    fn exact_opens_loops_and_never_splits() {
+        let mut s = sim("  connectivity: [a]", 10.0);
+        let a = CellId::new(1);
+        let ring = [
+            (4, 4),
+            (5, 4),
+            (6, 4),
+            (6, 5),
+            (6, 6),
+            (5, 6),
+            (4, 6),
+            (4, 5),
+        ];
+        paint(&mut s, &ring.map(|(x, y)| (x, y, 5, 1)));
+        let strict = Connectivity {
+            strict: true,
+            ..constrain_a(&s)
+        };
+        let exact = Connectivity {
+            exact: true,
+            ..constrain_a(&s)
+        };
+        for (x, y) in ring {
+            assert!(exact.allows(s.state(), at(&s, x, y, 5), a));
+        }
+        assert!(!strict.allows(s.state(), at(&s, 5, 4, 5), a));
+        let gone = at(&s, 5, 4, 5);
+        s.state_mut().apply_copy_tracked(gone, CellId::MEDIUM);
+        assert!(!exact.allows(s.state(), at(&s, 5, 6, 5), a));
+        assert!(!exact.allows(s.state(), at(&s, 4, 5, 5), a));
+        assert!(exact.allows(s.state(), at(&s, 4, 4, 5), a));
+        // No exemption: a bar inside a block of b may not be cut.
+        let mut sites = Vec::new();
+        for z in 4..7 {
+            for y in 4..7 {
+                sites.extend((3..8).map(|x| (x, y, z, 2)));
+            }
+        }
+        sites.extend([(4, 5, 5, 1), (5, 5, 5, 1), (6, 5, 5, 1)]);
+        paint(&mut s, &sites);
+        assert!(!exact.allows(s.state(), at(&s, 5, 5, 5), a));
+
+        let mut s = sim("  connectivity: [a, b]\n  connectivity_exact: true", 40.0);
+        for _ in 0..10 {
+            s.run(10);
+            s.verify_invariants().unwrap();
+            assert_eq!(split(&s, false), 0, "{:?}", pieces(&s, false));
+        }
+    }
+
     /// The number of pieces of every cell, its sites joined through faces (`faces`) or
     /// through any of the 26 box neighbours (periodic along x and y).
     fn pieces(s: &Simulation, faces: bool) -> Vec<(u32, usize)> {
@@ -968,6 +1094,11 @@ protocol:
         assert!(ok("  connectivity: [a]"));
         assert!(ok("  connectivity: [a]\n  connectivity_strict: true"));
         assert!(!ok("  connectivity_strict: true"));
+        assert!(ok("  connectivity: [a]\n  connectivity_exact: true"));
+        assert!(!ok("  connectivity_exact: true"));
+        assert!(!ok(
+            "  connectivity: [a]\n  connectivity_strict: true\n  connectivity_exact: true"
+        ));
     }
 
     #[test]

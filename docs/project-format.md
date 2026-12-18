@@ -114,7 +114,9 @@ The Act model of Niculescu et al. (2015) adds two more
 `max` MCS, and copies from active into less active sites are favoured by up to `lambda`)
 and `connectivity` (types whose cells may not be split by a copy; 2D and 3D;
 `connectivity_penalty` makes it a ΔH penalty instead of a refusal, and
-`connectivity_strict: true` drops the exemption for sites where only two cells meet). A field gains
+`connectivity_strict: true` drops the exemption for sites where only two cells meet, and
+`connectivity_exact: true`, in 3D, refuses only the copies that would really split the
+cell, so cells can open loops and untangle). A field gains
 `initial_slope` (`[s_x, s_y, s_z]`, added to `initial`: a fixed linear gradient when it
 neither diffuses nor decays).
 `tissue-sim new my.yaml` writes the defaults, and
