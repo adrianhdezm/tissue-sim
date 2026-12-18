@@ -296,6 +296,45 @@ area 500 at 3000 MCS, the runs with the Act model take 0.74–1.23 times as long
 those without (mean 0.99 over the eight cell numbers). The timings on this shared machine scatter by ±20 %
 between repeats, so the cost of the Act model is within that noise.
 
+## Investigation of the open deviations
+
+[`investigate.py`](investigate.py) reruns one amoeboid T cell (Max_Act = 20) at 75 % and
+100 % coverage, three seeds of 6000 MCS, recording the centroid every MCS (`run`, about
+10 min on four cores; `analyze` prints the table and draws the figure):
+
+![Fig. 11B investigation](figures/investigate-fig11b.png)
+
+| Run | Speed over 1 MCS | over 5 MCS | over 20 MCS (the page's measure) |
+|---|---|---|---|
+| paper, 75 % / 100 % | | | 0.293 / 0.206 |
+| projects (500 × 500), 75 % / 100 % | 0.359 / 0.357 | 0.334 / 0.331 | 0.313 / 0.312 |
+| 300 × 300, 75 % / 100 % (25 × 25 skin cells) | 0.335 / 0.368 | 0.311 / 0.342 | 0.292 / 0.320 |
+| skin cells with the T cell's activity, 75 % / 100 % | 0.316 / 0.330 | 0.275 / 0.277 | 0.252 / 0.249 |
+
+* **How speed is measured.** The paper defines the instantaneous speed over one MCS. Over
+  1, 5 or 20 MCS our speeds differ in level (lattice noise adds to the shortest steps)
+  but not between 75 % and 100 %, so the measure does not hide a slowdown.
+* **Lattice size.** On 300 × 300, the T cell in full skin is as fast as on 500 × 500
+  (0.320), so the lattice the paper does not give sets the scanned fractions but not the
+  speed.
+* **Skin with activity.** In the authors' S1 Code every copy, by any cell, gives the site
+  Max_Act, and every cell that is not the medium gets the Act term; only one λ_Act and
+  one Max_Act exist. If the tissue runs used it as is, the skin cells were Act cells too,
+  against the text ("basic CPM cells (without the Act mechanism)"). Giving them the T
+  cell's parameters slows the T cell by about 20 %, but at 75 % as much as at 100 %, and
+  the skin cells then crawl, so it is not the paper's set-up.
+* **Other details of S1 Code**, checked against the engine: ΔH is an integer and each
+  term is truncated (at most one unit against T = 20); the proposal (a random site and a
+  random one of its 8 neighbours), the area and perimeter updates, the Act geometric
+  mean and the connectivity check with its exemption are the engine's. The perimeter
+  constraint has one λ for all cells; if the tissue code shared it, raising the skin's
+  λ_Perimeter would also tighten the T cell's. That could steepen the stiffness effect
+  of Fig. 11F, but not the slowdown at λ_Perimeter = 2 of Fig. 11B, where the T cell's λ
+  is 2 in both.
+
+The slowdown in full skin remains open: under the paper's description and the published
+code, a full lattice of skin does not hinder the T cell more than 75 % coverage does.
+
 ## Deviations that remain open
 
 1. **Full skin does not slow the T cell** (Fig. 11B, F): 0.31 sites/MCS at 100 %
@@ -303,7 +342,8 @@ between repeats, so the cost of the Act model is within that noise.
    paper's tissue code is not published (S1 Code holds the keratocyte demo), and the
    result depends on the connectivity rule, which the paper describes only as keeping
    the Act cells from breaking. None of the four rules tried gives 0.21 while keeping
-   the T cell whole and mobile.
+   the T cell whole and mobile, and neither does the speed measure, the lattice size or
+   skin cells with activity (see the investigation above).
 2. **Scanned fractions** (Fig. 11C, G) are about half the paper's on 500 × 500 and all
    but 1 on 150 × 150; the paper does not give the lattice.
 3. **Collective order** (Fig. 9) reaches 0.8–0.9 instead of about 0.7, and with high

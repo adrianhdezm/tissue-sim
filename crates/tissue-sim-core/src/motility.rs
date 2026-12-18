@@ -50,6 +50,11 @@ pub struct PersistenceConfig {
     /// μ / μ_max after a random restart (`on_stop: random`), in [0, 1].
     #[serde(skip_serializing_if = "is_one")]
     pub restart: f64,
+    /// Whether the displacement over Δt is taken between centres rounded down to whole
+    /// sites (integer mean positions), as a C code that keeps the mean position in
+    /// integers would; α still uses the exact centre. Off by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub whole_site_centres: bool,
 }
 
 /// What a polarity update does for a cell whose displacement is a stop.
@@ -61,6 +66,9 @@ pub enum OnStop {
     Keep,
     /// A new uniformly random polarity, with μ = `restart` · μ_max.
     Random,
+    /// A new uniformly random polarity, with μ from the turning rule
+    /// μ_max·exp(−ρ(1 − cos β)), β the angle between the new and the old polarity.
+    Turn,
 }
 
 impl OnStop {
@@ -90,6 +98,7 @@ impl Default for PersistenceConfig {
             min_displacement: 0.0,
             on_stop: OnStop::Keep,
             restart: 1.0,
+            whole_site_centres: false,
         }
     }
 }

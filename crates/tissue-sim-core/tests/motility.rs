@@ -184,6 +184,35 @@ fn sweep_and_stop_rule_change_the_dynamics() {
     assert!(travel(perm, 60) > 2.0 * travel("  sweep: permutation\n", 60));
 }
 
+/// The readings tested against the paper's Fig. 2A: displacements between whole-site
+/// centres, and a stop that draws a random polarity with μ from the turning rule.
+#[test]
+fn whole_site_centres_and_turn_on_stop_change_the_dynamics_and_resume() {
+    let base = "  sweep: permutation\n  persistence:\n    types: [nst, st]\n    interval_mcs: 5\n";
+    let whole = format!("{base}    whole_site_centres: true\n");
+    let random = format!("{base}    min_displacement: 1.5\n    on_stop: random\n");
+    let turn = format!("{base}    min_displacement: 1.5\n    on_stop: turn\n");
+    let run = |extra: &str| {
+        let mut sim = Simulation::new(project(extra).simulation).unwrap();
+        sim.run(30);
+        sim.verify_invariants().unwrap();
+        sim.state_hash()
+    };
+    assert_ne!(run(base), run(&whole));
+    assert_ne!(run(&random), run(&turn));
+    for extra in [&whole, &turn] {
+        let p = project(extra);
+        assert_eq!(Project::from_yaml(&p.to_yaml()).unwrap(), p);
+        let mut sim = Simulation::new(p.simulation).unwrap();
+        sim.run(12);
+        let bytes = sim.checkpoint().unwrap();
+        sim.run(12);
+        let mut resumed = Simulation::resume(&bytes).unwrap();
+        resumed.run(12);
+        assert_eq!(resumed.state_hash(), sim.state_hash());
+    }
+}
+
 /// Mean distance travelled by the T cells' centres over `mcs` MCS (minimum image).
 fn travel(extra: &str, mcs: u64) -> f64 {
     let mut sim = Simulation::new(project(extra).simulation).unwrap();
@@ -365,6 +394,7 @@ fn projects_round_trip_through_yaml() {
         "min_displacement",
         "on_stop",
         "restart",
+        "whole_site_centres",
     ] {
         assert!(!plain.contains(key), "{key} written although unset");
     }
