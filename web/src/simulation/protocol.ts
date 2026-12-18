@@ -164,6 +164,19 @@ export interface Measurements {
   mean_neighbors: number;
   neighbor_mu2: number;
   fragmented_cells: number;
+  bonds_dark_dark: number;
+  bonds_light_light: number;
+  bonds_dark_light: number;
+  bonds_dark_medium: number;
+  bonds_light_medium: number;
+  bonds_total: number;
+  neighbor_mu3: number;
+  neighbor_mu4: number;
+  interior_cells_moore: number;
+  mean_neighbors_moore: number;
+  neighbor_mu2_moore: number;
+  neighbor_mu3_moore: number;
+  neighbor_mu4_moore: number;
 }
 
 /** Settings that only affect how the worker drives the engine (not saved in projects). */

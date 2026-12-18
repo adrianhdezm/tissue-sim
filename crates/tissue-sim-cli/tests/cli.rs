@@ -102,6 +102,8 @@ fn run_writes_all_outputs_and_figures_can_be_regenerated() {
         "fits.json",
         "measurements_raw.csv",
         "measurements_annealed.csv",
+        "type_correlation_raw.csv",
+        "type_correlation_annealed.csv",
         "figures/snapshots.svg",
         "figures/boundaries_internal.svg",
         "figures/boundaries_edge_raw.svg",
@@ -110,6 +112,17 @@ fn run_writes_all_outputs_and_figures_can_be_regenerated() {
         "snapshots/t00020_raw.json",
     ] {
         assert!(out.join(f).is_file(), "missing {f}");
+    }
+    // One correlation row per measurement row, C(r) within [-1, 1].
+    let corr = std::fs::read_to_string(out.join("type_correlation_annealed.csv")).unwrap();
+    let measured = std::fs::read_to_string(out.join("measurements_annealed.csv")).unwrap();
+    assert_eq!(corr.lines().count(), measured.lines().count());
+    assert!(corr.starts_with("mcs,c_1,c_2,"));
+    for line in corr.lines().skip(1) {
+        for v in line.split(',').skip(1) {
+            let c: f64 = v.parse().unwrap();
+            assert!((-1.0..=1.0).contains(&c), "{line}");
+        }
     }
     let meta = read_json(&out.join("metadata.json"));
     assert_eq!(meta["seed"], 7);

@@ -18,7 +18,10 @@ export function measurement(mcs: number, attempts: number, accepted: number): Me
     boundary_light_medium: 1, boundary_total: 5, fraction_dark_dark: 0.2,
     fraction_light_light: 0.2, fraction_dark_light: 0.2, fraction_dark_medium: 0.2,
     fraction_light_medium: 0.2, aggregate_area: 160, aggregate_perimeter: 2, interior_cells: 0,
-    mean_neighbors: 0, neighbor_mu2: 0, fragmented_cells: 0,
+    mean_neighbors: 0, neighbor_mu2: 0, fragmented_cells: 0, bonds_dark_dark: 3,
+    bonds_light_light: 3, bonds_dark_light: 3, bonds_dark_medium: 3, bonds_light_medium: 3,
+    bonds_total: 15, neighbor_mu3: 0, neighbor_mu4: 0, interior_cells_moore: 0,
+    mean_neighbors_moore: 0, neighbor_mu2_moore: 0, neighbor_mu3_moore: 0, neighbor_mu4_moore: 0,
   };
   return zero;
 }

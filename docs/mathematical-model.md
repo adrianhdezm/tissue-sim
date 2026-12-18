@@ -133,8 +133,11 @@ All of these are **[E]** with respect to the 1992 model. The options added for
 Glazier & Graner, *Phys. Rev. E* **47**, 2128 (1993) are described in §8.
 
 * The von Neumann neighbourhood and non-periodic boundaries, available as options.
-* Extra observables: ⟨n⟩ and μ₂ of interior cells, counts of fragmented cells, and mean
-  area by cell type.
+* Extra observables: ⟨n⟩ and μ₂–μ₄ of interior cells (edge contacts, and with corner
+  contacts as `*_moore`), mismatched-bond counts per type pair (`bonds_*`), counts of
+  fragmented cells, mean area by cell type, and the type–type correlation C(r)
+  (`type_correlation_{raw,annealed}.csv`; definition in
+  `crates/tissue-sim-core/src/correlation.rs`).
 
 ## 8. Options for Glazier & Graner (1993)
 
