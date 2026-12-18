@@ -183,6 +183,11 @@ pub struct SimulationConfig {
     /// exemption for sites where only the losing cell and one other cell meet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub connectivity_strict: bool,
+    /// 3D: refuse only the copies that would really split a cell. Where the local check
+    /// objects, the cell is searched for another path, so cells can open loops and
+    /// untangle. Has no exemption; excludes `connectivity_strict`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub connectivity_exact: bool,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -469,6 +474,7 @@ impl Default for SimulationConfig {
             connectivity: Vec::new(),
             connectivity_penalty: 0.0,
             connectivity_strict: false,
+            connectivity_exact: false,
         }
     }
 }
