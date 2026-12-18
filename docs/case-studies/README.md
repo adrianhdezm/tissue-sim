@@ -101,7 +101,9 @@ become global without the network, and contacts with DCs of the paper's duration
 fluctuations show no periodicity in long series. Table I's J_DC,T is corrected from
 its surface tension. Two deviations remain open: short update times slow the cells
 less than in the paper, and global streams in sparse networks are weaker. The 24
-runs take about 30 min on four cores.
+runs take about 30 min on four cores. An investigation of the open deviations traces
+the low motility at Δt = 20 s to the fitted stop rule and finds no reading of the rules
+that reproduces the paper's jump between 10 and 15 s.
 
 ## Vroomans et al. (2012), chemotaxis of T cells towards dendritic cells
 
@@ -134,4 +136,6 @@ keratocyte-like cells at neutral adhesion (Fig. 9). The authors' published code
 confirms the Act rule and supplied the connectivity rule's exemption. In tissue
 (Fig. 11) persistence and speeds below full coverage match, but full skin does not slow
 the T cell as in the paper, and the scanned fractions depend on a lattice size the
-paper does not give. The run set takes about 6 h on four cores.
+paper does not give. The run set takes about 6 h on four cores. An investigation rules
+out the speed measure, the lattice size and skin cells with activity as causes of the
+missing slowdown.

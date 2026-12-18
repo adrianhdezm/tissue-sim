@@ -182,6 +182,60 @@ cell's centre jumps. Short series sometimes look periodic; over 240 points the
 autocorrelation fades, as the paper predicts for fluctuations caused by obstacles
 rather than by an internal clock.
 
+## Investigation of the open deviations
+
+[`investigate.sh`](investigate.sh) runs six readings of the motility rules at Δt = 5,
+10, 15 and 20 s (seed 1, 25 min after 00:00) and two at a DC target surface of 24 000
+(about 40 min on four cores); [`investigate.py`](investigate.py) draws them next to the
+paper's Fig. 2A and prints the table. Two engine options were added for it:
+`whole_site_centres` (displacements between centres rounded down to whole sites, as a
+code that stores the mean position in integers would) and `on_stop: turn` (after a stop,
+μ follows the paper's turning rule instead of returning to μ_max); see
+[§17.3 of the mathematical model](../../mathematical-model.md#173-persistent-motility-and-stop-signals).
+
+![Fig. 2A investigation](figures/investigate_fig2a.png)
+
+Displacement at 25 min, motility coefficient M (µm²/min) and speed:
+
+| Variant | Δt = 5 s | Δt = 10 s | Δt = 15 s | Δt = 20 s |
+|---|---|---|---|---|
+| paper | 19.5 µm, M 3 | 24 µm, M 4 | 82 µm, M 55 | 108 µm, M 102 |
+| A: the projects: stop below 1.5 µm, restart at μ_max | 20 µm, M 3 (9.4 µm/min) | 60 µm, M 29 (12.5 µm/min) | 82 µm, M 55 (11.7 µm/min) | 96 µm, M 76 (11.2 µm/min) |
+| B: the paper's literal rules: random sweep, no stop rule | 67 µm, M 37 (11.9 µm/min) | 75 µm, M 46 (10.7 µm/min) | 81 µm, M 54 (9.9 µm/min) | 88 µm, M 65 (9.5 µm/min) |
+| C: no stop rule | 72 µm, M 42 (13.8 µm/min) | 83 µm, M 55 (12.2 µm/min) | 94 µm, M 74 (11.4 µm/min) | 102 µm, M 88 (10.9 µm/min) |
+| E: no stop rule, displacements between whole-site centres | 4 µm, M 0 (0.8 µm/min) | 29 µm, M 8 (4.0 µm/min) | 67 µm, M 37 (8.2 µm/min) | 87 µm, M 64 (9.4 µm/min) |
+| F: stop below 1.5 µm, μ from the turning rule | 2 µm, M 0 (1.8 µm/min) | 16 µm, M 3 (3.3 µm/min) | 57 µm, M 28 (7.3 µm/min) | 84 µm, M 59 (9.2 µm/min) |
+| G: whole-site centres, restart at μ_max on a zero displacement | 23 µm, M 4 (8.4 µm/min) | 51 µm, M 21 (9.6 µm/min) | 74 µm, M 45 (9.9 µm/min) | 88 µm, M 65 (10.0 µm/min) |
+
+* **The shortfall at Δt = 20 s comes from the stop rule.** The rule [C] was fitted to
+  Δt = 5 and 15 s. At 20 s it still fires for T cells that were blocked for the whole
+  period and sends them off in a random direction at full μ_max, which shortens their
+  persistence. Without it (C) the default model gives 102 µm and M = 88 (paper 108 and
+  102) at the same speed. But without it, T cells at Δt = 5 and 10 s keep crawling
+  (72 and 83 µm), where the paper's barely move (19.5 and 24 µm).
+* **The paper's literal rules give no jump.** A random sweep without a stop rule (B)
+  rises smoothly from 67 to 88 µm and slows the T cells (9.5 µm/min at 20 s, paper
+  11.0 in its Fig. 4B).
+* **A noise floor in the displacement gives a jump, in the wrong place.** With
+  whole-site centres (E), cells at Δt = 5 s stop (4 µm), cells at 10 s nearly match
+  the paper (29 µm against 24), and motion recovers from 15 s on, but too little
+  (67 and 87 µm against 82 and 108). Taking μ from the turning rule after a stop (F)
+  does the same, more strongly. Restarting at μ_max only when the whole-site
+  displacement is zero (G) undoes the stall at 10 s. Each reading moves the error
+  from one Δt to another.
+* **The model has a single state.** The paper's jump looks like a switch between a
+  stalled and a moving crowd. In a one-off check (an engine modified to start every T
+  cell at μ = 0.05 μ_max, without the stop rule; not in the scripts), cells at Δt = 10
+  and 15 s recovered within minutes (81 and 91 µm at 25 min). There is no stalled state
+  for short update times to fall into, so the jump needs something in the authors'
+  code that the paper does not describe.
+* **The speed-up with large DCs (Fig. 4D–E) is not caused by the stop rule.** At
+  P = 24 000, T cells run at 13.7 µm/min with it and 13.5 without, and the DCs scan 2831
+  and 2794 different T cells per hour (paper 2120).
+
+The projects keep the stop rule: it is the only reading that matches the paper at both
+Δt = 5 and 15 s and the speeds of Fig. 4B, and its cost at Δt = 20 s is now measured.
+
 ## Summary
 
 | Result | Paper | Here | |
@@ -195,4 +249,6 @@ rather than by an internal clock.
 | Velocity fluctuations without periodicity | yes | yes | ✓ |
 
 Open deviations: the jump of motility between Δt = 10 and 15 s (Fig. 2A), a 25% lower
-M at Δt = 20 s, and the T-cell speed-up with DC surface behind Fig. 4D–E.
+M at Δt = 20 s, and the T-cell speed-up with DC surface behind Fig. 4D–E. The
+investigation above traces the second to the fitted stop rule, rules the stop rule out
+for the third, and finds no reading of the rules that gives the first.
