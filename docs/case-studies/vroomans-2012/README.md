@@ -35,7 +35,7 @@ Table 1 energies. Measurements start at 100 MCS, time 00:00.
 |---|---|---|
 | [`vroomans-2012-2d`](../../../projects/vroomans-2012/vroomans-2012-2d.yaml) | every DC secretes; DC-contact desensitization, 15 min (the runner changes μc, the recovery time, removes desensitization or halves the T cells) | 1, 2, 3, 4, S1 |
 | [`vroomans-2012-2d-rare`](../../../projects/vroomans-2012/vroomans-2012-2d-rare.yaml) | only the central DC secretes; 6 h | S3 (2D counterpart of 5C) |
-| [`vroomans-2012-3d-rare`](../../../projects/vroomans-2012/vroomans-2012-3d-rare.yaml), [`-fixed-dc`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-fixed-dc.yaml) | the 3D model, one producing DC; free DCs, or DCs held in place | 5C, 5D |
+| [`vroomans-2012-3d-rare`](../../../projects/vroomans-2012/vroomans-2012-3d-rare.yaml), [`-fixed-dc`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-fixed-dc.yaml), [`-weak-flow`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-weak-flow.yaml) | the 3D model, one producing DC; free DCs, DCs held in place, or a weaker flow of T cells | 5C, 5D |
 
 The runs of [`run.sh`](run.sh) (about 5 h on four cores):
 
@@ -282,6 +282,54 @@ to check against. Its times would need T cells that wander at about 0.35 µm²/m
 92 in 2D. Whether its 3D cells are that slow or the axis has another unit, these runs
 cannot tell.
 
+### A weak flow, with free DCs
+
+**Interim: 8 of 36 hours simulated.** Two things set the strength of the flow (10-min runs
+with one change each, T cells entering per hour; 12 400 unchanged):
+
+| Change | Entries per hour |
+|---|---|
+| 5300 or 4500 T cells | 22 800 or 6900 |
+| persistence on extensions only (μp = 30 or 16) | 5000 or 2000 |
+| persistence on both, μp = 16 or 0 | 5500 or 380 |
+| every adhesion energy doubled; with persistence on extensions only | 4500; 1400 |
+| every adhesion energy halved | 24 400 |
+| copies from face neighbours; Δt = 8 s; entry only at the top | 12 000; 12 300; 12 500 |
+
+*Packing*: a T cell enters small, grows and pushes another one out, so a fuller tissue
+flows faster. *Speed*: the exit rule removes the T cells at the bottom about as fast, per
+cell there, as in 2D, where the flow agrees with the paper, but the cube is only 100 µm
+high. The T cells then stay for hours only if they are slow.
+
+[`vroomans-2012-3d-rare-weak-flow`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-weak-flow.yaml)
+combines three changes. All are departures from the paper's text or from our 2D model:
+
+1. **4500 T cells** [C], where the paper has "close to 5000".
+2. **Persistence on extensions only** [I]. The paper leaves it open, but our 2D model needs
+   persistence on retractions too to reach the paper's speed.
+3. **Every adhesion energy doubled** [C], as if the Hamiltonian counted every pair of sites
+   twice. In 2D this makes the T cells too slow (5.3 against 11 µm/min).
+
+About 170 T cells then enter per hour, a residence time of about 26 h, and the DCs, free and
+with their dendrites, stay near their places: the producing DC is still within 6 µm of the
+middle height after 8 h in all six runs. With 5000 T cells, or without changes 2 and 3, it
+drifts to the exit in some or all of the runs.
+
+![Fig. 5C, D, weak flow](figures/fig5-rare-3d-weak-flow.png)
+
+After 8 h, seed 1, about 1500 T cells tracked per run, 70 % of them still searching:
+
+| μc | 0 | 10 | 30 | 50 | 10, production × 50 | 50, production × 50 |
+|---|---|---|---|---|---|---|
+| found the DC, % of those that found it or left | 23 | 28 | 31 | 29 | 34 | 51 |
+| found the DC, % of all tracked | 6 | 7 | 8 | 7 | 9 | 17 |
+| paper | 16 | 41.5 | 50 | 52 | 41.5 | 52 |
+
+These numbers are not yet comparable with the paper's. T cells that start near the DC find it
+first, so the first row is probably too high. The search times of the right panel are cut off
+at 8 h. [`analyze_3d_weak_flow.py`](analyze_3d_weak_flow.py) redraws both from the runs'
+last checkpoints.
+
 ## Deviations that remain open
 
 1. The gain of unique contacts at small μc is about 20 % smaller than the paper's, and the
@@ -312,6 +360,6 @@ cannot tell.
    In this model, the chemotactic drift of a packed tissue is converted into crowding
    around the DCs rather than into faster motion. The paper's 12.9 µm/min must come from
    a detail it does not describe.
-4. In 3D the flow of T cells is too strong, so free DCs drift to the exit and searches are
+4. In 3D with the published parameters the flow of T cells is too strong, so free DCs drift to the exit and searches are
    10–50 times shorter than in Fig. 5D; fewer than half as many T cells find the DC.
 5. One free factor: the chemokine production is 50× the published value.

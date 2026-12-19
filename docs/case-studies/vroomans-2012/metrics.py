@@ -272,3 +272,40 @@ def _centres_by_type(run, prefix):
         if r["type"].startswith(prefix):
             acc[int(r["id"])].append((float(r["x"]), float(r["y"]), float(r["z"])))
     return {k: np.mean(v, axis=0) for k, v in acc.items()}
+
+
+def fates(run, after=600):
+    """The fate of every T cell that entered more than `after` MCS after 00:00, up to the
+    end of the run or, for an unfinished run, its last checkpoint: arrays, by entry, of
+    the starting distance to the producing DC (µm), the fate (1 found it, 0 left without,
+    -1 still in the tissue) and the search time (h; nan unless found), and the hours of
+    the window."""
+    state = json.load(open(os.path.join(run, "runner.json")))
+    end = state["mcs"]
+    ag = {int(r["id"]): [] for r in _rows(os.path.join(run, "dcs.csv"))
+          if r["type"].startswith("agdc")}
+    for r in _rows(os.path.join(run, "dcs.csv")):
+        if int(r["id"]) in ag and int(r["t"]) <= end:
+            ag[int(r["id"])].append((float(r["x"]), float(r["y"]), float(r["z"])))
+    centre = np.mean([np.mean(v, axis=0) for v in ag.values()], axis=0)
+    first = {}
+    episodes = [(int(r["tcell"]), int(r["dc"]), int(r["start"]))
+                for r in _rows(os.path.join(run, "contacts.csv"))
+                if r["end"] is not None]  # an interrupted run can end in half a line
+    for i, dc, t in episodes + [tuple(e) for e in state["open"]]:
+        if dc in ag and t <= end:
+            first[i] = min(t, first.get(i, t))
+    enter, leave = {}, set()
+    for r in _rows(os.path.join(run, "events.csv")):
+        i, t = int(r["id"]), int(r["t"])
+        if t > end:
+            continue
+        if r["event"] == "exit":
+            leave.add(i)
+        elif t > START + after and i not in enter:
+            enter[i] = (t, np.array([float(r["x"]), float(r["y"]), float(r["z"])]))
+    ids = sorted(enter, key=lambda i: (enter[i][0], i))
+    distance = np.array([np.linalg.norm(enter[i][1] - centre) for i in ids])
+    fate = np.array([1 if i in first else 0 if i in leave else -1 for i in ids])
+    hours = np.array([(first[i] - enter[i][0]) / 3600 if i in first else np.nan for i in ids])
+    return distance, fate, hours, (end - START) / 3600
