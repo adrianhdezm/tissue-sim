@@ -284,7 +284,8 @@ cannot tell.
 
 ### A weak flow, with free DCs
 
-**Interim: 8 of 36 hours simulated.** Two things set the strength of the flow (10-min runs
+**Without chemotaxis this setting reproduces the paper, in hours; chemotaxis helps too
+little.** Two things set the strength of the flow (10-min runs
 with one change each, T cells entering per hour; 12 400 unchanged):
 
 | Change | Entries per hour |
@@ -310,25 +311,37 @@ combines three changes. All are departures from the paper's text or from our 2D 
 3. **Every adhesion energy doubled** [C], as if the Hamiltonian counted every pair of sites
    twice. In 2D this makes the T cells too slow (5.3 against 11 µm/min).
 
-About 170 T cells then enter per hour, a residence time of about 26 h, and the DCs, free and
-with their dendrites, stay near their places: the producing DC is still within 6 µm of the
-middle height after 8 h in all six runs. With 5000 T cells, or without changes 2 and 3, it
-drifts to the exit in some or all of the runs.
+About 170 T cells then enter per hour, a residence time of about 26 h, and free DCs, with
+their dendrites, can stay in place: in five of six runs the producing DC was within 3 µm of
+its starting height after 36 h. In the sixth, with the strongest attraction (μc = 50,
+production × 50), it stayed for 8 h, then moved to the exit within half an hour, and the flow
+doubled. With 5000 T cells, or without changes 2 and 3, producing DCs drifted within 4 h in
+at least one run of each setting we tried.
 
 ![Fig. 5C, D, weak flow](figures/fig5-rare-3d-weak-flow.png)
 
-After 8 h, seed 1, about 1500 T cells tracked per run, 70 % of them still searching:
+36 h simulated, seed 1, the first 1000 T cells that entered from 600 MCS after 00:00 on:
 
 | μc | 0 | 10 | 30 | 50 | 10, production × 50 | 50, production × 50 |
 |---|---|---|---|---|---|---|
-| found the DC, % of those that found it or left | 23 | 28 | 31 | 29 | 34 | 51 |
-| found the DC, % of all tracked | 6 | 7 | 8 | 7 | 9 | 17 |
+| found the DC, % of those that found it or left | 17 | 20 | 20 | 18 | 25 | 47 (DC drifted) |
+| found the DC, % of all 1000 | 13 | 15 | 15 | 14 | 19 | 43 (DC drifted) |
+| still searching, % | 23 | 23 | 23 | 24 | 24 | 9 |
 | paper | 16 | 41.5 | 50 | 52 | 41.5 | 52 |
 
-These numbers are not yet comparable with the paper's. T cells that start near the DC find it
-first, so the first row is probably too high. The search times of the right panel are cut off
-at 8 h. [`analyze_3d_weak_flow.py`](analyze_3d_weak_flow.py) redraws both from the runs'
-last checkpoints.
+* **Random search agrees with the paper**: 17 % (16 %), and the mean search time grows with
+  the starting distance as in Fig. 5D, to 17 h from 45 µm (paper: about 17.5 h). The axis of
+  Fig. 5D is therefore plausible in hours, for T cells this slow.
+* **Chemotaxis at the published production does nothing** measurable (18–20 %).
+* **With 50 times the production** μc = 10 raises the fraction to 25 % (paper: 41.5 %) and
+  shortens the search from 45 µm to 14 h (paper, strong chemotaxis: 11.5 h). The 47 % at
+  μc = 50 is close to the paper's 52 %, but is no match: for most of that run the producing DC
+  sat near the exit, where the T cells pass.
+
+One seed per setting. About a quarter of the T cells were still searching at the end, so the
+first row can still change, and searches longer than 36 h are missing from the right panel.
+[`analyze_3d_weak_flow.py`](analyze_3d_weak_flow.py) makes the figure and
+[data/fig5_rare_3d_weak_flow.csv](data/fig5_rare_3d_weak_flow.csv).
 
 ## Deviations that remain open
 
@@ -361,5 +374,7 @@ last checkpoints.
    around the DCs rather than into faster motion. The paper's 12.9 µm/min must come from
    a detail it does not describe.
 4. In 3D with the published parameters the flow of T cells is too strong, so free DCs drift to the exit and searches are
-   10–50 times shorter than in Fig. 5D; fewer than half as many T cells find the DC.
+   10–50 times shorter than in Fig. 5D; fewer than half as many T cells find the DC. Three
+   departures (4500 T cells, persistence on extensions only, doubled adhesion) bring the
+   random search into agreement, but chemotaxis then helps less than in the paper.
 5. One free factor: the chemokine production is 50× the published value.
