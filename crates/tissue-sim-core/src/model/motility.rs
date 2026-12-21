@@ -226,8 +226,12 @@ pub(crate) struct Polarity {
     pub min_displacement: f64,
     /// Whether a stop draws a random polarity (else polarity and μ are kept).
     pub random_restart: bool,
+    /// Whether a stop's random polarity takes μ from the turning rule (else `restart`).
+    pub turn_on_stop: bool,
     /// μ / μ_max after a random restart.
     pub restart: f64,
+    /// Whether displacements are taken between centres rounded down to whole sites.
+    pub whole_sites: bool,
     /// Unit polarity of each cell (zero until set).
     pub direction: Vec<[f64; 3]>,
     /// μ from the turning rule.
@@ -264,7 +268,7 @@ impl Polarity {
             self.mu[i] = self.max;
             self.propensity[i] = self.max;
             self.stopped[i] = false;
-            self.reference[i] = centre.centre(id).unwrap_or([0.0; 3]);
+            self.reference[i] = self.at(centre.centre(id).unwrap_or([0.0; 3]));
         }
     }
 
@@ -280,7 +284,18 @@ impl Polarity {
         self.mu[i] = self.max;
         self.propensity[i] = self.max;
         self.stopped[i] = false;
-        self.reference[i] = editor.centre().centre(id).unwrap_or([0.0; 3]);
+        self.reference[i] = self.at(editor.centre().centre(id).unwrap_or([0.0; 3]));
+    }
+
+    /// The position a displacement is measured from: the centre, or with `whole_sites`
+    /// the centre rounded down to whole sites.
+    #[inline]
+    fn at(&self, c: [f64; 3]) -> [f64; 3] {
+        if self.whole_sites {
+            c.map(f64::floor)
+        } else {
+            c
+        }
     }
 
     /// New polarity along `d` and μ from the angle between `d` and the old polarity; no
@@ -302,8 +317,13 @@ impl Polarity {
         if n > 0.0 && n >= self.min_displacement {
             self.turn(i, d);
         } else if self.random_restart {
-            self.direction[i] = random_direction(rng, self.grid.three_d);
-            self.mu[i] = self.max * self.restart;
+            let r = random_direction(rng, self.grid.three_d);
+            if self.turn_on_stop {
+                self.turn(i, r);
+            } else {
+                self.direction[i] = r;
+                self.mu[i] = self.max * self.restart;
+            }
         }
     }
 
@@ -323,6 +343,7 @@ impl Polarity {
             let Some(c) = centre.centre(id) else {
                 continue;
             };
+            let c = self.at(c);
             if update {
                 let d = self.grid.difference(c, self.reference[i]);
                 self.update(i, d, rng);

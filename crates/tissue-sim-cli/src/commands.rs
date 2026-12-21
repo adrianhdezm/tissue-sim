@@ -10,6 +10,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tissue_sim_core::analysis::{LogFit, fit_log10, mean_std};
+use tissue_sim_core::correlation;
 use tissue_sim_core::{
     AnalysisConfig, CellType, CellTypes, Initializer, Project, SimulationError, SimulationSnapshot,
 };
@@ -217,6 +218,9 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
     let mut biology = Vec::new();
     let mut field_snapshots: Vec<FieldSnapshot> = Vec::new();
     let mut snapshots: Vec<(u64, SimulationSnapshot, SimulationSnapshot)> = Vec::new();
+    // Type–type correlation, for projects with more than one cell type.
+    let correlate = project.simulation.types().len() > 1;
+    let (mut correlation_raw, mut correlation_annealed) = (Vec::new(), Vec::new());
     let (mut sorting_seconds, mut measurement_seconds) = (0.0, 0.0);
     let end = protocol.simulation_mcs as f64;
     for &t in &times {
@@ -228,6 +232,11 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         let copy = sim.annealed(protocol.annealing_mcs);
         raw.push(sim.measurements());
         annealed.push(copy.measurements());
+        if correlate {
+            let r = correlation::DEFAULT_MAX_DISTANCE;
+            correlation_raw.push((t, correlation::type_correlation(&sim, r)));
+            correlation_annealed.push((t, correlation::type_correlation(&copy, r)));
+        }
         if let Some(m) = sim.morphogenesis() {
             morphogenesis.push(m);
         }
@@ -281,6 +290,19 @@ pub fn run_project(project: &Project, dir: &Path, quiet: bool) -> Result<RunOutc
         .map_err(io_at(dir))?;
     export::write_measurements_csv(&dir.join("measurements_annealed.csv"), &types, &annealed)
         .map_err(io_at(dir))?;
+    if correlate {
+        let n = correlation::distances(
+            project.simulation.geometry().dims(),
+            correlation::DEFAULT_MAX_DISTANCE,
+        );
+        for (name, rows) in [
+            ("type_correlation_raw.csv", &correlation_raw),
+            ("type_correlation_annealed.csv", &correlation_annealed),
+        ] {
+            let path = dir.join(name);
+            export::write_correlation_csv(&path, n, rows).map_err(io_at(&path))?;
+        }
+    }
     if !biology.is_empty() {
         let path = dir.join("biology.csv");
         export::write_biology_csv(&path, &biology).map_err(io_at(&path))?;

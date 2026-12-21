@@ -21,7 +21,7 @@ simulated experiment in the article and whether TissueSim can express it. The
 | Cells | "approximately 40 lattice sites", "approximately N = 1000 cells" | 1024 cells, A = 40 |
 | Initial condition | square aggregate of rectangular cells of one type (J = 2, J(cell, M) = 8), equilibrated 400 MCS at T = 5, λ = 1 (Figs. 4–5); then random typing, the same pattern for every experiment | the same: `equilibration_temperature`, `equilibration_lambda_area` and `equilibration_adhesion_matrix` in every project, so all runs with seed 42 start from one pattern |
 | Measurement | after 2 MCS of T = 0 annealing on the displayed copy | `annealing_mcs: 2` |
-| Observables | total boundary length (mismatched bonds), fractional boundary lengths, ⟨n⟩ and μ₂–μ₄ of bulk cells, type–type correlation | fractional lengths (Crofton estimator), ⟨n⟩ and μ₂ in the CLI; mismatched bonds and μ₃, μ₄ with [`analyze_snapshots.py`](analyze_snapshots.py); no correlation function |
+| Observables | total boundary length (mismatched bonds), fractional boundary lengths, ⟨n⟩ and μ₂–μ₄ of bulk cells, type–type correlation | all in the CLI at every sample time: fractional lengths (Crofton estimator), mismatched bonds (`bonds_*`), ⟨n⟩ and μ₂–μ₄ (`neighbor_mu*`, with corner contacts `*_moore`), and a type–type correlation function C(r) (`type_correlation_*.csv`, our definition) |
 
 ## Inventory
 
@@ -60,9 +60,14 @@ medium nucleation (#14). What remains outside the model or the CLI:
    nucleation" without saying how, or how often a vacancy is proposed. TissueSim
    proposes the medium with a probability p per attempt; p is chosen
    ([reproduction, Sec. 9](reproduction.md#9-vacancy-nucleation-sec-iii-f-3-fig-28)).
-2. **Type–type correlation function** (Figs. 13d, 21b). Not measured; the article does
-   not define it precisely either.
-3. **Total boundary length in the article's units** (Figs. 5a, 8a, 13a, 15c, 16a). The
-   CLI reports a Crofton length; [`analyze_snapshots.py`](analyze_snapshots.py)
-   counts mismatched Moore bonds from the saved snapshots, but only at snapshot times.
-4. **μ₃ and μ₄** (Tables I–III). Computed by `analyze_snapshots.py`, not by the CLI.
+2. **Type–type correlation function** (Figs. 13d, 21b). The article does not define
+   it precisely. The CLI writes C(r), the excess probability that two sites `r` apart
+   in different cells have the same type ([CLI reference](../../cli.md#observables-beyond-the-boundary-lengths)),
+   so curves are comparable in shape, not in value.
+
+The total boundary length in the article's units (mismatched bonds; Figs. 5a, 8a, 13a,
+15c, 16a) and μ₃, μ₄ (Tables I–III) were computed only by
+[`analyze_snapshots.py`](analyze_snapshots.py) until the CLI gained the `bonds_*`,
+`neighbor_mu3`, `neighbor_mu4` and `*_moore` columns. On the snapshots of the
+checkerboard and equilibration runs both give the same values (to 10⁻¹⁴), and the same
+values as the committed [`snapshot_statistics.json`](data/snapshot_statistics.json).

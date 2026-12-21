@@ -5,7 +5,7 @@
         "accepted_after_run": 76381,
         "hash_after_init": "8c016f28dc33c0cc",
         "hash_after_run": "19d77b96f6b2a9b1",
-        "measurements": "253de26f1bfa3a6c"
+        "measurements": "136c01de3f5c6a79"
       },
       "name": "moore-periodic",
       "run_mcs": 20,
@@ -50,7 +50,7 @@
         "accepted_after_run": 6902,
         "hash_after_init": "bff6d5cf19deb983",
         "hash_after_run": "69d7bb5bc8dd50b4",
-        "measurements": "eb9c15350329c344"
+        "measurements": "7fcc4c59ae10495b"
       },
       "name": "morphogenesis",
       "run_mcs": 12,
@@ -150,7 +150,7 @@
         "accepted_after_run": 68597,
         "hash_after_init": "16c0fe53c44abeed",
         "hash_after_run": "392d7cb76ea5608b",
-        "measurements": "914de95e5becc8a0"
+        "measurements": "bdc0e957cf541b3c"
       },
       "name": "von-neumann-non-periodic",
       "run_mcs": 15,
@@ -195,7 +195,7 @@
         "accepted_after_run": 36608,
         "hash_after_init": "e3b9d727745a7ebe",
         "hash_after_run": "33b29eee194c84e8",
-        "measurements": "06efa16dbec2d561"
+        "measurements": "7b12c8b0a293f31a"
       },
       "name": "medium-nucleation",
       "run_mcs": 10,
@@ -241,7 +241,7 @@
         "accepted_after_run": 35028,
         "hash_after_init": "dc85f3c44bc098fa",
         "hash_after_run": "a47817b945354a2c",
-        "measurements": "fa8505383aa06c8a"
+        "measurements": "40822aa7e87022dc"
       },
       "name": "per-type-areas-by-position",
       "run_mcs": 10,
@@ -309,7 +309,7 @@
         "accepted_after_run": 270,
         "hash_after_init": "99bc8542d18c9050",
         "hash_after_run": "714ebc22099bba16",
-        "measurements": "99453d6221b35c40"
+        "measurements": "8abe0053865a0bb2"
       },
       "name": "zero-temperature-region",
       "run_mcs": 8,
@@ -360,7 +360,7 @@
         "accepted_after_run": 17740,
         "hash_after_init": "9ce15d6a2ed17663",
         "hash_after_run": "1074f14d1a255862",
-        "measurements": "4e272529d5a04537"
+        "measurements": "939caf1471f80e33"
       },
       "name": "equilibration-zero",
       "run_mcs": 5,
@@ -405,7 +405,7 @@
         "accepted_after_run": 76381,
         "hash_after_init": "8c016f28dc33c0cc",
         "hash_after_run": "19d77b96f6b2a9b1",
-        "measurements": "253de26f1bfa3a6c"
+        "measurements": "136c01de3f5c6a79"
       },
       "name": "moore-periodic-offset-lookup",
       "run_mcs": 20,
@@ -451,7 +451,7 @@
         "accepted_after_run": 23883,
         "hash_after_init": "86a5fca8ee9751c6",
         "hash_after_run": "47cf88a9c33deea3",
-        "measurements": "ba1c402f4ce09fef"
+        "measurements": "e875fbf5e3b3c345"
       },
       "name": "2d-order4-proposals-order2-mixed-boundaries",
       "run_mcs": 10,
@@ -502,7 +502,7 @@
         "accepted_after_run": 8287,
         "hash_after_init": "c99725a2e90ca5f8",
         "hash_after_run": "f40a677b9ab4a7b5",
-        "measurements": "7388eaedb7489e31"
+        "measurements": "10e68c7955fa8d8f"
       },
       "name": "3d-order3-periodic",
       "run_mcs": 6,
@@ -546,7 +546,7 @@
         "accepted_after_run": 3673,
         "hash_after_init": "ba0afcea963a8370",
         "hash_after_run": "5a1db5195ad264c9",
-        "measurements": "f20108148f456faf"
+        "measurements": "81aefa03308d8cbd"
       },
       "name": "3d-mixed-boundaries-proposals-order1-offsets",
       "run_mcs": 6,
@@ -597,7 +597,7 @@
         "accepted_after_run": 1400,
         "hash_after_init": "b7ab4efa6bfd4737",
         "hash_after_run": "297e11ea043db62a",
-        "measurements": "742dae1e6754cc3c"
+        "measurements": "ab34eae04af1c222"
       },
       "name": "3d-surface-three-types",
       "run_mcs": 5,
@@ -667,7 +667,7 @@
         "accepted_after_run": 4099,
         "hash_after_init": "b2044b72a9d0360d",
         "hash_after_run": "602258398a3df2e9",
-        "measurements": "27a0cdff7c6a13e8"
+        "measurements": "8f75ddffe9a9dd77"
       },
       "name": "3d-morphogenesis-limb",
       "run_mcs": 6,
@@ -810,7 +810,7 @@
         "accepted_after_run": 49350,
         "hash_after_init": "396a8da233b45fab",
         "hash_after_run": "d09e9dbb8c73a525",
-        "measurements": "ebf6f20de3eb3da5"
+        "measurements": "7a9f47c0469b74b8"
       },
       "name": "biology-death",
       "run_mcs": 20,
@@ -888,7 +888,7 @@
         "accepted_after_run": 54695,
         "hash_after_init": "5e6b75491270a7d8",
         "hash_after_run": "bd46a0dd1e17bbda",
-        "measurements": "8feb6701107f072e"
+        "measurements": "b0748b53f064a970"
       },
       "name": "biology-fields",
       "run_mcs": 15,
@@ -982,7 +982,7 @@
         "accepted_after_run": 1463,
         "hash_after_init": "688ff76356519671",
         "hash_after_run": "fcf70830a53f549c",
-        "measurements": "5fc8a02560537d7b"
+        "measurements": "46855d7ce093e191"
       },
       "name": "biology-behaviour",
       "run_mcs": 12,
@@ -1113,7 +1113,7 @@
         "accepted_after_run": 1759,
         "hash_after_init": "e49fe83e29bbddee",
         "hash_after_run": "35cc1e9045c7985a",
-        "measurements": "66aa8e746091f6c1"
+        "measurements": "82c38dc2f1855a63"
       },
       "name": "biology-links-chemotaxis",
       "run_mcs": 12,
@@ -1285,7 +1285,7 @@
         "accepted_after_run": 1613,
         "hash_after_init": "e49fe83e29bbddee",
         "hash_after_run": "0e5b83420645ed07",
-        "measurements": "453992565974df01"
+        "measurements": "67a39f8b73eeeebd"
       },
       "name": "biology-links-compucell3d",
       "run_mcs": 12,
@@ -1458,7 +1458,7 @@
         "accepted_after_run": 12231,
         "hash_after_init": "b2301816fa82e352",
         "hash_after_run": "cce32902922324bb",
-        "measurements": "0edcf45716d5076d"
+        "measurements": "e1f9a226583843a1"
       },
       "name": "motility-beltman",
       "run_mcs": 30,

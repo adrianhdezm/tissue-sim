@@ -343,6 +343,67 @@ first row can still change, and searches longer than 36 h are missing from the r
 [`analyze_3d_weak_flow.py`](analyze_3d_weak_flow.py) makes the figure and
 [data/fig5_rare_3d_weak_flow.csv](data/fig5_rare_3d_weak_flow.csv).
 
+## Investigation of the open deviations
+
+[`investigate.sh`](investigate.sh) runs the readings below (one-hour runs, seed 1, about
+40 min on four cores) and [`investigate.py`](investigate.py) draws them next to the paper
+and the projects:
+
+![Investigation](figures/investigate.png)
+
+| Run | Unique / DC / h | All / DC / h | Contact (s) | Entered / h | Speed (µm/min) |
+|---|---|---|---|---|---|
+| paper: random; no desensitization μc 2; DC contact 15 min μc 2 | 318; 412; 770 | ~1100 (Fig. S1); 3800; 2100 | 44; 17.5; 27 | 3450; 3150; 3250 | 11.0; 12.9; 12.8 |
+| projects (seed 1): no desensitization μc 2; DC contact μc 2 | 428; 733 | 2842; 1539 | 20.2; 25.9 | 2694; 3220 | 10.5; 10.9 |
+| decay per substep: random; nd μc 0.5, 2; DC contact μc 0.5, 1, 2, 2.5 | 281; 295, 330; 298, 321, 351, 363 | 843; 956, 1478; 863–991 | 40.3; 37.3, 28.6; 39.9–35.9 | 3582–3659 | 10.6 |
+| diagonal contacts: random; nd μc 0.5, 2; DC contact μc 0.5, 2 | 287; 328, 434; 436, 734 | 828; 1156, 2650; 987, 1519 | 42.8; 35.9, 23.1; 38.0, 27.6 | 3659; 3158, 2694; 3521, 3077 | |
+| 8, 20, 40 dendrites per DC, random | 278, 310, 348 | 985, 1308, 1573 | 37.4, 39.3, 41.0 | 3783, 3858, 3983 | |
+
+**Where the factor of 50 sits.** The paper's own numbers place it in the T cells'
+response, not in the production. With the published p, d and D, the steady field of one
+DC (c = (pA/2πD)·K₀(r/λ), λ = √(D/d) = 32 µm) falls to 2 units about 40 µm from the DC
+and to 0.5 about 80 µm away, and the field between DCs stays near 0.5. That is the range
+of the thresholds of the gradient-contact mechanism in Fig. S2 (0.5, 1 and 2 units),
+which the paper says set how close to a DC a T cell must come to start sensing. With 50×
+the production the field exceeds 20 units everywhere, and those thresholds would mean
+nothing. Since eq. 3 is linear in c, scaling p and scaling μc give the same runs, so
+every result of this page holds. What changes is the reading: the published
+concentrations are right, and the gradient a T cell responds to is about 50 times the
+eq. 3 difference between two neighbouring sites. The text does not say why (a
+difference over a cell's width, or μc in other units, would both do it), so the factor
+remains fitted.
+
+**The gradient's range.** One natural reading of a factor of 50 is an explicit solver
+that applies the reaction terms once per diffusion substep without multiplying them by
+the substep (50 substeps per MCS). Applied to production alone it is exactly our 50×.
+Applied to production and decay together it shortens the gradient to λ = 4.5 µm (close
+to the paper's 3D value, √(5/0.2) = 5 µm). That keeps the influx at the paper's level
+(3582–3659 per hour at every μc), but it confines the gradient to the immediate
+surroundings of each DC, and chemotaxis then gains far too little (330 unique contacts
+at μc = 2 without desensitization, against the paper's 412; 351 against 770 with DC
+contact). The paper's combination of a large gain with a small loss of influx sits
+between the two ranges, and no single reading of the solver gives both.
+
+**Contacts by diagonal touch.** Counting a contact (and desensitizing) when two cells
+touch at any of the 8 neighbours, rather than at a face, lengthens contacts by 1–3 s,
+lifts unique contacts by up to 5 %, and leaves the influx without desensitization as it
+was (2694 per hour at μc = 2 in both). It is not the missing piece.
+
+**Contacts without chemotaxis.** Even at μc = 0 our DCs make fewer contacts than the
+paper's: 278 unique and 822 in all per DC per hour (seeds 1, 2), against 318 and about
+1100 (Fig. S1). With contacts of similar length (44 s against 41 s), the paper's DCs touch about 40 %
+more T cells at once (13 against 9). The paper does
+not give the number of dendrites (we chose 4, from the 3–5 arms of Fig. 1A; the model it
+cites for its DCs uses 40). More dendrites raise both counts, but not together: 20
+dendrites match the unique contacts (310) and overshoot the total (1308), 8 match the
+ratio of the two but not their level. The paper's long, thin arms (Fig. 1A) are longer
+than ours; the dendrite rules it inherits do not set their length directly.
+
+**Speed.** The T cells do not speed up with chemotaxis in any reading (10.5–10.9 µm/min
+against the paper's 12.8–12.9), nor did they in the earlier checks below.
+
+None of the readings is adopted: the projects are unchanged.
+
 ## Deviations that remain open
 
 1. The gain of unique contacts at small μc is about 20 % smaller than the paper's, and the
@@ -373,8 +434,14 @@ first row can still change, and searches longer than 36 h are missing from the r
    In this model, the chemotactic drift of a packed tissue is converted into crowding
    around the DCs rather than into faster motion. The paper's 12.9 µm/min must come from
    a detail it does not describe.
-4. In 3D with the published parameters the flow of T cells is too strong, so free DCs drift to the exit and searches are
+4. One free factor: the chemokine production is 50× the published value. The paper's
+   Fig. S2 thresholds show that the factor belongs to the T cells' response rather than
+   to the concentrations; for every run here the two are the same (see the
+   investigation above).
+5. Without chemotaxis the DCs make about 25 % fewer contacts than in the paper's
+   Fig. S1 (822 against about 1100 per DC per hour), which the unpublished number of
+   dendrites changes but does not settle.
+6. In 3D with the published parameters the flow of T cells is too strong, so free DCs drift to the exit and searches are
    10–50 times shorter than in Fig. 5D; fewer than half as many T cells find the DC. Three
    departures (4500 T cells, persistence on extensions only, doubled adhesion) bring the
    random search into agreement, but chemotaxis then helps less than in the paper.
-5. One free factor: the chemokine production is 50× the published value.

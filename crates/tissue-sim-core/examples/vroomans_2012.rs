@@ -6,7 +6,7 @@
 //! cargo run --release -p tissue-sim-core --example vroomans_2012 -- \
 //!     PROJECT.yaml OUT_DIR UNTIL_MCS [--start 100] [--seed N] [--chemotaxis MU] \
 //!     [--recovery MCS] [--no-desensitization] [--t-cells N] [--secretion-scale K] \
-//!     [--tracks] \
+//!     [--tracks] [--contacts face|all] \
 //!     [--images 100,3700] [--slice Z] [--checkpoint-every 3600]
 //! ```
 //!
@@ -59,6 +59,8 @@ struct Options {
     images: Vec<u64>,
     slice: Option<usize>,
     checkpoint_every: u64,
+    /// Contacts over every neighbour of the 3×3(×3) box, diagonals included.
+    all_contacts: bool,
 }
 
 fn parse() -> Result<Options, Error> {
@@ -81,11 +83,21 @@ fn parse() -> Result<Options, Error> {
         images: Vec::new(),
         slice: None,
         checkpoint_every: 3600,
+        all_contacts: false,
     };
     let mut i = 3;
     while i < args.len() {
         let flag = args[i].as_str();
         match flag {
+            "--contacts" => {
+                o.all_contacts = match args.get(i + 1).map(String::as_str) {
+                    Some("all") => true,
+                    Some("face") => false,
+                    _ => return Err("--contacts takes face or all".into()),
+                };
+                i += 2;
+                continue;
+            }
             "--tracks" => {
                 o.tracks = true;
                 i += 1;
@@ -166,6 +178,40 @@ impl<'a> View<'a> {
                 p[a] = 0;
             }
             out.push(at(p[0], p[1], p[2]));
+        }
+    }
+
+    /// The neighbours of `s` in the forward half of its 3×3(×3) box (each pair of the
+    /// box neighbourhood once), wrapped along periodic axes.
+    fn forward_all(&self, s: usize, out: &mut Vec<usize>) {
+        out.clear();
+        let [w, h, d] = self.dims;
+        let p0 = [(s % w) as i64, ((s / w) % h) as i64, (s / (w * h)) as i64];
+        let zr: &[i64] = if d > 1 { &[-1, 0, 1] } else { &[0] };
+        for &dz in zr {
+            for dy in -1i64..=1 {
+                for dx in -1i64..=1 {
+                    // forward half: lexicographically positive offsets (dz, dy, dx)
+                    if (dz, dy, dx) <= (0, 0, 0) {
+                        continue;
+                    }
+                    let mut q = [p0[0] + dx, p0[1] + dy, p0[2] + dz];
+                    let mut ok = true;
+                    for (a, qa) in q.iter_mut().enumerate() {
+                        let n = self.dims[a] as i64;
+                        if *qa < 0 || *qa >= n {
+                            if self.periodic[a] {
+                                *qa = qa.rem_euclid(n);
+                            } else {
+                                ok = false;
+                            }
+                        }
+                    }
+                    if ok {
+                        out.push(((q[2] as usize * h) + q[1] as usize) * w + q[0] as usize);
+                    }
+                }
+            }
         }
     }
 
@@ -407,7 +453,11 @@ fn main() -> Result<(), Error> {
             if !a_t && !a_dc {
                 continue;
             }
-            view.forward(s, &mut fwd);
+            if o.all_contacts {
+                view.forward_all(s, &mut fwd);
+            } else {
+                view.forward(s, &mut fwd);
+            }
             for &n in &fwd {
                 let b = view.sites[n];
                 if b == a || b.is_medium() {

@@ -31,6 +31,7 @@ pub mod biology;
 pub mod cell;
 mod checkpoint;
 pub mod config;
+pub mod correlation;
 pub mod error;
 pub mod hamiltonian;
 pub mod initialization;
@@ -64,7 +65,7 @@ pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
 pub use initialization::Initializer;
 pub use lattice::{Geometry, Lattice};
-pub use measurements::Measurements;
+pub use measurements::{Measurements, NeighborStatistics};
 pub use monte_carlo::AttemptOutcome;
 pub use morphogenesis::{
     ActiveZone, ConditionConfig, DensityTrigger, DifferentiationConfig, Division, DomainConfig,

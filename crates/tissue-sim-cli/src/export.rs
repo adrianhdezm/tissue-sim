@@ -28,6 +28,22 @@ pub fn write_measurements_csv(
     fs::write(path, text)
 }
 
+/// Writes the type–type correlation C(r), r = 1..=n, at every sample time
+/// (`mcs,c_1,…,c_n`; see [`tissue_sim_core::correlation`]).
+pub fn write_correlation_csv(path: &Path, n: u32, rows: &[(u64, Vec<f64>)]) -> io::Result<()> {
+    let mut text = tissue_sim_core::correlation::csv_header(n);
+    text.push('\n');
+    for (t, values) in rows {
+        text.push_str(&t.to_string());
+        for v in values {
+            text.push(',');
+            text.push_str(&v.to_string());
+        }
+        text.push('\n');
+    }
+    fs::write(path, text)
+}
+
 /// A numeric CSV table addressed by column name.
 #[derive(Debug, Clone, Default)]
 pub struct Table {

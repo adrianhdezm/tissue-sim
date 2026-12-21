@@ -29,7 +29,18 @@
 //! Periodic pairs follow the configured boundary condition.
 //!
 //! Cell contacts for the neighbour-number statistics use axial pairs only (cells sharing an
-//! edge), so cells touching at a single corner are not neighbours.
+//! edge), so cells touching at a single corner are not neighbours. The `*_moore` columns
+//! repeat the statistics with every pair of the estimator as a contact (8 neighbours in
+//! 2D, 26 in 3D), so cells touching at a corner count too: the convention of the
+//! Glazier & Graner (1993) comparisons.
+//!
+//! # Bond counts
+//!
+//! The `bonds_<a>_<b>` columns count the *mismatched bonds* of each category: unordered
+//! site pairs of the estimator's neighbourhood (8 neighbours in 2D, 26 in 3D) whose sites
+//! belong to different cells, each pair once, without weights. This is the total
+//! boundary length in the units of Glazier & Graner (1993, Figs. 5a, 8a, 13a). The
+//! Crofton `boundary_*` columns are weighted sums of the same pairs.
 //!
 //! # 3D lattices
 //!
@@ -137,8 +148,71 @@ pub struct Measurements {
     /// *Extension.* Cells whose sites form more than one 4-connected component.
     pub fragmented_cells: u32,
 
+    /// Mismatched bonds per category, in [`boundary_categories`] order
+    /// (`bonds_<a>_<b>`; see the module documentation).
+    pub bonds: Vec<u64>,
+    /// Sum of every bond category.
+    pub bonds_total: u64,
+    /// *Extension.* Third central moment μ₃ = ⟨(n − ⟨n⟩)³⟩ over interior cells.
+    pub neighbor_mu3: f64,
+    /// *Extension.* Fourth central moment μ₄ = ⟨(n − ⟨n⟩)⁴⟩ over interior cells.
+    pub neighbor_mu4: f64,
+    /// *Extension.* Neighbour-number statistics with corner contacts
+    /// (`interior_cells_moore`, `mean_neighbors_moore`, `neighbor_mu2_moore`, …).
+    pub moore: NeighborStatistics,
+
     /// Names of the biological cell types, in declaration order.
     types: Vec<String>,
+}
+
+/// Distribution of the number of distinct neighbouring cells over interior cells (cells
+/// with no medium contact).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NeighborStatistics {
+    /// Interior cells.
+    pub cells: u32,
+    /// Mean neighbour number ⟨n⟩.
+    pub mean: f64,
+    /// Central moments μ₂, μ₃, μ₄ of n.
+    pub mu: [f64; 3],
+}
+
+impl NeighborStatistics {
+    /// Statistics of the neighbour numbers `counts`.
+    fn of(counts: &[f64]) -> Self {
+        let len = counts.len() as f64;
+        let mean = ratio(counts.iter().sum(), len);
+        let moment = |k: i32| ratio(counts.iter().map(|n| (n - mean).powi(k)).sum(), len);
+        Self {
+            cells: counts.len() as u32,
+            mean,
+            // μ₂ as a product, as computed before the higher moments were added.
+            mu: [
+                ratio(counts.iter().map(|n| (n - mean) * (n - mean)).sum(), len),
+                moment(3),
+                moment(4),
+            ],
+        }
+    }
+}
+
+/// Neighbour numbers of the active interior cells, given each cell's list of contacts
+/// (sorted and deduplicated in place).
+fn interior_neighbor_counts(sim: &Simulation, contacts: &mut [Vec<u32>]) -> Vec<f64> {
+    let cells = sim.cells();
+    let mut counts = Vec::new();
+    for id in cells.ids() {
+        if !cells.is_active(id) {
+            continue;
+        }
+        let list = &mut contacts[id.index()];
+        list.sort_unstable();
+        list.dedup();
+        if list.first() != Some(&CellId::MEDIUM.get()) {
+            counts.push(list.len() as f64);
+        }
+    }
+    counts
 }
 
 /// The boundary categories of `types`: homotypic pairs in declaration order, heterotypic
@@ -217,6 +291,12 @@ impl Measurements {
         let mut diagonal = [[0u64; CellType::MAX]; CellType::MAX];
         let mut corner = [[0u64; CellType::MAX]; CellType::MAX];
         let mut contacts: Vec<Vec<u32>> = vec![Vec::new(); cells.len()];
+        // Contacts through any pair of the estimator, corners included.
+        let mut moore: Vec<Vec<u32>> = vec![Vec::new(); cells.len()];
+        let mut touch = |ia: CellId, ib: CellId| {
+            moore[ia.index()].push(ib.get());
+            moore[ib.index()].push(ia.get());
+        };
         let tally = |a: usize, b: usize, counts: &mut [[u64; CellType::MAX]; CellType::MAX]| {
             let (ia, ib) = (lattice.get(a), lattice.get(b));
             if ia == ib {
@@ -230,13 +310,18 @@ impl Measurements {
             if let Some((ia, ib)) = tally(a, b, &mut axial) {
                 contacts[ia.index()].push(ib.get());
                 contacts[ib.index()].push(ia.get());
+                touch(ia, ib);
             }
         });
         for_each_pair(&geometry, diagonal_half, |a, b| {
-            tally(a, b, &mut diagonal);
+            if let Some((ia, ib)) = tally(a, b, &mut diagonal) {
+                touch(ia, ib);
+            }
         });
         for_each_pair(&geometry, corner_half, |a, b| {
-            tally(a, b, &mut corner);
+            if let Some((ia, ib)) = tally(a, b, &mut corner) {
+                touch(ia, ib);
+            }
         });
         let length = |a: CellType, b: CellType| {
             let (i, j) = (a.index().min(b.index()), a.index().max(b.index()));
@@ -256,25 +341,17 @@ impl Measurements {
         let perimeter = boundaries[boundaries.len() - n..]
             .iter()
             .fold(0.0, |acc, b| acc + b);
+        let bonds: Vec<u64> = categories
+            .iter()
+            .map(|&(a, b)| {
+                let (i, j) = (a.index().min(b.index()), a.index().max(b.index()));
+                axial[i][j] + diagonal[i][j] + corner[i][j]
+            })
+            .collect();
 
         // Neighbour-number statistics of interior cells.
-        let mut counts = Vec::new();
-        for id in cells.ids() {
-            if !cells.is_active(id) {
-                continue;
-            }
-            let list = &mut contacts[id.index()];
-            list.sort_unstable();
-            list.dedup();
-            if list.first() != Some(&CellId::MEDIUM.get()) {
-                counts.push(list.len() as f64);
-            }
-        }
-        let mean_n = ratio(counts.iter().sum(), counts.len() as f64);
-        let mu2 = ratio(
-            counts.iter().map(|n| (n - mean_n) * (n - mean_n)).sum(),
-            counts.len() as f64,
-        );
+        let stats = NeighborStatistics::of(&interior_neighbor_counts(sim, &mut contacts));
+        let moore = NeighborStatistics::of(&interior_neighbor_counts(sim, &mut moore));
 
         Self {
             mcs: sim.mcs(),
@@ -300,10 +377,15 @@ impl Measurements {
             fractions,
             aggregate_area: lattice.len() as u64 - cells.area(CellId::MEDIUM) as u64,
             aggregate_perimeter: perimeter,
-            interior_cells: counts.len() as u32,
-            mean_neighbors: mean_n,
-            neighbor_mu2: mu2,
+            interior_cells: stats.cells,
+            mean_neighbors: stats.mean,
+            neighbor_mu2: stats.mu[0],
             fragmented_cells: fragmented_cells(sim),
+            bonds_total: bonds.iter().sum(),
+            bonds,
+            neighbor_mu3: stats.mu[1],
+            neighbor_mu4: stats.mu[2],
+            moore,
             types: types.names().to_vec(),
         }
     }
@@ -366,6 +448,21 @@ impl Measurements {
         ] {
             push(c);
         }
+        for p in &pairs {
+            push(&format!("bonds_{p}"));
+        }
+        for c in [
+            "bonds_total",
+            "neighbor_mu3",
+            "neighbor_mu4",
+            "interior_cells_moore",
+            "mean_neighbors_moore",
+            "neighbor_mu2_moore",
+            "neighbor_mu3_moore",
+            "neighbor_mu4_moore",
+        ] {
+            push(c);
+        }
         cols
     }
 
@@ -411,6 +508,17 @@ impl Measurements {
             Real(self.mean_neighbors),
             Real(self.neighbor_mu2),
             Count(self.fragmented_cells as u64),
+        ]);
+        v.extend(self.bonds.iter().map(|&b| Count(b)));
+        v.extend([
+            Count(self.bonds_total),
+            Real(self.neighbor_mu3),
+            Real(self.neighbor_mu4),
+            Count(self.moore.cells as u64),
+            Real(self.moore.mean),
+            Real(self.moore.mu[0]),
+            Real(self.moore.mu[1]),
+            Real(self.moore.mu[2]),
         ]);
         v
     }
@@ -686,6 +794,89 @@ mod tests {
     }
 
     #[test]
+    fn tiling_bonds_and_moore_neighbours() {
+        let m = tiny().measurements();
+        // Square aggregate of side 25: 100 axial and 196 diagonal bonds with the medium.
+        let edge = m.get("bonds_dark_medium").unwrap() + m.get("bonds_light_medium").unwrap();
+        assert_eq!(edge, 296.0);
+        assert_eq!(m.bonds_total, m.bonds.iter().sum::<u64>());
+        // The 4 central cells of the 4×4 grid touch 8 cells each through edges and corners.
+        assert_eq!(m.moore.cells, 4);
+        assert_eq!(m.moore.mean, 8.0);
+        assert_eq!(m.moore.mu, [0.0; 3]);
+        assert_eq!((m.neighbor_mu3, m.neighbor_mu4), (0.0, 0.0));
+    }
+
+    /// Bond counts and neighbour moments by brute force over the 8 neighbours of every
+    /// site of a periodic 2D lattice, as `analyze_snapshots.py` of the Glazier & Graner
+    /// (1993) case study computes them.
+    #[test]
+    fn bonds_and_moments_match_brute_force() {
+        let mut sim = tiny();
+        sim.run(20);
+        let m = sim.measurements();
+        let lattice = sim.lattice();
+        let cells = sim.cells();
+        let (w, h) = (lattice.width() as i64, lattice.height() as i64);
+        let at = |x: i64, y: i64| lattice.at(x.rem_euclid(w) as u32, y.rem_euclid(h) as u32);
+        let mut bonds = std::collections::BTreeMap::<(usize, usize), u64>::new();
+        let mut edge: Vec<std::collections::BTreeSet<u32>> = vec![Default::default(); cells.len()];
+        let mut moore = edge.clone();
+        for y in 0..h {
+            for x in 0..w {
+                for (dx, dy) in [(1, 0), (0, 1), (1, 1), (1, -1)] {
+                    let (a, b) = (at(x, y), at(x + dx, y + dy));
+                    if a == b {
+                        continue;
+                    }
+                    let (ta, tb) = (cells.cell_type(a).index(), cells.cell_type(b).index());
+                    *bonds.entry((ta.min(tb), ta.max(tb))).or_default() += 1;
+                    moore[a.index()].insert(b.get());
+                    moore[b.index()].insert(a.get());
+                    if dx == 0 || dy == 0 {
+                        edge[a.index()].insert(b.get());
+                        edge[b.index()].insert(a.get());
+                    }
+                }
+            }
+        }
+        for (k, &(a, b)) in boundary_categories(&sim.types()).iter().enumerate() {
+            let key = (a.index().min(b.index()), a.index().max(b.index()));
+            assert_eq!(
+                m.bonds[k],
+                bonds.get(&key).copied().unwrap_or(0),
+                "{a:?}–{b:?}"
+            );
+        }
+        let moments = |sets: &[std::collections::BTreeSet<u32>]| {
+            let n: Vec<f64> = cells
+                .ids()
+                .filter(|&id| cells.is_active(id) && !sets[id.index()].contains(&0))
+                .map(|id| sets[id.index()].len() as f64)
+                .collect();
+            let mean = n.iter().sum::<f64>() / n.len() as f64;
+            let mu = |k| n.iter().map(|v| (v - mean).powi(k)).sum::<f64>() / n.len() as f64;
+            (n.len() as u32, mean, [mu(2), mu(3), mu(4)])
+        };
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let (count, mean, mu) = moments(&edge);
+        assert_eq!(count, m.interior_cells);
+        assert!(close(mean, m.mean_neighbors));
+        assert!(close(mu[0], m.neighbor_mu2));
+        assert!(close(mu[1], m.neighbor_mu3) && close(mu[2], m.neighbor_mu4));
+        let (count, mean, mu) = moments(&moore);
+        assert_eq!(count, m.moore.cells);
+        assert!(close(mean, m.moore.mean));
+        assert!(
+            (0..3).all(|k| close(mu[k], m.moore.mu[k])),
+            "{mu:?} {:?}",
+            m.moore.mu
+        );
+        // Something to compare: the moments are not all zero after 20 MCS.
+        assert!(m.moore.mu[0] > 0.0 && m.neighbor_mu4 > 0.0);
+    }
+
+    #[test]
     fn disc_perimeter_is_close_to_euclidean() {
         let mut c = SimulationConfig::default();
         c.width = 120;
@@ -762,7 +953,10 @@ mod tests {
              boundary_dark_dark,boundary_light_light,boundary_dark_light,boundary_dark_medium,\
              boundary_light_medium,boundary_total,fraction_dark_dark,fraction_light_light,\
              fraction_dark_light,fraction_dark_medium,fraction_light_medium,aggregate_area,\
-             aggregate_perimeter,interior_cells,mean_neighbors,neighbor_mu2,fragmented_cells"
+             aggregate_perimeter,interior_cells,mean_neighbors,neighbor_mu2,fragmented_cells,\
+             bonds_dark_dark,bonds_light_light,bonds_dark_light,bonds_dark_medium,\
+             bonds_light_medium,bonds_total,neighbor_mu3,neighbor_mu4,interior_cells_moore,\
+             mean_neighbors_moore,neighbor_mu2_moore,neighbor_mu3_moore,neighbor_mu4_moore"
         );
     }
 
