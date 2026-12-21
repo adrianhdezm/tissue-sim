@@ -57,7 +57,7 @@ The model extends the T-cell–DC model of Beltman et al. (2007; plan
 | explicit diffusion | 50 forward-Euler steps per MCS (D = 0.2 per step) [S] |
 | chemokine scale | the published p gives gradients far too shallow for the published μc; p is multiplied by 50, which rescales μc (see the case study) [C] |
 | persistence strength | μp = 18 instead of 16, for the published speed and motility coefficient [C] |
-| tracked T cells with a single producing DC | the first 1000 that enter after 00:00, followed for 6 h (2D, Fig. S3) [C]; the 3D runs of Fig. 5 are not run (40–50 h search times) |
+| tracked T cells with a single producing DC | the first 1000 that enter after 00:00, followed for 6 h (2D, Fig. S3) [C]; in 3D (Fig. 5C), the first 5000 that enter from 600 MCS after 00:00 |
 
 ## 3. New engine parts
 

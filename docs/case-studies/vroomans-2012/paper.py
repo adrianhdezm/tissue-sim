@@ -46,5 +46,8 @@ RESIDENCE_H = 1.5
 # the 10 runs.
 FOUND_3D = {0: 16, 10: 41.5, 20: 45.5, 30: 50, 40: 51.5, 50: 52}
 FOUND_3D_RANGE = {0: (11, 23), 10: (31, 48), 20: (40, 54), 30: (45, 58), 40: (44, 59), 50: (46, 64)}
-# Fig. 5D: search times reach 40–50 h; mean search time at 40 µm starting distance
-# about 16 h (random) and 11 h (strong chemotaxis).
+# Fig. 5D (3D, one producing DC): mean search time by starting distance (µm), on an axis
+# labelled in hours (0–60); single observations reach 54.
+SEARCH_3D_DISTANCE = [15, 25, 35, 45, 55, 65]
+SEARCH_3D_RANDOM = [0.5, 5, 12.5, 17.5, 15.5, 15.5]
+SEARCH_3D_STRONG = [0.5, 3, 8, 11.5, 12.5, 14]

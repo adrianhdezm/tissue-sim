@@ -35,6 +35,7 @@ Table 1 energies. Measurements start at 100 MCS, time 00:00.
 |---|---|---|
 | [`vroomans-2012-2d`](../../../projects/vroomans-2012/vroomans-2012-2d.yaml) | every DC secretes; DC-contact desensitization, 15 min (the runner changes μc, the recovery time, removes desensitization or halves the T cells) | 1, 2, 3, 4, S1 |
 | [`vroomans-2012-2d-rare`](../../../projects/vroomans-2012/vroomans-2012-2d-rare.yaml) | only the central DC secretes; 6 h | S3 (2D counterpart of 5C) |
+| [`vroomans-2012-3d-rare`](../../../projects/vroomans-2012/vroomans-2012-3d-rare.yaml), [`-fixed-dc`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-fixed-dc.yaml), [`-weak-flow`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-weak-flow.yaml) | the 3D model, one producing DC; free DCs, DCs held in place, or a weaker flow of T cells | 5C, 5D |
 
 The runs of [`run.sh`](run.sh) (about 5 h on four cores):
 
@@ -224,10 +225,123 @@ not shorten the search of the T cells that find the DC: the search time grows wi
 starting distance in the same way with and without chemotaxis (median 0.8–1.0 h at
 every μc).
 
-**Not run: the 3D model (Fig. 5).** The paper's 3D search times reach 40–50 h (Fig. 5D),
-and a 100 µm cube with 5000 T cells runs at about 1 MCS per second here, so one 3D run to
-the fate of its tracked T cells would take two days. The engine blocks work in 3D as in 2D;
-a 3D project is left for a machine with more time.
+## The single producing DC in 3D (Fig. 5C, D)
+
+**A partial reproduction.** Chemotaxis raises the fraction of T cells that find the
+producing DC steeply, as in the paper, but only with 50 times the published chemokine
+production and with the DCs held in place, and at less than half the paper's level.
+
+![Fig. 5C, D](figures/fig5-rare-3d.png)
+
+A 100 µm cube with 5000 T cells (150 µm³), 3000 rods of network, a capsule at the top,
+the exit at the bottom and the paper's 3D parameters. The paper does not give the number
+of DCs; we use 9 [I], the producing one in the centre. T cells that enter from 600 MCS
+after 00:00 on are followed until they touch the producing DC or leave. Fixed DCs, seed 1,
+the first 5000 entrants (1–5 % of them still in the tissue at the end):
+
+| μc | 0 | 10 | 50 | 50, published production |
+|---|---|---|---|---|
+| T cells that find the producing DC (%) | 3.5 | 12.4 | 21.4 | 5.4 |
+| the same, persistence on extensions only | 3.4 | 12.4 | 23.9 | 5.2 |
+| paper (mean of 10 runs of 100 T cells) | 16 | 41.5 | 52 | 52 |
+
+Every run is in [data/fig5_rare_3d.csv](data/fig5_rare_3d.csv);
+[`run-3d.sh`](run-3d.sh) runs them (about 3 h on 12 cores) and
+[`analyze_3d.py`](analyze_3d.py) draws the figure.
+
+**T cells must stay in one piece without locking.** With the local connectivity check
+(`connectivity`, with or without `connectivity_strict`) the T cells grow from their 27 µm³
+blocks into a tangle of strands that can never open a loop; they hardly move, and about
+490 cells that should leave cannot shrink. `connectivity_exact`
+([§19.3](../../mathematical-model.md#193-connectivity)) refuses only real splits, and gives
+compact, moving cells. The few cells still split (2 of 5000 after 600 MCS, none without
+turnover) are cut by the blocks of entering cells.
+
+**The flow to the exit is far too strong.** The paper calls it weak. Here every T cell that
+touches the bottom leaves, as published, and the persistent T cells align with the
+resulting motion: the tissue slides down at about 1.6 µm/min and 13 500–14 000 T cells
+enter per hour, a residence time of about 20 min. It is not an effect of fragments (the
+T cells leave as fast with and without the connectivity constraint) nor of the runner's
+count (the cells vanish at the bottom, as many as the engine reports). With persistence
+on extensions only it is 5200 per hour, about an hour.
+
+**Free DCs are carried away.** In [`vroomans-2012-3d-rare`](../../../projects/vroomans-2012/vroomans-2012-3d-rare.yaml)
+the DCs move and grow dendrites, as in 2D. In 16 of 18 runs the flow took the producing
+DC from the centre to within about 17 µm of the exit, mostly within the first hour, so those
+runs do not measure the search for a central DC (they give 8–12 % without chemotaxis and
+up to 29 % with it). The results above are from
+[`vroomans-2012-3d-rare-fixed-dc`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-fixed-dc.yaml):
+the DCs are static 11 µm blocks [C], without dendrites. The missing arms, which would make
+the DC easier to find, and the strong flow both lower the fraction that finds it; we have
+not separated the two.
+
+**The search times are 10–50 times shorter than the paper's.** From 45 µm away the T cells
+that find the DC without chemotaxis take 20 min on average, or 1.5 h with persistence on
+extensions only; Fig. 5D shows about 17 h. The paper gives no 3D speed or residence time
+to check against. Its times would need T cells that wander at about 0.35 µm²/min, against
+92 in 2D. Whether its 3D cells are that slow or the axis has another unit, these runs
+cannot tell.
+
+### A weak flow, with free DCs
+
+**Without chemotaxis this setting reproduces the paper, in hours; chemotaxis helps too
+little.** Two things set the strength of the flow (10-min runs
+with one change each, T cells entering per hour; 12 400 unchanged):
+
+| Change | Entries per hour |
+|---|---|
+| 5300 or 4500 T cells | 22 800 or 6900 |
+| persistence on extensions only (μp = 30 or 16) | 5000 or 2000 |
+| persistence on both, μp = 16 or 0 | 5500 or 380 |
+| every adhesion energy doubled; with persistence on extensions only | 4500; 1400 |
+| every adhesion energy halved | 24 400 |
+| copies from face neighbours; Δt = 8 s; entry only at the top | 12 000; 12 300; 12 500 |
+
+*Packing*: a T cell enters small, grows and pushes another one out, so a fuller tissue
+flows faster. *Speed*: the exit rule removes the T cells at the bottom about as fast, per
+cell there, as in 2D, where the flow agrees with the paper, but the cube is only 100 µm
+high. The T cells then stay for hours only if they are slow.
+
+[`vroomans-2012-3d-rare-weak-flow`](../../../projects/vroomans-2012/vroomans-2012-3d-rare-weak-flow.yaml)
+combines three changes. All are departures from the paper's text or from our 2D model:
+
+1. **4500 T cells** [C], where the paper has "close to 5000".
+2. **Persistence on extensions only** [I]. The paper leaves it open, but our 2D model needs
+   persistence on retractions too to reach the paper's speed.
+3. **Every adhesion energy doubled** [C], as if the Hamiltonian counted every pair of sites
+   twice. In 2D this makes the T cells too slow (5.3 against 11 µm/min).
+
+About 170 T cells then enter per hour, a residence time of about 26 h, and free DCs, with
+their dendrites, can stay in place: in five of six runs the producing DC was within 3 µm of
+its starting height after 36 h. In the sixth, with the strongest attraction (μc = 50,
+production × 50), it stayed for 8 h, then moved to the exit within half an hour, and the flow
+doubled. With 5000 T cells, or without changes 2 and 3, producing DCs drifted within 4 h in
+at least one run of each setting we tried.
+
+![Fig. 5C, D, weak flow](figures/fig5-rare-3d-weak-flow.png)
+
+36 h simulated, seed 1, the first 1000 T cells that entered from 600 MCS after 00:00 on:
+
+| μc | 0 | 10 | 30 | 50 | 10, production × 50 | 50, production × 50 |
+|---|---|---|---|---|---|---|
+| found the DC, % of those that found it or left | 17 | 20 | 20 | 18 | 25 | 47 (DC drifted) |
+| found the DC, % of all 1000 | 13 | 15 | 15 | 14 | 19 | 43 (DC drifted) |
+| still searching, % | 23 | 23 | 23 | 24 | 24 | 9 |
+| paper | 16 | 41.5 | 50 | 52 | 41.5 | 52 |
+
+* **Random search agrees with the paper**: 17 % (16 %), and the mean search time grows with
+  the starting distance as in Fig. 5D, to 17 h from 45 µm (paper: about 17.5 h). The axis of
+  Fig. 5D is therefore plausible in hours, for T cells this slow.
+* **Chemotaxis at the published production does nothing** measurable (18–20 %).
+* **With 50 times the production** μc = 10 raises the fraction to 25 % (paper: 41.5 %) and
+  shortens the search from 45 µm to 14 h (paper, strong chemotaxis: 11.5 h). The 47 % at
+  μc = 50 is close to the paper's 52 %, but is no match: for most of that run the producing DC
+  sat near the exit, where the T cells pass.
+
+One seed per setting. About a quarter of the T cells were still searching at the end, so the
+first row can still change, and searches longer than 36 h are missing from the right panel.
+[`analyze_3d_weak_flow.py`](analyze_3d_weak_flow.py) makes the figure and
+[data/fig5_rare_3d_weak_flow.csv](data/fig5_rare_3d_weak_flow.csv).
 
 ## Investigation of the open deviations
 
@@ -327,3 +441,7 @@ None of the readings is adopted: the projects are unchanged.
 5. Without chemotaxis the DCs make about 25 % fewer contacts than in the paper's
    Fig. S1 (822 against about 1100 per DC per hour), which the unpublished number of
    dendrites changes but does not settle.
+6. In 3D with the published parameters the flow of T cells is too strong, so free DCs drift to the exit and searches are
+   10–50 times shorter than in Fig. 5D; fewer than half as many T cells find the DC. Three
+   departures (4500 T cells, persistence on extensions only, doubled adhesion) bring the
+   random search into agreement, but chemotaxis then helps less than in the paper.

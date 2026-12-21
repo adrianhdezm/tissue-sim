@@ -5,11 +5,11 @@
 //!
 //! ```text
 //! cargo run --release -p tissue-sim-core --example connectivity_3d -- \
-//!     PROJECT.yaml [every_mcs] [until_mcs] [off|on|strict] [proposal_order]
+//!     PROJECT.yaml [every_mcs] [until_mcs] [off|on|strict|exact] [proposal_order]
 //! ```
 //!
 //! `on` keeps the project's `connectivity` (or constrains every type if it has none),
-//! `off` removes it, `strict` adds `connectivity_strict`. `proposal_order` overrides
+//! `off` removes it, `strict` adds `connectivity_strict`, `exact` `connectivity_exact`. `proposal_order` overrides
 //! `proposal_neighbor_order`.
 
 use std::collections::{HashMap, HashSet};
@@ -93,7 +93,7 @@ fn split(sim: &Simulation, faces: bool, watched: &[bool]) -> u32 {
 fn main() -> Result<(), Error> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let path = args.first().ok_or(
-        "usage: connectivity_3d PROJECT.yaml [every] [until] [off|on|strict] [proposal_order]",
+        "usage: connectivity_3d PROJECT.yaml [every] [until] [off|on|strict|exact] [proposal_order]",
     )?;
     let every: u64 = args.get(1).map_or(Ok(100), |s| s.parse())?;
     let until: u64 = args.get(2).map_or(Ok(1000), |s| s.parse())?;
@@ -115,11 +115,12 @@ fn main() -> Result<(), Error> {
             s.connectivity.clear();
             s.connectivity_penalty = 0.0;
         }
-        "on" | "strict" => {
+        "on" | "strict" | "exact" => {
             if s.connectivity.is_empty() {
                 s.connectivity = s.cell_types.clone();
             }
             s.connectivity_strict = mode == "strict";
+            s.connectivity_exact = mode == "exact";
         }
         other => return Err(format!("unknown mode {other}").into()),
     }
