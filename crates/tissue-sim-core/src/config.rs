@@ -188,6 +188,12 @@ pub struct SimulationConfig {
     /// untangle. Has no exemption; excludes `connectivity_strict`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub connectivity_exact: bool,
+    /// 3D: the local test of Durand & Guesnet (2016) as modified by Belousov et al.
+    /// (2024): only the cell's face neighbours of the site must stay joined inside the
+    /// 3 × 3 × 3 box, and a site with four face neighbours of the cell in one plane is
+    /// kept. No exemption; excludes `connectivity_strict` and `connectivity_exact`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub connectivity_faces: bool,
     /// Poissonian kinetics with action rates per type (Belousov et al. 2024; see
     /// [`crate::kinetics`]). Without it, the Metropolis dynamics.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -483,6 +489,7 @@ impl Default for SimulationConfig {
             connectivity_penalty: 0.0,
             connectivity_strict: false,
             connectivity_exact: false,
+            connectivity_faces: false,
             kinetics: None,
             proliferation: None,
         }

@@ -264,6 +264,38 @@ def fig4():
     SUMMARY.append('\n')
 
 
+# --- The connectivity rule -------------------------------------------------------------
+def connectivity():
+    """The first runs used TissueSim's strict box check (results in strict/); the paper's
+    face test (connectivity_faces) replaced it. Both, against the paper."""
+    pairs = [('strict/main', 'main'), ('strict/fig4b/g0', 'fig4b/g0')]
+    if not all(load(a, 'score') for a, _ in pairs):
+        return
+    fig, ax = plt.subplots(1, 2, figsize=(8, 3))
+    rows = []
+    for k, (old, new, curve, title) in enumerate([
+            ('strict/main', 'main', paper.FIG3C_SIM, 'Growth on (Fig. 3c)'),
+            ('strict/fig4b/g0', 'fig4b/g0', paper.FIG4B['0'], 'Growth off (Fig. 4b, g = 0)')]):
+        c = np.array(curve)
+        ax[k].plot(c[:, 0], c[:, 1], 'k--', label='paper simulation')
+        for name, col, lab in [(old, '#888888', 'strict box check'), (new, '#d62728', 'face test (paper)')]:
+            sim = load(name, 'score')
+            if sim is None:
+                continue
+            m = sim[0] <= 480
+            ax[k].plot(sim[0][m], sim[1][m], color=col, lw=2, label=f'TissueSim, {lab} ({sim[3]} runs)')
+            rows.append((title, lab, [np.interp(x, sim[0], sim[1]) for x in (10, 30, 100, 480)],
+                         rms(curve, sim)))
+        ax[k].set_xlabel('Time (min)'); ax[k].set_ylabel('Sorting score'); ax[k].set_ylim(-0.05, 1.0)
+        ax[k].set_title(title, fontsize=9); ax[k].legend(fontsize=7, loc='lower right')
+    fig.tight_layout(); fig.savefig(os.path.join(FIG, 'connectivity.png')); plt.close(fig)
+    SUMMARY.append('## Connectivity rule\n\n| runs | check | s(10) | s(30) | s(100) | s(480) | RMS vs paper sim |\n'
+                   '|---|---|---|---|---|---|---|\n')
+    for title, lab, v, r in rows:
+        SUMMARY.append(f'| {title} | {lab} | ' + ' | '.join(f'{x:.3f}' for x in v) + f' | {r:.3f} |\n')
+    SUMMARY.append('\n')
+
+
 # --- Fig. S2(b) and the fit of the action rates ---------------------------------------
 def sweep():
     dirs = sorted(glob.glob(os.path.join(RES, 'sweep', '*')))
@@ -310,7 +342,7 @@ def sweep():
     SUMMARY.append('\n')
 
 
-fig2(); fig3(); fig3b(); fig4(); sweep()
+fig2(); fig3(); fig3b(); fig4(); connectivity(); sweep()
 with open(os.path.join(FIG, 'summary.md'), 'w') as h:
     h.write('# Belousov et al. (2024): measured values\n\n' + ''.join(SUMMARY))
 print(''.join(SUMMARY))

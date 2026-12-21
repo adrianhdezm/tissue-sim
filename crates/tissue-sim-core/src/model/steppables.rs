@@ -946,6 +946,29 @@ pub(crate) fn draw_division_volume(p: &crate::kinetics::Proliferation, rng: &mut
     }
 }
 
+/// A division volume for a cell that already has volume `above`: one of the empirical
+/// volumes larger than it, uniformly at random (the largest if none is), or the fixed one.
+pub(crate) fn draw_division_volume_above(
+    p: &crate::kinetics::Proliferation,
+    above: f64,
+    rng: &mut SimRng,
+) -> f64 {
+    let larger = p.division_volumes.iter().filter(|&&v| v > above).count();
+    if p.division_volumes.is_empty() || larger == p.division_volumes.len() {
+        return draw_division_volume(p, rng);
+    }
+    if larger == 0 {
+        return p.division_volumes.iter().copied().fold(f64::MIN, f64::max);
+    }
+    let k = uniform_below(rng, larger as u32) as usize;
+    p.division_volumes
+        .iter()
+        .copied()
+        .filter(|&v| v > above)
+        .nth(k)
+        .expect("k < larger")
+}
+
 /// Grows the target volume of every live cell of the proliferating types, then divides,
 /// in id order, every such cell whose volume has reached its division volume. Both halves
 /// keep the mother's type and take half her target volume; each draws a new division

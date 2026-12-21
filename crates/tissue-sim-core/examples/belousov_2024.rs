@@ -22,7 +22,9 @@
 //! * `timing.txt`: wall time (s).
 //!
 //! `--set` overrides project values after reading it: `alpha.medium`, `alpha.TYPE`,
-//! `volume_rate`, `temperature`, `active_exponent`, `time_step`.
+//! `volume_rate`, `temperature`, `active_exponent`, `time_step`, `connectivity_exact`,
+//! `connectivity_faces`, `connectivity_strict`, `connectivity_off`, `lambda_volume` (both
+//! types).
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -163,6 +165,28 @@ fn sort(args: &[String]) -> Result<(), Error> {
                     .volume_rate = v
             }
             "no_proliferation" => sim_cfg.proliferation = None,
+            "connectivity_exact" => {
+                sim_cfg.connectivity_strict = false;
+                sim_cfg.connectivity_exact = v != 0.0
+            }
+            "connectivity_faces" => {
+                sim_cfg.connectivity_strict = false;
+                sim_cfg.connectivity_faces = v != 0.0
+            }
+            "connectivity_strict" => sim_cfg.connectivity_strict = v != 0.0,
+            "connectivity_off" => {
+                sim_cfg.connectivity_strict = false;
+                sim_cfg.connectivity.clear()
+            }
+            "lambda_volume" => {
+                let vc = sim_cfg
+                    .volume_constraint
+                    .as_mut()
+                    .ok_or("no volume constraint")?;
+                for t in ["epi", "pre"] {
+                    vc.lambda.set(t, v);
+                }
+            }
             k if k.starts_with("alpha.") => kin.action_rates.set(&k[6..], v),
             _ => return Err(format!("unknown --set key {key}").into()),
         }

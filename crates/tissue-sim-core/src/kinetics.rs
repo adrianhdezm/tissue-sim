@@ -28,9 +28,11 @@
 //! A `proliferation` block (needs `volume_constraint`) grows the target volume of each
 //! cell of the listed types by `volume_rate` per MCS until the cell's actual volume
 //! reaches its division volume, then cuts it by a plane (`division_method`). Each cell
-//! draws its division volume when it is born (or at t = 0): the fixed `division_volume`,
-//! or one of the `division_volumes` (the empirical distribution) uniformly at random. Both
-//! halves keep the mother's type and take half her target volume.
+//! draws its division volume when it is born: the fixed `division_volume`, or one of the
+//! `division_volumes` (the empirical distribution) uniformly at random. At t = 0 a cell
+//! draws among the volumes above its own, so that a run started from a grown aggregate
+//! does not divide its larger cells at once. Both halves keep the mother's type and take
+//! half her target volume.
 
 use serde::{Deserialize, Serialize};
 

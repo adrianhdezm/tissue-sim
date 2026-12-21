@@ -14,7 +14,7 @@ BIN = os.path.join(ROOT, 'target', 'release', 'examples', 'belousov_2024')
 PROJ = os.path.join(ROOT, 'projects', 'belousov-2024')
 OUT = os.path.join(ROOT, 'results', 'belousov-2024')
 ICM = os.path.join(PROJ, 'belousov-2024-icm.yaml')
-N_IC = 20                       # initial aggregates, reused cyclically by the seeds
+N_IC = 50                       # initial aggregates, reused cyclically by the seeds
 DT = 0.25                       # min per MCS in the project
 MIN = lambda m: int(round(m / DT))
 
@@ -59,7 +59,7 @@ def alphas(a0, epi, pre):
 
 DELTAS = [-1.9, -1.0, -0.5, 0.5, 1.0, 1.9]
 FAST = 0.4                      # min per MCS for the parameter series (α·Δt ≤ 1)
-SEEDS = range(1, 26)
+SEEDS = range(1, 17)
 
 
 def experiments():
@@ -69,7 +69,7 @@ def experiments():
                        lattice=[0, MIN(480)] if s <= 3 else None) for s in range(1, 51)]
     # The same at Δt = 0.4 min: the kinetics is exact in continuous time, so the time step
     # must not matter (a check), and fewer attempts are thinned (faster).
-    ex['main-dt0.4'] = [sort('main-dt0.4', s, dt=FAST) for s in range(1, 51)]
+    ex['main-dt0.4'] = [sort('main-dt0.4', s, dt=FAST) for s in range(1, 21)]
     # Fig. 4(a): heterogeneity δα = (αPrE − αEPI)/α0 at α0 = 1/min, mean rate 1/min [I],
     # and homogeneous rates 0.2/min
     ex['fig4a'] = [sort(f'fig4a/d{d:+.1f}', s, sets=alphas(1.0, round(1 - d / 2, 3), round(1 + d / 2, 3)), dt=FAST)

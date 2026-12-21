@@ -32,8 +32,8 @@ simulation:
   attempts_per_site_per_mcs: 1
   volume_constraint:
     lambda: {epi: 577.0, pre: 577.0}   # [D] κ/2, κ = 1154 k_B T/µm⁶ (E has κ(V − V̄)²/2)
-  connectivity: [epi, pre]       # [P] cells may not fragment (Durand & Guesnet test) [I]
-  connectivity_strict: true
+  connectivity: [epi, pre]       # [P] cells may not fragment
+  connectivity_faces: true       # [P] the Durand & Guesnet test with the hole fix (SM Fig. S3)
   kinetics:
     time_step: 0.25              # [C] min per MCS; α·Δt ≤ 1 makes the attempts exact
     medium_action_rate: 0.95     # [P] Fig. 3(c): α0, αEPI, αPrE = 0.95, 0.69, 2.12 /min

@@ -671,6 +671,7 @@ impl Model {
             let mut c = act::Connectivity::new(mask(&sim.connectivity), sim.geometry(), &bonds);
             c.strict = sim.connectivity_strict;
             c.exact = sim.connectivity_exact;
+            c.faces = sim.connectivity_faces;
             if sim.connectivity_penalty > 0.0 {
                 terms.push(Term::Connectivity(c, sim.connectivity_penalty));
             } else {
@@ -936,8 +937,17 @@ impl Model {
                     }
                 }
             }
+            // A cell that starts larger than a drawn volume would divide at once: draw
+            // from the volumes above its own, so a run continues the cell cycles of
+            // the aggregate it starts from.
             self.world.division_volume = (0..cells.len())
-                .map(|_| steppables::draw_division_volume(&p, rng))
+                .map(|k| match k {
+                    0 => steppables::draw_division_volume(&p, rng),
+                    _ => {
+                        let area = cells.area(CellId::new(k as u32)) as f64;
+                        steppables::draw_division_volume_above(&p, area, rng)
+                    }
+                })
                 .collect();
         }
         if let Some(linked) = &self.linked {

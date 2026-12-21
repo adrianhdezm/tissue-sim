@@ -116,7 +116,8 @@ and `connectivity` (types whose cells may not be split by a copy; 2D and 3D;
 `connectivity_penalty` makes it a ΔH penalty instead of a refusal, and
 `connectivity_strict: true` drops the exemption for sites where only two cells meet, and
 `connectivity_exact: true`, in 3D, refuses only the copies that would really split the
-cell, so cells can open loops and untangle). A field gains
+cell, so cells can open loops and untangle, and `connectivity_faces: true`, in 3D, is the
+face-neighbour test of Durand & Guesnet as used by Belousov et al. 2024). A field gains
 `initial_slope` (`[s_x, s_y, s_z]`, added to `initial`: a fixed linear gradient when it
 neither diffuses nor decays).
 The Poissonian cellular Potts model of Belousov et al. (2024) adds two more

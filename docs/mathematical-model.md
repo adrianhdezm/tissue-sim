@@ -921,6 +921,19 @@ T cells of the 3D rare-antigen model of Vroomans et al. (2012), which grow from 
 blocks through the gaps of a network, lock into a tangle of strands within minutes. With
 the exact check they round up and crawl.
 
+`connectivity_faces: true` (3D) is the local test of Durand & Guesnet (2016, *Comput.
+Phys. Commun.* **208**, 54) in the form of Belousov et al. (2024, SM Fig. S3) **[P]**. Only the
+cell's face neighbours of s must lie in one face-connected piece of the cell's sites in the
+box; the other sites of the cell in the box (at an edge or a corner of s) do not take part,
+since s never joins them by a face. Four face neighbours that form a ring in one plane
+always refuse: the ring is joined, but the loss of s would open a tunnel through the cell
+(the paper's change to the original test). There is no exemption. With copies from face
+neighbours a face-connected cell stays face-connected, as with `connectivity_strict`, but
+far fewer copies are refused. The strict check refuses every site that has a lone corner of
+the cell in its box; in the packed, cold aggregate of the Belousov ICM (k_BT ≪ J) that
+freezes sorting without growth at a score of 0.15 against the paper's 0.24, and this test
+gives 0.26 (case study).
+
 `connectivity_penalty: P` (default 0) makes the constraint soft: such a copy is not
 refused but adds P to ΔH (the toolkit's `conn_diss`, 1000 in the paper's code). With
 P = 0 it is refused.

@@ -29,7 +29,7 @@ simulation:
   volume_constraint:
     lambda: {cell: 577.0}
   connectivity: [cell]
-  connectivity_strict: true
+  connectivity_faces: true      # [P] the paper's local test (SM Fig. S3)
   kinetics:
     time_step: 0.25
     medium_action_rate: 0.95
