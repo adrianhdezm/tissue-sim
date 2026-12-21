@@ -139,3 +139,23 @@ the T cell as in the paper, and the scanned fractions depend on a lattice size t
 paper does not give. The run set takes about 6 h on four cores. An investigation rules
 out the speed measure, the lattice size and skin cells with activity as causes of the
 missing slowdown.
+
+## Belousov et al. (2024), Poissonian cellular Potts models
+
+[`projects/belousov-2024/`](../../projects/belousov-2024/) models the sorting of epiblast
+and primitive-endoderm cells in a mouse inner cell mass with the paper's Poissonian
+kinetics: every voxel changes at an action rate of its type, time is physical (minutes),
+and the temperature is the real 37 °C. The engine gained the `kinetics` block (action rates,
+the softmax over neighbour values, an active exponent), the `proliferation` block (growth
+and division at measured volumes) and the paper's connectivity test. The
+[case study](belousov-2024/) reproduces the Ising check of Fig. 2, and the sorting score
+and cell aspect ratios of Fig. 3 from 50 runs (RMS 0.024 from the paper's simulation over
+8 h; aspect ratios within 0.03, without fitting). Faster PrE kinetics promote sorting
+(Fig. 4a), and active fluctuations or a high effective temperature complete sorting without
+growth, as in Fig. 4(c) (s(480) within 0.07 of the paper for φ̄ = −4 to −8·10⁴ k_BT and k_BT_e ≥ 10⁴ k_BT).
+Two deviations remain open. Without growth the aggregate freezes at a score of 0.16
+instead of 0.24, so slow growth needs about twice the paper's rate to sort as far. Of the
+readings tested, only the preparation of the initial aggregate, which the paper does not
+detail, moves this plateau much. And the action rates matter less than in the paper:
+with growth, all 60 random rate combinations sort to 0.91–0.96 in 8 h. The run set takes about 5 h on four cores.
+

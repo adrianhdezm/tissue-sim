@@ -193,6 +193,11 @@ pub(crate) struct Connectivity {
     /// 3D: refuse only the copies that really split the cell. Where the check of the box
     /// objects, the cell is searched for a way round the site. No exemption.
     pub exact: bool,
+    /// 3D: the test of Durand & Guesnet (2016) as modified by Belousov et al. (2024):
+    /// only the cell's face neighbours of the site must stay joined inside the box, and
+    /// a site whose four face neighbours in the cell form a ring in one plane is kept
+    /// (its loss would open a tunnel). No exemption.
+    pub faces: bool,
 }
 
 /// The neighbourhood of a connectivity check.
@@ -241,6 +246,62 @@ const BOX_ADJACENT: [u32; 26] = {
     }
     out
 };
+
+/// The positions of [`BOX`] that share a face with the centre.
+const BOX_FACES: u32 = {
+    let mut out = 0u32;
+    let mut i = 0;
+    while i < 26 {
+        let o = BOX[i];
+        if o[0].abs() + o[1].abs() + o[2].abs() == 1 {
+            out |= 1 << i;
+        }
+        i += 1;
+    }
+    out
+};
+
+/// The face-connected piece of `inside` that holds the lowest bit of `from`.
+#[inline]
+fn box_piece(inside: u32, from: u32) -> u32 {
+    let mut piece = from & from.wrapping_neg();
+    let mut frontier = piece;
+    while frontier != 0 {
+        let mut next = 0;
+        let mut f = frontier;
+        while f != 0 {
+            let b = f.trailing_zeros();
+            f &= f - 1;
+            next |= BOX_ADJACENT[b as usize];
+        }
+        frontier = next & inside & !piece;
+        piece |= frontier;
+    }
+    piece
+}
+
+/// The test of Durand & Guesnet (2016) with the change of Belousov et al. (2024, SM
+/// Fig. S3h) on the bits `inside` of the box: the cell's face neighbours of the centre
+/// must lie in one face-connected piece of the cell's sites in the box, and four face
+/// neighbours that form a ring in one plane always refuse.
+#[inline]
+fn faces_joined(inside: u32) -> bool {
+    let need = inside & BOX_FACES;
+    match need.count_ones() {
+        0 | 1 => true,
+        4 => {
+            // A ring in one plane misses exactly one opposite pair of faces; any other
+            // four miss two faces that are not opposite.
+            let missing = BOX_FACES & !need;
+            let a = missing.trailing_zeros() as usize;
+            let b = (31 - missing.leading_zeros()) as usize;
+            let (oa, ob) = (BOX[a], BOX[b]);
+            let opposite = oa[0] == -ob[0] && oa[1] == -ob[1] && oa[2] == -ob[2];
+            !opposite && box_piece(inside, need) & need == need
+        }
+        _ => box_piece(inside, need) & need == need,
+    }
+}
 
 /// Whether the bits of `inside` (positions of [`BOX`]) form at most one face-connected
 /// piece.
@@ -300,6 +361,7 @@ impl Connectivity {
                 local: Local::Box(geometry),
                 strict: false,
                 exact: false,
+                faces: false,
             };
         }
         let order = [
@@ -323,6 +385,7 @@ impl Connectivity {
             local: Local::Ring(ring),
             strict: false,
             exact: false,
+            faces: false,
         }
     }
 
@@ -370,6 +433,9 @@ impl Connectivity {
             if i != NO_NEIGHBOR && sites[i as usize] == old {
                 inside |= 1 << k;
             }
+        }
+        if self.faces {
+            return faces_joined(inside);
         }
         if box_connected(inside) {
             return true;
@@ -820,6 +886,46 @@ protocol:
     }
 
     #[test]
+    fn the_face_test_of_durand_and_guesnet() {
+        let bit = |o: [i32; 3]| 1u32 << BOX.iter().position(|b| *b == o).unwrap();
+        let bits = |os: &[[i32; 3]]| os.iter().fold(0, |m, &o| m | bit(o));
+        assert_eq!(BOX_FACES.count_ones(), 6);
+        // One face neighbour, or none: allowed (an isolated corner does not matter,
+        // which the box check refuses).
+        let lone = bits(&[[1, 0, 0], [-1, 1, 1]]);
+        assert!(faces_joined(lone) && !box_connected(lone));
+        // Two adjacent faces, joined through their edge site, or not.
+        assert!(faces_joined(bits(&[[1, 0, 0], [0, 1, 0], [1, 1, 0]])));
+        assert!(!faces_joined(bits(&[[1, 0, 0], [0, 1, 0]])));
+        // Two opposite faces joined round the side.
+        let round = bits(&[[1, 0, 0], [1, 1, 0], [0, 1, 0], [-1, 1, 0], [-1, 0, 0]]);
+        assert!(faces_joined(round));
+        // Four faces in a ring of the xy plane, edges filled: joined, but refused (Fig. S3h).
+        let ring = bits(&[
+            [1, 0, 0],
+            [0, 1, 0],
+            [-1, 0, 0],
+            [0, -1, 0],
+            [1, 1, 0],
+            [-1, 1, 0],
+            [1, -1, 0],
+            [-1, -1, 0],
+        ]);
+        assert!(box_connected(ring) && !faces_joined(ring));
+        // Four faces not in a ring, joined: allowed (Fig. S3g).
+        let four = bits(&[
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [1, 1, 0],
+            [-1, 1, 0],
+            [0, 1, 1],
+        ]);
+        assert!(faces_joined(four));
+    }
+
+    #[test]
     fn the_box_tables_are_consistent() {
         for (i, adj) in BOX_ADJACENT.iter().enumerate() {
             assert_eq!(adj & (1 << i), 0);
@@ -1068,18 +1174,18 @@ protocol:
             "the unconstrained run should fragment a cell"
         );
 
-        let mut s = sim_with(
-            "  connectivity: [a, b]\n  connectivity_strict: true",
-            40.0,
-            1,
-        );
-        for _ in 0..10 {
-            s.run(10);
-            s.verify_invariants().unwrap();
-            assert_eq!(split(&s, true), 0, "{:?}", pieces(&s, true));
+        // The strict box check and the face test of Durand & Guesnet both keep cells
+        // face-connected.
+        for extra in ["connectivity_strict: true", "connectivity_faces: true"] {
+            let mut s = sim_with(&format!("  connectivity: [a, b]\n  {extra}"), 40.0, 1);
+            for _ in 0..10 {
+                s.run(10);
+                s.verify_invariants().unwrap();
+                assert_eq!(split(&s, true), 0, "{extra}: {:?}", pieces(&s, true));
+            }
+            // Cells still move: the constraint does not freeze them.
+            assert!(pieces(&s, true).len() == 8);
         }
-        // Cells still move: the constraint does not freeze them.
-        assert!(pieces(&s, true).len() == 8);
     }
 
     #[test]
@@ -1093,6 +1199,11 @@ protocol:
         assert!(ok(""));
         assert!(ok("  connectivity: [a]"));
         assert!(ok("  connectivity: [a]\n  connectivity_strict: true"));
+        assert!(ok("  connectivity: [a]\n  connectivity_faces: true"));
+        assert!(!ok("  connectivity_faces: true"));
+        assert!(!ok(
+            "  connectivity: [a]\n  connectivity_strict: true\n  connectivity_faces: true"
+        ));
         assert!(!ok("  connectivity_strict: true"));
         assert!(ok("  connectivity: [a]\n  connectivity_exact: true"));
         assert!(!ok("  connectivity_exact: true"));

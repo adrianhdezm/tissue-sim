@@ -1,0 +1,51 @@
+# TissueSim project: grows the initial inner cell mass of belousov-2024-icm.yaml from a
+# single cell, with the averaged tensions and action rate of SM §3 (Belousov et al.,
+# PRL 2024): γ_medium:cell = (γ_m:EPI + γ_m:PrE)/2, γ_cell:cell the mean of the three
+# cell–cell tensions [I: the SM writes the sum over 2], α_cell = (α_EPI + α_PrE)/2.
+# The runner stops it at 26 cells (the median 25–26 cells of an E3.5 ICM [P]) and assigns
+# fates (60 % PrE [P]). Growth is 4× the physiological rate to save time [C]; the
+# sorting run starts from each cell's actual volume.
+version: 1
+name: belousov-2024-grow
+description: >-
+  A single cell grows and divides into a 26-cell aggregate, the initial condition of the
+  inner-cell-mass sorting project.
+simulation:
+  width: 84
+  height: 84
+  depth: 84
+  boundary_condition: non_periodic
+  neighbor_order: 3
+  proposal_neighbor_order: 1
+  seed: 1
+  temperature: 1.0
+  lambda_area: 0.0
+  cell_types: [cell]
+  target_cell_areas: {cell: 1500}
+  adhesion_matrix:
+    - [0.0, 19600.0]
+    - [19600.0, 19233.0]
+  attempts_per_site_per_mcs: 1
+  volume_constraint:
+    lambda: {cell: 577.0}
+  connectivity: [cell]
+  connectivity_faces: true      # [P] the paper's local test (SM Fig. S3)
+  kinetics:
+    time_step: 0.25
+    medium_action_rate: 0.95
+    action_rates: {cell: 1.405}
+  proliferation:
+    types: [cell]
+    volume_rate: 3.36            # [C] 4 × 0.84
+    division_volumes: [2405, 2425, 2455, 2524, 2992, 3003, 3109, 3117, 3293, 4128]
+    division_method: long_axis
+  initialization:
+    cell_count: 1
+    equilibration_mcs: 0
+    equilibration_cell_type: cell
+protocol:
+  simulation_mcs: 40000
+  annealing_mcs: 0
+  snapshot_mcs: []
+  samples_per_decade: 0
+  sample_interval_mcs: 400

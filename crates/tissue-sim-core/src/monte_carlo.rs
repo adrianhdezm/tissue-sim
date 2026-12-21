@@ -115,6 +115,8 @@ pub(crate) struct Parameters {
     pub lambda_area: f64,
     pub contact: ContactTable,
     pub medium_nucleation_probability: f64,
+    /// Poissonian kinetics (`None`: Metropolis).
+    pub kinetics: Option<crate::kinetics::Kinetics>,
 }
 
 impl Parameters {
@@ -125,6 +127,7 @@ impl Parameters {
             lambda_area: config.core_lambda_area(),
             contact: config.adhesion_matrix.table(),
             medium_nucleation_probability: config.medium_nucleation_probability,
+            kinetics: config.kinetics.as_ref().map(|k| k.resolve(&config.types())),
         }
     }
 }
@@ -313,6 +316,22 @@ impl State {
         let bonds = self.neighbors.bonds().clone();
         let map = self.neighbors.proposal_map().clone();
         let count = self.neighbors.proposal_count() as u32;
+        if params.kinetics.is_some() {
+            return match (&bonds, map.is_empty()) {
+                (Bonds::Table(t), true) => {
+                    self.run_poisson::<C, _, false>(t, &map, count, params, coupling, rng, attempts)
+                }
+                (Bonds::Table(t), false) => {
+                    self.run_poisson::<C, _, true>(t, &map, count, params, coupling, rng, attempts)
+                }
+                (Bonds::Offsets(t), true) => {
+                    self.run_poisson::<C, _, false>(t, &map, count, params, coupling, rng, attempts)
+                }
+                (Bonds::Offsets(t), false) => {
+                    self.run_poisson::<C, _, true>(t, &map, count, params, coupling, rng, attempts)
+                }
+            };
+        }
         if self.occupancy.is_some() || self.lattice.len() >= OCCUPANCY_MIN_SITES {
             if self.occupancy.is_none() {
                 self.occupancy = Some(Self::occupancy_of(&self.lattice));
@@ -369,6 +388,161 @@ impl State {
             }
         }
         (accepted, last)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_poisson<C: Coupling, L: Lookup, const MAPPED: bool>(
+        &mut self,
+        lookup: &L,
+        map: &[u8],
+        proposals: u32,
+        params: &Parameters,
+        coupling: &C,
+        rng: &mut SimRng,
+        attempts: u64,
+    ) -> (u64, AttemptOutcome) {
+        let kinetics = params.kinetics.as_ref().expect("kinetics");
+        let mut buf = [0u32; MAX_NEIGHBORS];
+        let mut accepted = 0;
+        let mut last = AttemptOutcome::SameCell;
+        for _ in 0..attempts {
+            last = self.attempt_poisson::<C, L, MAPPED>(
+                lookup, map, proposals, &mut buf, params, kinetics, coupling, rng,
+            );
+            if last == AttemptOutcome::Accepted {
+                accepted += 1;
+            }
+        }
+        (accepted, last)
+    }
+
+    /// One attempt of the Poissonian kinetics (see [`crate::kinetics`]): a uniformly drawn
+    /// site attempts with probability α(τ)·Δt, then takes one of the distinct values of
+    /// its proposal neighbours, or keeps its own, with the probabilities of eqs. 17–18.
+    ///
+    /// Random numbers: the target; one `u64` for the thinning unless α·Δt = 1; one `u64`
+    /// for the choice when there is at least one candidate.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+    fn attempt_poisson<C: Coupling, L: Lookup, const MAPPED: bool>(
+        &mut self,
+        lookup: &L,
+        map: &[u8],
+        proposals: u32,
+        buf: &mut [u32; MAX_NEIGHBORS],
+        params: &Parameters,
+        kinetics: &crate::kinetics::Kinetics,
+        coupling: &C,
+        rng: &mut SimRng,
+    ) -> AttemptOutcome {
+        let target = uniform_below(rng, self.lattice.len() as u32) as usize;
+        let old = self.lattice.get(target);
+        let t_old = self.cells.cell_type(old).index();
+        let p = kinetics.attempt[t_old];
+        if p < 1.0 && uniform_unit(rng) >= p {
+            return AttemptOutcome::SameCell;
+        }
+        // Distinct candidate values among the proposal neighbours, with one source each.
+        let mut values = [CellId::MEDIUM; MAX_NEIGHBORS];
+        let mut sources = [0usize; MAX_NEIGHBORS];
+        let mut n = 0;
+        for d in 0..proposals as usize {
+            let k = if MAPPED { map[d] as usize } else { d };
+            let source = lookup.one(target, k);
+            if source == NO_NEIGHBOR {
+                continue;
+            }
+            let v = self.lattice.get(source as usize);
+            if v == old || values[..n].contains(&v) {
+                continue;
+            }
+            values[n] = v;
+            sources[n] = source as usize;
+            n += 1;
+        }
+        if n == 0 {
+            return AttemptOutcome::SameCell;
+        }
+        let around = lookup.around(target, buf);
+        let mut log_w = [f64::NEG_INFINITY; MAX_NEIGHBORS];
+        let mut any = false;
+        for m in 0..n {
+            let new = values[m];
+            if C::ACTIVE && !coupling.allows(self, target, old, new) {
+                continue;
+            }
+            let mut delta = adhesion_delta_over(
+                &self.lattice,
+                &self.cells,
+                around,
+                &params.contact,
+                old,
+                new,
+            ) + area_delta(&self.cells, params.lambda_area, old, new);
+            let temperature = if C::ACTIVE {
+                delta += coupling.delta(self, target, sources[m], around, old, new);
+                coupling.temperature(self, old, new, params.temperature)
+            } else {
+                params.temperature
+            };
+            let boltzmann = if temperature > 0.0 {
+                -delta / temperature
+            } else if delta < -ZERO_ENERGY_TOLERANCE {
+                f64::INFINITY
+            } else if delta > ZERO_ENERGY_TOLERANCE {
+                f64::NEG_INFINITY
+            } else {
+                0.0
+            };
+            let t_new = self.cells.cell_type(new).index();
+            log_w[m] =
+                kinetics.log_rate[t_new] - kinetics.log_rate[t_old] + boltzmann + kinetics.phi;
+            any = true;
+        }
+        if !any {
+            return AttemptOutcome::OutsideDomain;
+        }
+        // Softmax over "keep" (log-weight 0) and the candidates, shifted by the maximum.
+        let top = log_w[..n].iter().copied().fold(0.0f64, f64::max);
+        let weight = |l: f64| {
+            if top == f64::INFINITY {
+                if l == f64::INFINITY { 1.0 } else { 0.0 }
+            } else {
+                libm::exp(l - top)
+            }
+        };
+        let keep = weight(0.0);
+        let mut total = keep;
+        let mut w = [0.0f64; MAX_NEIGHBORS];
+        for m in 0..n {
+            w[m] = weight(log_w[m]);
+            total += w[m];
+        }
+        let mut u = uniform_unit(rng) * total;
+        if u < keep {
+            return AttemptOutcome::Rejected;
+        }
+        u -= keep;
+        let mut chosen = None;
+        for m in 0..n {
+            if w[m] > 0.0 {
+                chosen = Some(m);
+                if u < w[m] {
+                    break;
+                }
+                u -= w[m];
+            }
+        }
+        let Some(m) = chosen else {
+            return AttemptOutcome::Rejected;
+        };
+        let new = values[m];
+        if C::ACTIVE && !self.trackers.is_empty() {
+            self.trackers
+                .on_copy(&self.lattice, &self.cells, target, around, old, new);
+        }
+        self.apply_copy(target, new);
+        AttemptOutcome::Accepted
     }
 
     /// One attempt (see the module documentation).

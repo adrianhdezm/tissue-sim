@@ -921,6 +921,17 @@ T cells of the 3D rare-antigen model of Vroomans et al. (2012), which grow from 
 blocks through the gaps of a network, lock into a tangle of strands within minutes. With
 the exact check they round up and crawl.
 
+`connectivity_faces: true` (3D) is the local test of Durand & Guesnet (2016, *Comput.
+Phys. Commun.* **208**, 54) in the form of Belousov et al. (2024, SM Fig. S3) **[P]**. Only the
+cell's face neighbours of s must lie in one face-connected piece of the cell's sites in the
+box; the other sites of the cell in the box (at an edge or a corner of s) do not take part,
+since s never joins them by a face. Four face neighbours that form a ring in one plane
+always refuse: the ring is joined, but the loss of s would open a tunnel through the cell
+(the paper's change to the original test). There is no exemption. With copies from face
+neighbours a face-connected cell stays face-connected, as with `connectivity_strict`, and
+fewer copies are refused: a lone edge or corner site of the cell in the box does not
+matter. In the Belousov ICM the two give the same sorting (case study).
+
 `connectivity_penalty: P` (default 0) makes the constraint soft: such a copy is not
 refused but adds P to ΔH (the toolkit's `conn_diss`, 1000 in the paper's code). With
 P = 0 it is refused.
@@ -931,3 +942,75 @@ A field's `initial_slope: [s_x, s_y, s_z]` adds s_x·x + s_y·y + s_z·z to its 
 With no diffusion, decay or source the field stays as it starts: the paper's chemokine
 C(x, y) = y/3 on a 100 × 300 lattice **[P]**.
 
+
+## 20. Poissonian kinetics and proliferation (Belousov et al. 2024)
+
+R. Belousov, S. Savino, P. Moghe, T. Hiiragi, L. Rondoni & A. Erzberger, *Phys. Rev.
+Lett.* **132**, 248401 (2024) replace the Metropolis dynamics with a Poissonian process
+that has a physical time and transport coefficients. Code: `crates/tissue-sim-core/src/kinetics.rs`;
+case study: [belousov-2024](case-studies/belousov-2024/).
+
+### 20.1 Action rates and transition probabilities
+
+`kinetics: {time_step: Δt, medium_action_rate: α_M, action_rates: {τ: α_τ}, active_exponent: φ}`
+**[E]**. Every site attempts a change at the Poissonian rate α(τ) of the type τ that
+occupies it **[P]**. When site i, of value σ, attempts, its candidate values σ⁽ᵐ⁾ are the
+distinct values ≠ σ among its proposal neighbours **[P]** (the 6 von Neumann
+neighbours with `proposal_neighbor_order: 1`; that the candidates are distinct values,
+not neighbour sites, is our reading **[I]**: it is what makes two-valued sites obey
+detailed balance). It takes σ⁽ᵐ⁾ with probability (eqs. 17–18)
+
+```
+p(σ → σ⁽ᵐ⁾) = w_m / (1 + Σ_n w_n),      w_m = α(σ⁽ᵐ⁾)/α(σ) · exp(−ΔH_m/T + φ),
+```
+
+and keeps σ with probability 1/(1 + Σ_n w_n). ΔH_m is the full local energy change of
+the copy (core terms and every extension term). A candidate that a constraint refuses
+(connectivity, a frozen cell, …) is not offered **[I]**. φ is the active exponent of
+eq. 20, the same for every non-trivial change; the paper reports it as an energy φ̄ in
+units of k_BT with negative values promoting changes, which we read as φ = −φ̄/k_BT **[I]**.
+At T = 0, exp(−ΔH/T) is +∞, 1 or 0 for ΔH < 0, = 0, > 0, and the infinite weights share
+the probability equally.
+
+Between two values, the rates satisfy k(σ→σ′)/k(σ′→σ) = exp(−ΔH/T) whatever the action
+rates **[D]** (eq. 3). The test `kinetics::tests::action_rates_do_not_change_the_equilibrium`
+checks that a cell in the medium has the same mean energy for homogeneous and
+heterogeneous rates. (The Metropolis dynamics of §4 does not quite sample exp(−H/T): its
+source is a random neighbour, so a value is proposed in proportion to its count around
+the site, which differs between a move and its reverse; the same test case gives a mean
+energy 0.3 % lower.)
+
+### 20.2 Time
+
+One MCS is the time step Δt and holds one attempt per site (`attempts_per_site_per_mcs:
+1`). The target site is drawn uniformly and attempts with probability α(τ)·Δt
+(thinning; α·Δt ≤ 1 is enforced). Each site therefore attempts at rate α(τ) exactly:
+this is the uniformised continuous-time process, not a τ-leap, and Δt only sets how
+often the steppables (growth) run **[D]**. The paper uses a τ-leap with Δt = 0.1 min,
+which approximates the same process. Random numbers per attempt: the target, one `u64`
+for the thinning (unless α·Δt = 1), one `u64` for the choice when there is a candidate.
+
+### 20.3 Proliferation
+
+`proliferation: {types, volume_rate, division_volume | division_volumes,
+targets_from_volume, continue_cycles, division_method}` (needs `volume_constraint`) **[E]**. Every MCS, the
+real target volume V̄ of each live cell of the listed types grows by `volume_rate`
+**[P]**; a cell whose volume V has reached its division volume Ṽ is cut by a plane
+(`long_axis`: through the centroid, normal to the major axis of the gyration tensor
+**[P]**). Each cell draws Ṽ when it is born, or at t = 0: the fixed `division_volume`, or
+one of `division_volumes` uniformly at random (an empirical distribution) **[P]**. Both
+halves keep the mother's type and take half her target volume **[I]**. With
+`targets_from_volume: true` every cell starts with V̄ = V, so that an aggregate grown in
+an earlier run keeps its cells' sizes **[E]**; with `continue_cycles: true` each cell draws
+its Ṽ at t = 0 among the `division_volumes` above its V (the largest if none is), so that
+cells already larger than a fresh draw do not all divide at once **[E]**. The step runs after the attempts of each
+MCS; it is checkpointed with the per-cell Ṽ.
+
+### 20.4 Observables
+
+`kinetics::sorting_score(lattice, cells, inner, outer)` is the paper's score
+s = (N_out N_in)⁻¹ Σ_i Σ_j sign(r_out,j − r_in,i), with r the distance of a cell's
+centroid from the mean of the centroids **[P, I]** (the paper says "their common
+geometric center"). `kinetics::cell_shapes` gives every cell's centroid and the
+eigenvalues λ₁ ≥ λ₂ ≥ λ₃ of its gyration tensor; the aspect ratio of Fig. 3(d) is read as
+√(λ₃/λ₁) **[I]**.

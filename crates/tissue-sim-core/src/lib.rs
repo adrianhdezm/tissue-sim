@@ -35,6 +35,7 @@ pub mod correlation;
 pub mod error;
 pub mod hamiltonian;
 pub mod initialization;
+pub mod kinetics;
 pub mod lattice;
 pub mod measurements;
 pub(crate) mod model;
@@ -64,6 +65,7 @@ pub use config::{
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
 pub use initialization::Initializer;
+pub use kinetics::{CellShape, KineticsConfig, ProliferationConfig, cell_shapes, sorting_score};
 pub use lattice::{Geometry, Lattice};
 pub use measurements::{Measurements, NeighborStatistics};
 pub use monte_carlo::AttemptOutcome;
