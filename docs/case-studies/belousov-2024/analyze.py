@@ -27,9 +27,10 @@ plt.rcParams.update({'font.size': 9, 'axes.spines.top': False, 'axes.spines.righ
                      'legend.frameon': False, 'figure.dpi': 150})
 
 
-def load(name, col, dt=DT):
+def load(name, col, dt=DT, gain=False):
     """Mean, standard error and count of column `col` over the seeds of a run set, on
-    the sample times of the first seed (min)."""
+    the sample times of the first seed (min). With `gain`, each run's value at t = 0 is
+    subtracted first."""
     runs = []
     for f in sorted(glob.glob(os.path.join(RES, name, 'seed*', 'series.csv'))):
         if not os.path.exists(os.path.join(os.path.dirname(f), 'timing.txt')):
@@ -42,6 +43,8 @@ def load(name, col, dt=DT):
     n = min(len(r[0]) for r in runs)
     t = np.array(runs[0][0][:n])
     y = np.array([r[1][:n] for r in runs])
+    if gain:
+        y = y - y[:, :1]
     return t, np.nanmean(y, 0), np.nanstd(y, 0) / np.sqrt(len(runs)), len(runs)
 
 
@@ -264,36 +267,38 @@ def fig4():
     SUMMARY.append('\n')
 
 
-# --- The connectivity rule -------------------------------------------------------------
-def connectivity():
-    """The first runs used TissueSim's strict box check (results in strict/); the paper's
-    face test (connectivity_faces) replaced it. Both, against the paper."""
-    pairs = [('strict/main', 'main'), ('strict/fig4b/g0', 'fig4b/g0')]
-    if not all(load(a, 'score') for a, _ in pairs):
+# --- The plateau without growth: readings tested -----------------------------------------
+PLATEAU = [('plateau/faces-continue', 'as used: paper connectivity test, cycles continued', '#d62728'),
+           ('plateau/strict-continue', 'strict box connectivity check', '#888888'),
+           ('plateau/faces-fresh', 'division volumes drawn afresh at t = 0', '#ff9f1c'),
+           ('plateau/lambda1154', 'λ = κ instead of κ/2', '#2a9d8f'),
+           ('plateau/ic1x-faces', 'aggregate grown at 1× rate (4× used)', '#6a4c93'),
+           ('plateau/ic16x-faces', 'aggregate grown at 16× rate', '#1d3557')]
+
+
+def plateau():
+    """Growth off, 200 min, fates drawn afresh per seed (independent runs); the score
+    gained since t = 0 for each reading, against the paper's g = 0 curve of Fig. 4(b)."""
+    if load(PLATEAU[0][0], 'score', gain=True) is None:
         return
-    fig, ax = plt.subplots(1, 2, figsize=(8, 3))
-    rows = []
-    for k, (old, new, curve, title) in enumerate([
-            ('strict/main', 'main', paper.FIG3C_SIM, 'Growth on (Fig. 3c)'),
-            ('strict/fig4b/g0', 'fig4b/g0', paper.FIG4B['0'], 'Growth off (Fig. 4b, g = 0)')]):
-        c = np.array(curve)
-        ax[k].plot(c[:, 0], c[:, 1], 'k--', label='paper simulation')
-        for name, col, lab in [(old, '#888888', 'strict box check'), (new, '#d62728', 'face test (paper)')]:
-            sim = load(name, 'score')
-            if sim is None:
-                continue
-            m = sim[0] <= 480
-            ax[k].plot(sim[0][m], sim[1][m], color=col, lw=2, label=f'TissueSim, {lab} ({sim[3]} runs)')
-            rows.append((title, lab, [np.interp(x, sim[0], sim[1]) for x in (10, 30, 100, 480)],
-                         rms(curve, sim)))
-        ax[k].set_xlabel('Time (min)'); ax[k].set_ylabel('Sorting score'); ax[k].set_ylim(-0.05, 1.0)
-        ax[k].set_title(title, fontsize=9); ax[k].legend(fontsize=7, loc='lower right')
-    fig.tight_layout(); fig.savefig(os.path.join(FIG, 'connectivity.png')); plt.close(fig)
-    SUMMARY.append('## Connectivity rule\n\n| runs | check | s(10) | s(30) | s(100) | s(480) | RMS vs paper sim |\n'
-                   '|---|---|---|---|---|---|---|\n')
-    for title, lab, v, r in rows:
-        SUMMARY.append(f'| {title} | {lab} | ' + ' | '.join(f'{x:.3f}' for x in v) + f' | {r:.3f} |\n')
-    SUMMARY.append('\n')
+    fig, ax = plt.subplots(figsize=(5, 3.2))
+    p = np.array(paper.FIG4B['0'])
+    m = p[:, 0] <= 200
+    ax.plot(p[m, 0], p[m, 1], 'k--', label='paper, g = 0 (Fig. 4b)')
+    SUMMARY.append('## No growth: the frozen plateau\n\n| reading | runs | gain at 30 min | gain at 200 min |\n|---|---|---|---|\n')
+    for name, lab, c in PLATEAU:
+        g = load(name, 'score', gain=True)
+        if g is None:
+            continue
+        ax.plot(g[0], g[1], color=c, lw=2 if c == '#d62728' else 1.2, label=f'{lab} ({g[3]})')
+        ax.fill_between(g[0], g[1] - g[2], g[1] + g[2], color=c, alpha=0.15)
+        SUMMARY.append(f'| {lab} | {g[3]} | {np.interp(30, g[0], g[1]):.3f} | '
+                       f'{g[1][-1]:.3f} ± {g[2][-1]:.3f} |\n')
+    SUMMARY.append(f'| paper | – | {at(paper.FIG4B["0"], 30):.3f} | {at(paper.FIG4B["0"], 200):.3f} |\n\n')
+    ax.set_xlabel('Time (min)'); ax.set_ylabel('Score gained, s(t) − s(0)'); ax.set_ylim(0, 0.3)
+    ax.set_title('Growth off: where the aggregate freezes', fontsize=9)
+    ax.legend(fontsize=6, loc='lower right')
+    fig.tight_layout(); fig.savefig(os.path.join(FIG, 'plateau-g0.png')); plt.close(fig)
 
 
 # --- Fig. S2(b) and the fit of the action rates ---------------------------------------
@@ -342,7 +347,7 @@ def sweep():
     SUMMARY.append('\n')
 
 
-fig2(); fig3(); fig3b(); fig4(); connectivity(); sweep()
+fig2(); fig3(); fig3b(); fig4(); plateau(); sweep()
 with open(os.path.join(FIG, 'summary.md'), 'w') as h:
     h.write('# Belousov et al. (2024): measured values\n\n' + ''.join(SUMMARY))
 print(''.join(SUMMARY))

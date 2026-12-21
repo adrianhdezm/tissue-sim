@@ -937,12 +937,11 @@ impl Model {
                     }
                 }
             }
-            // A cell that starts larger than a drawn volume would divide at once: draw
-            // from the volumes above its own, so a run continues the cell cycles of
-            // the aggregate it starts from.
+            // With `continue_cycles`, a cell draws among the volumes above its own, so
+            // a run continues the cell cycles of the aggregate it starts from.
             self.world.division_volume = (0..cells.len())
                 .map(|k| match k {
-                    0 => steppables::draw_division_volume(&p, rng),
+                    _ if k == 0 || !p.continue_cycles => steppables::draw_division_volume(&p, rng),
                     _ => {
                         let area = cells.area(CellId::new(k as u32)) as f64;
                         steppables::draw_division_volume_above(&p, area, rng)

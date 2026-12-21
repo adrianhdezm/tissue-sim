@@ -45,6 +45,7 @@ simulation:
                                  # [P] the 10 mitotic volumes of SM Fig. S2(a) (µm³), each
                                  # cell draws one at birth
     targets_from_volume: true    # [I] the grown aggregate keeps its cells' sizes
+    continue_cycles: true        # [I] each cell draws a division volume above its own at t = 0
     division_method: long_axis   # [P] cut normal to the major axis of the gyration tensor
   initialization:
     cell_count: 26

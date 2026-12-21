@@ -5,12 +5,15 @@
 //! ```text
 //! # 1. Grow an aggregate of N cells from one cell; assign fates; write a PIF file
 //! cargo run --release -p tissue-sim-core --example belousov_2024 -- \
-//!     grow GROW.yaml OUT.pif --seed 1 --cells 26 --fraction 0.6 --types epi,pre
+//!     grow GROW.yaml OUT.pif --seed 1 --cells 26 --fraction 0.6 --types epi,pre [--set ...]
 //! # 2. Sort: run PROJECT from the PIF file and record every --sample MCS
 //! cargo run --release -p tissue-sim-core --example belousov_2024 -- \
-//!     sort PROJECT.yaml IC.pif OUT_DIR --seed 1 [--sample 20] [--until MCS] \
+//!     sort PROJECT.yaml IC.pif OUT_DIR --seed 1 [--sample 20] [--until MCS] [--refate 0.6] \
 //!     [--set key=value ...] [--lattice 0,1920]
 //! ```
+//!
+//! `--refate F` draws the fates afresh from the seed (a fraction F of `pre`), so that seeds
+//! sharing an aggregate are independent samples.
 //!
 //! `sort` writes in OUT_DIR:
 //!
@@ -23,7 +26,7 @@
 //!
 //! `--set` overrides project values after reading it: `alpha.medium`, `alpha.TYPE`,
 //! `volume_rate`, `temperature`, `active_exponent`, `time_step`, `connectivity_exact`,
-//! `connectivity_faces`, `connectivity_strict`, `connectivity_off`, `lambda_volume` (both
+//! `connectivity_faces`, `continue_cycles`, `connectivity_strict`, `connectivity_off`, `lambda_volume` (both
 //! types).
 
 use std::fs::{self, File};
@@ -78,7 +81,8 @@ fn grow(args: &[String]) -> Result<(), Error> {
         .unwrap_or("epi,pre")
         .split(',')
         .collect();
-    let project = load(path, seed)?;
+    let mut project = load(path, seed)?;
+    apply_sets(&mut project.simulation, args)?;
     let mut sim = Simulation::new(project.simulation)?;
     let live = |sim: &Simulation| {
         let c = sim.cells();
@@ -142,12 +146,40 @@ fn grow(args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-fn sort(args: &[String]) -> Result<(), Error> {
-    let (path, ic, out) = (&args[0], &args[1], PathBuf::from(&args[2]));
-    let seed: u64 = flag(args, "--seed").unwrap_or("1").parse()?;
-    let sample: u64 = flag(args, "--sample").unwrap_or("20").parse()?;
-    let mut project = load(path, seed)?;
-    let sim_cfg = &mut project.simulation;
+/// The PIF text with fates drawn afresh: round(fraction · N) cells, chosen at random with
+/// `seed`, become `pre`, the rest `epi`.
+fn refate(text: &str, fraction: f64, seed: u64) -> String {
+    let mut ids: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        let id = line.split_whitespace().next().unwrap_or("");
+        if !id.is_empty() && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0xfa7e_5eed);
+    for i in (1..ids.len()).rev() {
+        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
+        ids.swap(i, j);
+    }
+    let n_pre = (fraction * ids.len() as f64).round() as usize;
+    let pre: std::collections::HashSet<&str> = ids[..n_pre].iter().copied().collect();
+    let mut out = String::new();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(id), Some(_)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let fate = if pre.contains(id) { "pre" } else { "epi" };
+        out += &format!("{id} {fate} {}\n", parts.collect::<Vec<_>>().join(" "));
+    }
+    out
+}
+
+/// Applies the `--set key=value` flags (see the module documentation).
+fn apply_sets(
+    sim_cfg: &mut tissue_sim_core::SimulationConfig,
+    args: &[String],
+) -> Result<(), Error> {
     for set in flags(args, "--set") {
         let (key, value) = set.split_once('=').ok_or("--set key=value")?;
         let v: f64 = value.parse()?;
@@ -173,6 +205,10 @@ fn sort(args: &[String]) -> Result<(), Error> {
                 sim_cfg.connectivity_strict = false;
                 sim_cfg.connectivity_faces = v != 0.0
             }
+            "continue_cycles" => {
+                let p = sim_cfg.proliferation.as_mut().expect("proliferation");
+                p.continue_cycles = v != 0.0
+            }
             "connectivity_strict" => sim_cfg.connectivity_strict = v != 0.0,
             "connectivity_off" => {
                 sim_cfg.connectivity_strict = false;
@@ -191,6 +227,15 @@ fn sort(args: &[String]) -> Result<(), Error> {
             _ => return Err(format!("unknown --set key {key}").into()),
         }
     }
+    Ok(())
+}
+
+fn sort(args: &[String]) -> Result<(), Error> {
+    let (path, ic, out) = (&args[0], &args[1], PathBuf::from(&args[2]));
+    let seed: u64 = flag(args, "--seed").unwrap_or("1").parse()?;
+    let sample: u64 = flag(args, "--sample").unwrap_or("20").parse()?;
+    let mut project = load(path, seed)?;
+    apply_sets(&mut project.simulation, args)?;
     let until: u64 = match flag(args, "--until") {
         Some(v) => v.parse()?,
         None => project.protocol.simulation_mcs,
@@ -200,11 +245,11 @@ fn sort(args: &[String]) -> Result<(), Error> {
         .unwrap_or_default();
     let config = project.simulation.clone();
     let time_step = config.kinetics.as_ref().map_or(1.0, |k| k.time_step);
-    let layout = pif::parse(
-        &fs::read_to_string(ic)?,
-        &config.geometry(),
-        &config.types(),
-    )?;
+    let mut text = fs::read_to_string(ic)?;
+    if let Some(f) = flag(args, "--refate") {
+        text = refate(&text, f.parse()?, seed);
+    }
+    let layout = pif::parse(&text, &config.geometry(), &config.types())?;
     let mut sim = Initializer::from_layout(config.clone(), layout)?.finish();
     fs::create_dir_all(&out)?;
     let types = config.types();

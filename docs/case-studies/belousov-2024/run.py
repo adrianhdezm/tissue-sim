@@ -14,7 +14,7 @@ BIN = os.path.join(ROOT, 'target', 'release', 'examples', 'belousov_2024')
 PROJ = os.path.join(ROOT, 'projects', 'belousov-2024')
 OUT = os.path.join(ROOT, 'results', 'belousov-2024')
 ICM = os.path.join(PROJ, 'belousov-2024-icm.yaml')
-N_IC = 50                       # initial aggregates, reused cyclically by the seeds
+N_IC = 50                       # initial aggregates, one per seed of `main`
 DT = 0.25                       # min per MCS in the project
 MIN = lambda m: int(round(m / DT))
 
@@ -30,7 +30,19 @@ def tasks_ic():
                    '--seed', str(k), '--cells', '26', '--fraction', '0.6']
 
 
-def sort(name, seed, sets=(), until=MIN(480), sample=8, lattice=None, dt=None):
+def tasks_ic_rate(factor, n):
+    """Aggregates grown at `factor` × the physiological rate (the project uses 4×)."""
+    for k in range(1, n + 1):
+        out = os.path.join(OUT, 'plateau', f'ic{factor}x', f'ic-{k}.pif')
+        if not os.path.exists(out):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            yield [BIN, 'grow', os.path.join(PROJ, 'belousov-2024-grow.yaml'), out,
+                   '--seed', str(k), '--cells', '26', '--fraction', '0.6',
+                   '--set', f'volume_rate={0.84 * factor}']
+
+
+def sort(name, seed, sets=(), until=MIN(480), sample=8, lattice=None, dt=None, ic_file=None,
+         extra=()):
     """One sorting run. With `dt`, the run uses that time step (min per MCS): the
     process is the same continuous-time one, only sampled less often, and `until` and
     `sample` are given in project MCS (0.25 min) and converted."""
@@ -44,8 +56,8 @@ def sort(name, seed, sets=(), until=MIN(480), sample=8, lattice=None, dt=None):
     out = os.path.join(OUT, name, f'seed{seed}')
     if os.path.exists(os.path.join(out, 'timing.txt')):
         return None
-    cmd = [BIN, 'sort', ICM, ic((seed - 1) % N_IC + 1), out, '--seed', str(seed),
-           '--sample', str(sample), '--until', str(until)]
+    cmd = [BIN, 'sort', ICM, ic_file or ic((seed - 1) % N_IC + 1), out, '--seed', str(seed),
+           '--sample', str(sample), '--until', str(until), *extra]
     for s in sets:
         cmd += ['--set', s]
     if lattice:
@@ -92,6 +104,19 @@ def experiments():
                         sets=alphas(a0, e, p) + ['time_step=0.28', f'volume_rate={3.36 * 0.28}'],
                         until=int(480 / 0.28), sample=7)
                    for (a0, e, p) in combos for s in range(1, 3)]
+    # The plateau without growth, one reading at a time: 200 min, fates drawn afresh per
+    # seed, so that runs are independent and paired
+    g0 = ['volume_rate=0']
+    readings = {'faces-continue': [], 'strict-continue': ['connectivity_faces=0', 'connectivity_strict=1'],
+                'faces-fresh': ['continue_cycles=0'], 'lambda1154': ['lambda_volume=1154']}
+    ex['plateau'] = [sort(f'plateau/{r}', s, sets=g0 + x, until=MIN(200), sample=8, dt=FAST,
+                          extra=['--refate', '0.6'])
+                     for r, x in readings.items() for s in range(1, 49)]
+    for f in (1, 16):
+        ex['plateau'] += [sort(f'plateau/ic{f}x-faces', s, sets=g0, until=MIN(200), sample=8, dt=FAST,
+                               ic_file=os.path.join(OUT, 'plateau', f'ic{f}x', f'ic-{s}.pif'),
+                               extra=['--refate', '0.6'])
+                          for s in range(1, 25)]
     return ex
 
 
@@ -109,6 +134,8 @@ def main():
     with ThreadPoolExecutor(jobs) as pool:
         if 'ic' in names:
             list(pool.map(run, list(tasks_ic())))
+        if 'plateau' in names:
+            list(pool.map(run, list(tasks_ic_rate(1, 24)) + list(tasks_ic_rate(16, 24))))
         for name in names:
             if name == 'ic':
                 continue

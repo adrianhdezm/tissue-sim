@@ -28,11 +28,11 @@
 //! A `proliferation` block (needs `volume_constraint`) grows the target volume of each
 //! cell of the listed types by `volume_rate` per MCS until the cell's actual volume
 //! reaches its division volume, then cuts it by a plane (`division_method`). Each cell
-//! draws its division volume when it is born: the fixed `division_volume`, or one of the
-//! `division_volumes` (the empirical distribution) uniformly at random. At t = 0 a cell
-//! draws among the volumes above its own, so that a run started from a grown aggregate
-//! does not divide its larger cells at once. Both halves keep the mother's type and take
-//! half her target volume.
+//! draws its division volume when it is born (or at t = 0): the fixed `division_volume`,
+//! or one of the `division_volumes` (the empirical distribution) uniformly at random. With
+//! `continue_cycles`, a cell draws at t = 0 among the volumes above its own, so that a run
+//! started from a grown aggregate does not divide its larger cells at once. Both halves
+//! keep the mother's type and take half her target volume.
 
 use serde::{Deserialize, Serialize};
 
@@ -160,6 +160,12 @@ pub struct ProliferationConfig {
     /// by an earlier run keeps its cells' sizes) instead of its type's target.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub targets_from_volume: bool,
+    /// At t = 0, draw each cell's division volume among the `division_volumes` above its
+    /// actual volume (the largest if none is), so that the cell cycles of a grown
+    /// aggregate go on. Without it every cell draws from the whole distribution, and a
+    /// cell already larger than its draw divides at once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub continue_cycles: bool,
     /// How a dividing cell is cut (`long_axis`: perpendicular to the longest axis of its
     /// gyration tensor).
     pub division_method: Division,
@@ -173,6 +179,7 @@ pub(crate) struct Proliferation {
     pub division_volume: f64,
     pub division_volumes: Vec<f64>,
     pub targets_from_volume: bool,
+    pub continue_cycles: bool,
     pub method: Division,
 }
 
@@ -188,6 +195,7 @@ impl ProliferationConfig {
             division_volume: self.division_volume,
             division_volumes: self.division_volumes.clone(),
             targets_from_volume: self.targets_from_volume,
+            continue_cycles: self.continue_cycles,
             method: self.division_method,
         }
     }

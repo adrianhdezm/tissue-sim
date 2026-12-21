@@ -127,8 +127,8 @@ every site attempts at the action rate of its type, one MCS is `time_step` of ph
 time, and an attempt picks one of the distinct values of its neighbours, or keeps its
 own, with Boltzmann weights scaled by the ratio of action rates) and `proliferation`
 (`{types, volume_rate, division_volume | division_volumes, targets_from_volume,
-division_method}`: target volumes grow every MCS and a cell divides when its volume
-reaches a division volume drawn at birth).
+continue_cycles, division_method}`: target volumes grow every MCS and a cell divides when
+its volume reaches a division volume drawn at birth).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.

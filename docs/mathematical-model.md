@@ -928,11 +928,9 @@ box; the other sites of the cell in the box (at an edge or a corner of s) do not
 since s never joins them by a face. Four face neighbours that form a ring in one plane
 always refuse: the ring is joined, but the loss of s would open a tunnel through the cell
 (the paper's change to the original test). There is no exemption. With copies from face
-neighbours a face-connected cell stays face-connected, as with `connectivity_strict`, but
-far fewer copies are refused. The strict check refuses every site that has a lone corner of
-the cell in its box; in the packed, cold aggregate of the Belousov ICM (k_BT ≪ J) that
-freezes sorting without growth at a score of 0.15 against the paper's 0.24, and this test
-gives 0.26 (case study).
+neighbours a face-connected cell stays face-connected, as with `connectivity_strict`, and
+fewer copies are refused: a lone edge or corner site of the cell in the box does not
+matter. In the Belousov ICM the two give the same sorting (case study).
 
 `connectivity_penalty: P` (default 0) makes the constraint soft: such a copy is not
 refused but adds P to ΔH (the toolkit's `conn_diss`, 1000 in the paper's code). With
@@ -995,7 +993,7 @@ for the thinning (unless α·Δt = 1), one `u64` for the choice when there is a 
 ### 20.3 Proliferation
 
 `proliferation: {types, volume_rate, division_volume | division_volumes,
-targets_from_volume, division_method}` (needs `volume_constraint`) **[E]**. Every MCS, the
+targets_from_volume, continue_cycles, division_method}` (needs `volume_constraint`) **[E]**. Every MCS, the
 real target volume V̄ of each live cell of the listed types grows by `volume_rate`
 **[P]**; a cell whose volume V has reached its division volume Ṽ is cut by a plane
 (`long_axis`: through the centroid, normal to the major axis of the gyration tensor
@@ -1003,7 +1001,9 @@ real target volume V̄ of each live cell of the listed types grows by `volume_ra
 one of `division_volumes` uniformly at random (an empirical distribution) **[P]**. Both
 halves keep the mother's type and take half her target volume **[I]**. With
 `targets_from_volume: true` every cell starts with V̄ = V, so that an aggregate grown in
-an earlier run keeps its cells' sizes **[E]**. The step runs after the attempts of each
+an earlier run keeps its cells' sizes **[E]**; with `continue_cycles: true` each cell draws
+its Ṽ at t = 0 among the `division_volumes` above its V (the largest if none is), so that
+cells already larger than a fresh draw do not all divide at once **[E]**. The step runs after the attempts of each
 MCS; it is checkpointed with the per-cell Ṽ.
 
 ### 20.4 Observables

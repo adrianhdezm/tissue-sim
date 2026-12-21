@@ -52,6 +52,9 @@ file extend it, and each extension is checked against a published article in a
 * **Shape-driven migration**: the Act model, a memory of recent protrusions that turns
   membrane ruffles into amoeboid crawling or keratocyte-like gliding, and a
   connectivity constraint (Niculescu, Textor & de Boer 2015).
+* **Physical time and kinetics**: Poissonian dynamics with action rates per cell type,
+  active fluctuations that break detailed balance, and growth and division at measured
+  volumes, for cell sorting in the mouse inner cell mass (Belousov et al. 2024).
 
 ## Quick start
 
