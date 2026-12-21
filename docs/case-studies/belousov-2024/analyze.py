@@ -281,7 +281,7 @@ def plateau():
     gained since t = 0 for each reading, against the paper's g = 0 curve of Fig. 4(b)."""
     if load(PLATEAU[0][0], 'score', gain=True) is None:
         return
-    fig, ax = plt.subplots(figsize=(5, 3.2))
+    fig, ax = plt.subplots(figsize=(5.5, 4.2))
     p = np.array(paper.FIG4B['0'])
     m = p[:, 0] <= 200
     ax.plot(p[m, 0], p[m, 1], 'k--', label='paper, g = 0 (Fig. 4b)')
@@ -297,7 +297,7 @@ def plateau():
     SUMMARY.append(f'| paper | – | {at(paper.FIG4B["0"], 30):.3f} | {at(paper.FIG4B["0"], 200):.3f} |\n\n')
     ax.set_xlabel('Time (min)'); ax.set_ylabel('Score gained, s(t) − s(0)'); ax.set_ylim(0, 0.3)
     ax.set_title('Growth off: where the aggregate freezes', fontsize=9)
-    ax.legend(fontsize=6, loc='lower right')
+    ax.legend(fontsize=6.5, loc='upper center', bbox_to_anchor=(0.5, -0.18), ncol=2)
     fig.tight_layout(); fig.savefig(os.path.join(FIG, 'plateau-g0.png')); plt.close(fig)
 
 

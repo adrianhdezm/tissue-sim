@@ -194,7 +194,11 @@ and PrE cells flatten from 0.645 to 0.46 at 400 min, then recover to 0.52 at 750
 After 8 h the EPI cells form the inner core and the PrE cells a closed outer shell, as in
 the paper's Fig. 3(b). The aggregate has flat facets: with k_BT 10⁴ times smaller than the
 tensions, the lattice's anisotropy of the 26-neighbour surface energy is not smoothed out
-by fluctuations. <!-- DT -->
+by fluctuations.
+
+The time step does not matter, as it should for an exact continuous-time process: 20
+paired runs at Δt = 0.4 min differ from Δt = 0.25 min by at most 0.007 in score (within
+one standard error at every time), so the parameter series use 0.4 min.
 
 ## Fig. 4: kinetics and nonequilibrium
 
@@ -225,7 +229,17 @@ aggregate freezes, like the dashed g = 0 baseline, at 0.071 (paper 0.307).
 
 ## Fig. S2(b): fitting the action rates
 
-<!-- S2 -->
+![Fig. S2](figures/figS2b-sweep.png)
+
+60 random combinations of (α0, αEPI, αPrE) in (0.10, 3.57)/min, two runs each on the same
+two aggregates. The action rates shape the middle of the curve: a slow PrE rate (0.14/min)
+gives s(100) = 0.45, fast rates 0.59–0.60. But every combination ends between 0.905 and
+0.957 at 480 min. In the paper's 244 curves the slowest end at 0.65–0.75. In our model,
+growth and division set the pace of sorting, and the action rates only modulate it.
+The best least-squares match to the experiment, (3.18, 1.52, 2.59)/min (RMS 0.075), is
+therefore not meaningful. With two runs the aggregates' starting scores dominate the fit,
+and the paper's rates rank in the middle (RMS 0.088, median 0.087). The 50 runs of
+Fig. 3 with the paper's rates give an RMS of 0.044 from the experiment.
 
 ## The frozen plateau without growth
 
@@ -263,6 +277,9 @@ code.
 * **The plateau without growth** is 0.157 (paper 0.238), and with it the scores at slow
   growth, at k_BT_e = 10³ k_BT and the first 30 min of Fig. 3(c). The initial aggregate is
   the likely cause (above).
+* **The action rates matter less** than in the paper: all 60 random rate combinations
+  sort to 0.905–0.957 by 480 min (paper's slowest 0.65–0.75), so the sweep cannot
+  recover the paper's best match.
 * **δα = −1.9** in Fig. 4(a) converges more slowly than in the paper; the inset's trend
   matches.
 * **Fig. 3(c) at 30 min** is 0.235 against 0.316 (about 2 standard errors).
