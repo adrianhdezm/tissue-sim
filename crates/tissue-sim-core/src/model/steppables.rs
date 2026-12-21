@@ -146,6 +146,9 @@ pub(crate) enum Step {
     Turnover,
     /// Every site activity of the Act model falls by one.
     ActDecay,
+    /// Growth of the target volume and division at a sampled volume
+    /// (`proliferation`, Belousov et al. 2024).
+    Proliferation(Box<crate::kinetics::Proliferation>),
 }
 
 /// `cell_behaviour` growth and transitions, resolved to type indices.
@@ -303,6 +306,7 @@ impl Steppable for Step {
                 }
             }
             Step::Turnover => super::turnover::Turnover::step(world, editor, rng),
+            Step::Proliferation(p) => proliferate(p, world, editor, rng),
             Step::ActDecay => editor.decay_activity(),
             Step::Fields => {
                 for field in &mut world.fields {
@@ -930,6 +934,76 @@ pub(crate) fn principal_axis(mut a: [[f64; 3]; 3]) -> [f64; 3] {
         .max_by(|&i, &j| a[i][i].total_cmp(&a[j][j]).then(j.cmp(&i)))
         .expect("three eigenvalues");
     [v[0][k], v[1][k], v[2][k]]
+}
+
+/// A division volume drawn for a new cell: the fixed one, or one of the empirical
+/// volumes uniformly at random.
+pub(crate) fn draw_division_volume(p: &crate::kinetics::Proliferation, rng: &mut SimRng) -> f64 {
+    if p.division_volumes.is_empty() {
+        p.division_volume
+    } else {
+        p.division_volumes[uniform_below(rng, p.division_volumes.len() as u32) as usize]
+    }
+}
+
+/// Grows the target volume of every live cell of the proliferating types, then divides,
+/// in id order, every such cell whose volume has reached its division volume. Both halves
+/// keep the mother's type and take half her target volume; each draws a new division
+/// volume.
+fn proliferate(
+    p: &crate::kinetics::Proliferation,
+    world: &mut World,
+    editor: &mut CellEditor<'_>,
+    rng: &mut SimRng,
+) {
+    let n = editor.cells().len();
+    let mut dividing = Vec::new();
+    for id in (1..n as u32).map(CellId::new) {
+        let cells = editor.cells();
+        let area = cells.area(id);
+        if area == 0 || !p.types[cells.cell_type(id).index()] {
+            continue;
+        }
+        world.volume_target[id.index()] += p.volume_rate;
+        if area as f64 >= world.division_volume[id.index()] {
+            dividing.push(id);
+        }
+    }
+    if dividing.is_empty() {
+        return;
+    }
+    let sites = sites_of(editor.lattice(), n, &dividing);
+    for (k, &parent) in dividing.iter().enumerate() {
+        let Some(half) = cut(
+            p.method,
+            world.boundary,
+            editor.lattice(),
+            parent,
+            &sites[k],
+            rng,
+        ) else {
+            continue;
+        };
+        let t = editor.cells().cell_type(parent);
+        let child = editor.add_cell(t, world.target_areas[t.index()]);
+        for &s in &half {
+            editor.move_site(s, child);
+        }
+        let target = world.volume_target[parent.index()] / 2.0;
+        world.volume_target[parent.index()] = target;
+        world.volume_target.push(target);
+        if !world.surface_target.is_empty() {
+            world.surface_target.push(world.surface_base[t.index()]);
+        }
+        if !world.links.is_empty() {
+            world.links.push(Vec::new());
+        }
+        world.growth.push(0.0);
+        world.division_volume[parent.index()] = draw_division_volume(p, rng);
+        let v = draw_division_volume(p, rng);
+        world.division_volume.push(v);
+        world.divisions += 1;
+    }
 }
 
 #[cfg(test)]

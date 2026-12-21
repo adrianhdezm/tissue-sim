@@ -1,0 +1,57 @@
+# TissueSim project: sorting of epiblast (EPI) and primitive endoderm (PrE) cells in an
+# isolated inner cell mass of the mouse blastocyst, with Poissonian kinetics.
+# R. Belousov, S. Savino, P. Moghe, T. Hiiragi, L. Rondoni & A. Erzberger, Poissonian
+# cellular Potts models reveal nonequilibrium kinetics of cell sorting, Phys. Rev. Lett.
+# 132, 248401 (2024), and its Supplemental Material (SM).
+# Tags: [P] published, [D] derived from published values, [I] our reading, [C] chosen here.
+# Units: 1 site = 1 µm³ [P, SM §3]; energies in k_B T at 37 °C [P]; 1 MCS = 0.25 min.
+# The initial aggregate (26 cells, 60 % PrE) is grown by belousov-2024-grow.yaml and
+# passed as a PIF file by the case study's runner (examples/belousov_2024.rs).
+version: 1
+name: belousov-2024-icm
+description: >-
+  EPI and PrE cells of an isolated inner cell mass sort over 8 h: PrE cells, whose
+  tension with the medium is lowest, spread over the surface while the aggregate grows
+  and divides (Belousov et al., PRL 2024, Fig. 3).
+simulation:
+  width: 84
+  height: 84
+  depth: 84                      # [C] the aggregate grows to about 65 µm across in 12 h
+  boundary_condition: non_periodic
+  neighbor_order: 3              # [P] J over the 26-site Moore neighbourhood
+  proposal_neighbor_order: 1     # [P] new values from the 6 von Neumann neighbours
+  seed: 1
+  temperature: 1.0               # [P] k_B T at 310.15 K is the energy unit
+  lambda_area: 0.0
+  cell_types: [epi, pre]
+  target_cell_areas: {epi: 1500, pre: 1500}   # [P] mean ICM cell volume (µm³)
+  adhesion_matrix:               # [P] SM §3, J = 6Δx²γ/26, in k_B T; medium, EPI, PrE
+    - [0.0, 30000.0, 9200.0]
+    - [30000.0, 18500.0, 25400.0]
+    - [9200.0, 25400.0, 13800.0]
+  attempts_per_site_per_mcs: 1
+  volume_constraint:
+    lambda: {epi: 577.0, pre: 577.0}   # [D] κ/2, κ = 1154 k_B T/µm⁶ (E has κ(V − V̄)²/2)
+  connectivity: [epi, pre]       # [P] cells may not fragment (Durand & Guesnet test) [I]
+  connectivity_strict: true
+  kinetics:
+    time_step: 0.25              # [C] min per MCS; α·Δt ≤ 1 makes the attempts exact
+    medium_action_rate: 0.95     # [P] Fig. 3(c): α0, αEPI, αPrE = 0.95, 0.69, 2.12 /min
+    action_rates: {epi: 0.69, pre: 2.12}
+  proliferation:
+    types: [epi, pre]
+    volume_rate: 0.84            # [P] g = 3.36 µm³/min × 0.25 min
+    division_volumes: [2405, 2425, 2455, 2524, 2992, 3003, 3109, 3117, 3293, 4128]
+                                 # [P] the 10 mitotic volumes of SM Fig. S2(a) (µm³), each
+                                 # cell draws one at birth
+    targets_from_volume: true    # [I] the grown aggregate keeps its cells' sizes
+    division_method: long_axis   # [P] cut normal to the major axis of the gyration tensor
+  initialization:
+    cell_count: 26
+    pif: ic.pif                  # written by the runner
+protocol:
+  simulation_mcs: 1920           # [P] 480 min
+  annealing_mcs: 0
+  snapshot_mcs: [0, 1920]
+  samples_per_decade: 0
+  sample_interval_mcs: 20

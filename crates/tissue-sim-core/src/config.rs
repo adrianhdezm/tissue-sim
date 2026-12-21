@@ -188,6 +188,14 @@ pub struct SimulationConfig {
     /// untangle. Has no exemption; excludes `connectivity_strict`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub connectivity_exact: bool,
+    /// Poissonian kinetics with action rates per type (Belousov et al. 2024; see
+    /// [`crate::kinetics`]). Without it, the Metropolis dynamics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kinetics: Option<crate::kinetics::KineticsConfig>,
+    /// Growth of the target volume and division at a sampled volume (see
+    /// [`crate::kinetics`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proliferation: Option<crate::kinetics::ProliferationConfig>,
 }
 
 /// The surface constraint. The surface s of a cell is its number of bonds (site pairs of
@@ -475,6 +483,8 @@ impl Default for SimulationConfig {
             connectivity_penalty: 0.0,
             connectivity_strict: false,
             connectivity_exact: false,
+            kinetics: None,
+            proliferation: None,
         }
     }
 }
@@ -800,6 +810,7 @@ impl SimulationConfig {
             || self.desensitization.is_some()
             || !self.act.is_empty()
             || !self.connectivity.is_empty()
+            || self.proliferation.is_some()
     }
 
     /// The core area term's λ: 0 when the volume constraint replaces it.
@@ -837,6 +848,12 @@ impl SimulationConfig {
         }
         if let Some(behaviour) = &self.cell_behaviour {
             behaviour.validate(self)?;
+        }
+        if let Some(k) = &self.kinetics {
+            k.validate(self)?;
+        }
+        if let Some(p) = &self.proliferation {
+            p.validate(self)?;
         }
         if let Some(links) = &self.links {
             links.validate(self)?;

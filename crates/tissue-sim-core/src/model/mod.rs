@@ -105,6 +105,8 @@ pub(crate) struct World {
     /// Site activities read from a checkpoint, moved into their watcher when it is built
     /// (empty otherwise).
     pub pending_activity: Vec<u16>,
+    /// Division volume of each cell, by id (empty without `proliferation`).
+    pub division_volume: Vec<f64>,
 }
 
 impl World {
@@ -218,6 +220,7 @@ impl Model {
             sensitivity: None,
             turnover: None,
             pending_activity: Vec::new(),
+            division_volume: Vec::new(),
         };
         let types = sim.types();
         let (mut terms, mut constraints, mut steps) = (Vec::new(), Vec::new(), Vec::new());
@@ -660,6 +663,9 @@ impl Model {
             terms.push(Term::Act(act::Act { scale }));
             steps.push(Step::ActDecay);
         }
+        if let Some(p) = &sim.proliferation {
+            steps.push(Step::Proliferation(Box::new(p.resolve(&types))));
+        }
         if !sim.connectivity.is_empty() {
             let bonds = crate::neighborhood::offsets(sim.geometry().dim(), sim.bond_order());
             let mut c = act::Connectivity::new(mask(&sim.connectivity), sim.geometry(), &bonds);
@@ -764,6 +770,9 @@ impl Model {
         if let Some(t) = &x.turnover {
             t.write(w);
         }
+        if self.proliferation().is_some() {
+            w.f64s(&x.division_volume);
+        }
         if let Some(a) = &trackers.activity {
             w.u64(a.activity.len() as u64);
             for &v in &a.activity {
@@ -825,6 +834,10 @@ impl Model {
         if let Some(t) = &mut x.turnover {
             t.read(r)?;
         }
+        if self.proliferation().is_some() {
+            self.world.division_volume = r.f64s(limit)?;
+        }
+        let x = &mut self.world;
         if self.act_max.is_some() {
             let n = r.len(limit)?;
             x.pending_activity = (0..n)
@@ -912,6 +925,21 @@ impl Model {
     /// targets, links neighbouring cells and perturbs the reaction–diffusion steady state.
     pub fn begin(&mut self, state: &mut State, rng: &mut SimRng) {
         self.reset_targets(&state.cells);
+        if let Some(p) = self.proliferation() {
+            let p = p.clone();
+            let cells = &state.cells;
+            if p.targets_from_volume {
+                for (k, v) in self.world.volume_target.iter_mut().enumerate().skip(1) {
+                    let id = CellId::new(k as u32);
+                    if p.types[cells.cell_type(id).index()] {
+                        *v = cells.area(id) as f64;
+                    }
+                }
+            }
+            self.world.division_volume = (0..cells.len())
+                .map(|_| steppables::draw_division_volume(&p, rng))
+                .collect();
+        }
         if let Some(linked) = &self.linked {
             let links = form_links(state, self.world.boundary, linked);
             match &mut state.trackers.links {
@@ -929,6 +957,14 @@ impl Model {
         if let Some(d) = &mut self.world.dendrites {
             d.begin(state);
         }
+    }
+
+    /// The proliferation step, if the project has one.
+    fn proliferation(&self) -> Option<&crate::kinetics::Proliferation> {
+        self.steps.iter().find_map(|s| match s {
+            Step::Proliferation(p) => Some(&**p),
+            _ => None,
+        })
     }
 
     /// The coupling seen by the Monte Carlo attempt.

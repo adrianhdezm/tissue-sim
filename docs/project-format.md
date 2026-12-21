@@ -119,6 +119,15 @@ and `connectivity` (types whose cells may not be split by a copy; 2D and 3D;
 cell, so cells can open loops and untangle). A field gains
 `initial_slope` (`[s_x, s_y, s_z]`, added to `initial`: a fixed linear gradient when it
 neither diffuses nor decays).
+The Poissonian cellular Potts model of Belousov et al. (2024) adds two more
+([§20](mathematical-model.md#20-poissonian-kinetics-and-proliferation-belousov-et-al-2024)):
+`kinetics` (`{time_step, medium_action_rate, action_rates: {type: α}, active_exponent}`:
+every site attempts at the action rate of its type, one MCS is `time_step` of physical
+time, and an attempt picks one of the distinct values of its neighbours, or keeps its
+own, with Boltzmann weights scaled by the ratio of action rates) and `proliferation`
+(`{types, volume_rate, division_volume | division_volumes, targets_from_volume,
+division_method}`: target volumes grow every MCS and a cell divides when its volume
+reaches a division volume drawn at birth).
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -140,4 +149,5 @@ The examples in [`projects/`](../projects):
 | [`beltman-2007-topology/`](../projects/beltman-2007-topology/) (6 projects) | 100³, 3030 T cells, 145 DCs, 3000 rods | 2 800 MCS | T-cell migration shaped by lymph node topology (Beltman et al. 2007, *J. Exp. Med.*): persistent T cells, DCs with a large surface, a static network; variants of Δt and network density. Run with the case study's runner; they also load in the web app |
 | [`vroomans-2012/`](../projects/vroomans-2012/) (5 projects) | 500² (2D), 6700 T cells, 9 DCs, 900 discs; 100³, 5000 T cells | 3 700–21 700 MCS | T-cell chemotaxis towards dendritic cells in a lymph node (Vroomans et al. 2012): a chemokine secreted by the DCs, desensitization after a DC contact, T cells that leave at the bottom and re-enter; one variant with a single producing DC. Run with the case study's runner |
 | [`niculescu-2015/`](../projects/niculescu-2015/) (4 projects) | 200² with 1 cell; 100 × 300 in a gradient; 500² with 625 cells; 500² with 1 T cell in 1680 skin cells | 5 000–30 000 MCS | Shape-driven migration with the Act model (Niculescu et al. 2015): amoeboid and keratocyte-like single cells, chemotaxis in a linear gradient, collective migration, a T cell crawling through skin. They run with the CLI or the web app; the case study's runner records tracks and shapes |
+| [`belousov-2024/`](../projects/belousov-2024/) (2 projects) | 84³, 1 → 26 cells; 26 → ≈ 45 EPI and PrE cells | 2 300 MCS; 1 920 MCS (8 h) | Sorting of epiblast and primitive endoderm cells in an inner cell mass with Poissonian kinetics (Belousov et al. 2024): the first grows the aggregate from one cell, the second sorts it, starting from a PIF file. Run with the case study's runner |
 | [`shirinifard-2009/`](../projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. Run them with the CLI, or import the YAML together with its PIF file in the web app (180³ ≤ 192³; about a second per MCS there) |
