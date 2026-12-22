@@ -65,7 +65,17 @@ function Configuration({ stored }: { stored: StoredProject }) {
   }
 
   return (
-    <>
+    // A form so Enter in a field saves the details.
+    <form
+      noValidate
+      className="contents"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (dirty) {
+          save();
+        }
+      }}
+    >
       <DialogHeader>
         <DialogTitle>Configuration</DialogTitle>
         <DialogDescription>
@@ -123,10 +133,10 @@ function Configuration({ stored }: { stored: StoredProject }) {
         >
           Close
         </Button>
-        <Button id="btn-save-details" disabled={!dirty} onClick={save}>
+        <Button id="btn-save-details" type="submit" disabled={!dirty}>
           Save details
         </Button>
       </DialogFooter>
-    </>
+    </form>
   );
 }
