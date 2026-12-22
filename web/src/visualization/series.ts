@@ -3,8 +3,8 @@
  * measurements. Every point is a measurement; nothing is interpolated or synthesised.
  */
 
-import { intervalAcceptance } from '../data/history';
-import type { Measurements } from '../simulation/protocol';
+import { intervalAcceptance } from '@/data/history';
+import type { Measurements } from '@/simulation/protocol';
 
 export type TimeAxis = 'log' | 'linear';
 

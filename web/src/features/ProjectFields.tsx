@@ -5,7 +5,7 @@ import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { type FieldGroup, type FieldSpec, fieldsFor, formatValue } from '@/project/fields';
 
-import type { Project } from '../simulation/protocol';
+import type { Project } from '@/simulation/protocol';
 
 /** The fields of a tab for `project` (its cell types decide the adhesion fields). */
 export function fieldsOf(group: FieldGroup, project: Project): FieldSpec[] {

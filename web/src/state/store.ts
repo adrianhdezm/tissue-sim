@@ -4,8 +4,8 @@
  * the simulation itself live outside it.
  */
 
-import type { Measurements, Project, RunSettings, SimulationStatus, SlicePosition } from '../simulation/protocol';
-import type { ColorMode } from '../visualization/palette';
+import type { Measurements, Project, RunSettings, SimulationStatus, SlicePosition } from '@/simulation/protocol';
+import type { ColorMode } from '@/visualization/palette';
 import type { Library, StoredProject } from './library';
 
 export type MainView = 'tissue' | 'charts';

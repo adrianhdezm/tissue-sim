@@ -32,10 +32,11 @@ import {
   parseField,
   sameModel,
 } from '@/project/fields';
-import { useDispatch, useEngine, useSlice } from '@/state/context';
+import { useEngine } from '@/engine/context';
+import { useDispatch, useSlice } from '@/state/context';
 import { type Library, uniqueName } from '@/state/library';
 
-import type { Project } from '../simulation/protocol';
+import type { Project } from '@/simulation/protocol';
 import { FieldInput, fieldsOf } from './ProjectFields';
 
 const DEFAULTS = 'defaults';
@@ -228,7 +229,8 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
     dispatch({ type: 'busy' });
     let key: string | undefined;
     try {
-      const text = pif === null ? undefined : 'text' in pif ? pif.text : ((await engine.pifText(pif.key)) ?? undefined);
+      let text: string | undefined;
+      if (pif !== null) text = 'text' in pif ? pif.text : ((await engine.pifText(pif.key)) ?? undefined);
       await engine.validate(project, text);
       if (pif !== null) key = 'key' in pif ? pif.key : await engine.storePif(pif.text);
     } catch (e) {
@@ -293,7 +295,10 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
     try {
       const needsPif = imported.project.simulation.initialization.pif !== undefined;
       // A new project file drops the PIF file of the previous one.
-      const added = pifFile && needsPif ? await readPif(imported.project, pifFile) : projectFile ? {} : { pif: imported.pif, pifError: imported.pifError };
+      let added: { pif?: AddedPif; pifError?: string };
+      if (pifFile && needsPif) added = await readPif(imported.project, pifFile);
+      else if (projectFile) added = {};
+      else added = { pif: imported.pif, pifError: imported.pifError };
       dispatch({ type: 'imported', ...(await withPif(imported, added)) });
     } catch (e) {
       dispatch({ type: 'importFailed', message: `Could not open ${(projectFile ?? pifFile)?.name ?? 'the file'}: ${errorText(e)}` });

@@ -3,13 +3,12 @@
  * so a component re-renders only when the slice it reads changes (the run panel updates
  * at frame rate; the charts only when a measurement arrives).
  *
- * Effects are limited to the two places where React meets the outside world: connecting the
- * engine's events to `dispatch`, and saving the project library to browser storage.
+ * Effects are limited to the two places where React meets the outside world: connecting a
+ * source of actions (the engine) to `dispatch`, and saving the project library to browser storage.
  */
 
 import { type Context, type Dispatch, type ReactNode, createContext, use, useEffect, useReducer } from 'react';
 
-import type { Engine } from '../engine/engine';
 import { browserStore, loadLibrary, saveLibrary } from './library';
 import { type Action, type AppState, initialState, reducer } from './store';
 
@@ -30,17 +29,19 @@ const sliceContexts = {
 } satisfies { [K in SliceKey]: Context<AppState[K] | null> };
 
 const DispatchContext = createContext<Dispatch<Action> | null>(null);
-const EngineContext = createContext<Engine | null>(null);
 
 function init(): AppState {
   return initialState(loadLibrary(browserStore()));
 }
 
-export function StoreProvider({ engine, children }: { engine: Engine; children: ReactNode }) {
+/** Connects a source of actions (the engine) to `dispatch`; returns the disconnect function. */
+export type Connect = (dispatch: Dispatch<Action>) => () => void;
+
+export function StoreProvider({ connect, children }: { connect: Connect; children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, init);
 
   // The engine reports worker events as actions.
-  useEffect(() => engine.connect(dispatch), [engine]);
+  useEffect(() => connect(dispatch), [connect]);
   // Projects persist in the browser.
   const { library } = state;
   useEffect(() => {
@@ -52,11 +53,7 @@ export function StoreProvider({ engine, children }: { engine: Engine; children: 
     const SliceContext = sliceContexts[key] as Context<AppState[SliceKey] | null>;
     tree = <SliceContext value={state[key]}>{tree}</SliceContext>;
   }
-  return (
-    <EngineContext value={engine}>
-      <DispatchContext value={dispatch}>{tree}</DispatchContext>
-    </EngineContext>
-  );
+  return <DispatchContext value={dispatch}>{tree}</DispatchContext>;
 }
 
 /** One slice of the application state (re-renders only when that slice changes). */
@@ -70,26 +67,4 @@ export function useDispatch(): Dispatch<Action> {
   const dispatch = use(DispatchContext);
   if (!dispatch) throw new Error('useDispatch must be used inside <StoreProvider>.');
   return dispatch;
-}
-
-/** Commands that reach the simulation (open, run, replay, export…). */
-export function useEngine(): Engine {
-  const engine = use(EngineContext);
-  if (!engine) throw new Error('useEngine must be used inside <StoreProvider>.');
-  return engine;
-}
-
-/** Ref callback that hands the lattice canvas to the engine's renderer. */
-export function useCanvas(): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
-  return useEngine().attachCanvas;
-}
-
-/** Ref callback for a side slice canvas of a 3D lattice (xz or yz). */
-export function useSideCanvas(axis: 'xz' | 'yz'): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
-  return useEngine().attachSide[axis];
-}
-
-/** Ref callback for the canvas of the 3D view. */
-export function useVolumeCanvas(): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
-  return useEngine().attachVolumeCanvas;
 }

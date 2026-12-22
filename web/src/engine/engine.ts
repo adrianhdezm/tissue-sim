@@ -5,12 +5,12 @@
  * the worker, and every outcome comes back into the reducer as an action.
  */
 
-import { download, exportMetadata, slug, toCsv } from '../data/history';
-import { type PifStore, browserPifStore } from '../data/pif';
-import { createZip } from '../data/zip';
-import { Recording } from '../replay/recording';
-import { exportVideo, supportedVideoType } from '../replay/video';
-import { SimulationController } from '../simulation/controller';
+import { download, exportMetadata, slug, toCsv } from '@/data/history';
+import { type PifStore, browserPifStore } from '@/data/pif';
+import { createZip } from '@/data/zip';
+import { Recording } from '@/replay/recording';
+import { exportVideo, supportedVideoType } from '@/replay/video';
+import { SimulationController } from '@/simulation/controller';
 import type {
   FramePayload,
   Measurements,
@@ -20,7 +20,7 @@ import type {
   SimulationStatus,
   SlicePosition,
   SnapshotPayload,
-} from '../simulation/protocol';
+} from '@/simulation/protocol';
 import {
   type Library,
   type StoredProject,
@@ -29,11 +29,11 @@ import {
   seedLibrary,
   storedProject,
   uniqueName,
-} from '../state/library';
-import { type Action, type LiveSlice, type PlaybackSlice, type VolumeView, activeProject, canReplay } from '../state/store';
-import type { ColorMode } from '../visualization/palette';
-import { type LatticeFrame, LatticeRenderer, framePng } from '../visualization/renderer';
-import { VolumeRenderer } from '../visualization/volume';
+} from '@/state/library';
+import { type Action, type LiveSlice, type PlaybackSlice, type VolumeView, activeProject, canReplay } from '@/state/store';
+import type { ColorMode } from '@/visualization/palette';
+import { type LatticeFrame, LatticeRenderer, framePng } from '@/visualization/renderer';
+import { VolumeRenderer } from '@/visualization/volume';
 
 /** The side slices of a 3D lattice: xz (width × depth) and yz (height × depth). */
 export type SideAxis = 'xz' | 'yz';

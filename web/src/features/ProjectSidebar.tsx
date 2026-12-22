@@ -19,7 +19,8 @@ import { buttonVariants } from '@/components/ui/button';
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from '@/components/ui/menu';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { useDispatch, useEngine, useSlice } from '@/state/context';
+import { useEngine } from '@/engine/context';
+import { useDispatch, useSlice } from '@/state/context';
 import { type StoredProject, initials } from '@/state/library';
 import { isEnded } from '@/state/store';
 

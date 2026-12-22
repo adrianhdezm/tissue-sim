@@ -49,3 +49,29 @@ into actions.
 
 Set `VITE_BASE=/` to host the app at a domain root. `.github/workflows/deploy.yml`
 publishes the app to GitHub Pages.
+
+## Code layout and lint rules
+
+`pnpm run lint` (ESLint, with type information) holds the rules below; `web/eslint.config.js`
+says why each one is there. Build the engine first (`pnpm run wasm`): without `web/wasm/`
+the worker's imports have no types and lint fails.
+
+Each folder of `web/src` imports only the folders below it, and lint refuses an import
+that goes the other way:
+
+| Folder | Is | May import |
+| --- | --- | --- |
+| `simulation/` | the worker, its runner and the message protocol | nothing else of the app; only it loads `web/wasm/` |
+| `data/`, `visualization/`, `project/`, `reference/`, `replay/` | plain modules, testable without React | each other and `simulation/`; no React, state or UI |
+| `state/` | the reducer and its contexts | the plain modules; not `engine/` or the UI |
+| `engine/` | connects the worker to the state; `useEngine()` | `state/` and the plain modules; not the UI |
+| `lib/`, `components/ui/` | app-agnostic helpers and the Base UI primitives | `lib/` (and, for primitives, each other) |
+| `features/` | the panels, dialogs and views | anything but the worker internals |
+
+* Imports across folders use the `@/` alias, never `../`.
+* Strict type-checked and stylistic TypeScript rules, React (`@eslint-react`), React hooks
+  and accessibility (`jsx-a11y-x`) presets.
+* Braces around any body not on the line of its `if`/`for`; no nested ternaries; every
+  `switch` over a union handles every member.
+* Size guardrails warn (complexity 15, depth 4, 75 lines per function, 20 statements,
+  4 parameters, 400 lines per file): split the code rather than raise the limit.

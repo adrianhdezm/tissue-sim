@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { GROUPS, applyTexts, field, fieldTexts } from '@/project/fields';
-import { useDispatch, useEngine, useSlice } from '@/state/context';
+import { useEngine } from '@/engine/context';
+import { useDispatch, useSlice } from '@/state/context';
 import type { StoredProject } from '@/state/library';
 import { activeProject } from '@/state/store';
 

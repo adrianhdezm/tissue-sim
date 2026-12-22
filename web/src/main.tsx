@@ -5,12 +5,14 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
 import { TooltipProvider } from './components/ui/tooltip';
+import { EngineProvider } from './engine/context';
 import { Engine } from './engine/engine';
 import { StoreProvider } from './state/context';
 
 // One engine (and one simulation worker) for the page, created outside React so that
 // StrictMode's double rendering never starts a second worker.
 const engine = new Engine();
+const connect = engine.connect.bind(engine);
 
 // Space toggles run ⇄ pause, unless the focus is in a control that uses the key.
 window.addEventListener('keydown', (event) => {
@@ -26,10 +28,12 @@ if (!root) throw new Error('Missing #root element.');
 
 createRoot(root).render(
   <StrictMode>
-    <StoreProvider engine={engine}>
-      <TooltipProvider delay={300}>
-        <App />
-      </TooltipProvider>
-    </StoreProvider>
+    <EngineProvider engine={engine}>
+      <StoreProvider connect={connect}>
+        <TooltipProvider delay={300}>
+          <App />
+        </TooltipProvider>
+      </StoreProvider>
+    </EngineProvider>
   </StrictMode>,
 );

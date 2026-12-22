@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from '@/lib/format';
-import { useEngine, useSlice } from '@/state/context';
+import { useEngine } from '@/engine/context';
+import { useSlice } from '@/state/context';
 import { type VolumeView, activeProject } from '@/state/store';
 import { type ColorMode, typeLabel } from '@/visualization/palette';
 import { boundaryPairs, measured } from '@/visualization/series';
@@ -207,12 +208,12 @@ function StatisticsSection() {
   const { annealedStatistics } = useSlice('playback');
   // Dark / light counts exist for the default types only; other projects show the total.
   const split = live.darkCells !== null || live.lightCells !== null;
-  const cells =
-    live.activeCells === null
-      ? '—'
-      : split
-        ? `${formatInt(live.activeCells)} (${orDash(live.darkCells, formatInt)} / ${orDash(live.lightCells, formatInt)})`
-        : formatInt(live.activeCells);
+  let cells = '—';
+  if (live.activeCells !== null) {
+    cells = split
+      ? `${formatInt(live.activeCells)} (${orDash(live.darkCells, formatInt)} / ${orDash(live.lightCells, formatInt)})`
+      : formatInt(live.activeCells);
+  }
   return (
     <Section
       title="Statistics"

@@ -15,11 +15,12 @@ import { Menu, MenuContent, MenuGroup, MenuLabel, MenuRadioGroup, MenuRadioItem,
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useEngine, useSlice } from '@/state/context';
+import { useEngine } from '@/engine/context';
+import { useSlice } from '@/state/context';
 import { activeProject, canReplay, isEnded } from '@/state/store';
 import { timelinePosition, timelineTime } from '@/visualization/series';
 
-import type { SimulationStatus } from '../simulation/protocol';
+import type { SimulationStatus } from '@/simulation/protocol';
 
 const STATUS_LABEL: Record<SimulationStatus, string> = {
   loading: 'Loading',
@@ -153,6 +154,11 @@ function IconButton({
   );
 }
 
+function playLabel(status: SimulationStatus): string {
+  if (status === 'paused') return 'Continue';
+  return isEnded(status) ? 'Run ended — reset to run again' : 'Run';
+}
+
 function Transport() {
   const engine = useEngine();
   const { status, mcs } = useSlice('run');
@@ -169,7 +175,7 @@ function Transport() {
       ) : (
         <IconButton
           id="btn-play"
-          label={status === 'paused' ? 'Continue' : isEnded(status) ? 'Run ended — reset to run again' : 'Run'}
+          label={playLabel(status)}
           variant="default"
           disabled={!idle}
           onClick={() => { engine.play(); }}

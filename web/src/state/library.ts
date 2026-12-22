@@ -3,8 +3,8 @@
  * A project is fixed once created; Adapt makes a new project that remembers its parent.
  */
 
-import { slug } from '../data/history';
-import type { Project } from '../simulation/protocol';
+import { slug } from '@/data/history';
+import type { Project } from '@/simulation/protocol';
 
 export interface StoredProject {
   id: string;

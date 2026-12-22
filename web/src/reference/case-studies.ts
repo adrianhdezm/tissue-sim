@@ -4,8 +4,8 @@
  * The files are bundled as-is; nothing here is computed or edited.
  */
 
-import { modelOf } from '../project/fields';
-import type { Measurements, Project } from '../simulation/protocol';
+import { modelOf } from '@/project/fields';
+import type { Measurements, Project } from '@/simulation/protocol';
 
 const FILES = import.meta.glob<string>('../../../docs/case-studies/*/data/measurements_annealed_seed*.csv', {
   query: '?raw',

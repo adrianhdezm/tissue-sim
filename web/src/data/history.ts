@@ -1,6 +1,6 @@
 /** Measurement history, CSV/JSON export and file downloads. */
 
-import type { ExportPayload, Measurements } from '../simulation/protocol';
+import type { ExportPayload, Measurements } from '@/simulation/protocol';
 
 /** CSV with one row per measurement, columns in engine order. */
 export function toCsv(columns: readonly string[], samples: readonly Measurements[]): string {
@@ -9,7 +9,7 @@ export function toCsv(columns: readonly string[], samples: readonly Measurements
     const record = sample as unknown as Record<string, number>;
     lines.push(columns.map((c) => formatNumber(record[c])).join(','));
   }
-  return lines.join('\n') + '\n';
+  return `${lines.join('\n')}\n`;
 }
 
 function formatNumber(value: number | undefined): string {

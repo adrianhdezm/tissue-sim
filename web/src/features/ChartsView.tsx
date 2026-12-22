@@ -6,12 +6,12 @@ import { ChartContainer, ChartTooltipBox, LegendSwatch, type TooltipRow } from '
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatCompact, formatInt, formatPercent, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { type Reference, agreement, referenceFor } from '@/reference/case-studies';
+import { type Agreement, type Reference, agreement, referenceFor } from '@/reference/case-studies';
 import { useDispatch, useSlice } from '@/state/context';
 import { type TimeAxis, activeProject } from '@/state/store';
 import { type ChartSpec, boundaryPairs, chartsFor, measured } from '@/visualization/series';
 
-import type { Measurements } from '../simulation/protocol';
+import type { Measurements } from '@/simulation/protocol';
 
 /** Measurements of the run as charts, with the case-study curves of the same model. */
 export function ChartsView() {
@@ -110,14 +110,8 @@ function Kpis({ samples, reference, types }: { samples: readonly Measurements[];
           id="kpi-agreement"
           label="Case study"
           value={match.compared === 0 ? '—' : `${String(match.identical)} / ${String(match.compared)}`}
-          detail={
-            match.compared === 0
-              ? 'no common sample times yet'
-              : match.identical === match.compared
-                ? 'samples identical to the case study'
-                : `max boundary-fraction difference ${match.maxDifference.toFixed(4)}`
-          }
-          tone={match.compared === 0 ? undefined : match.identical === match.compared ? 'good' : 'warn'}
+          detail={agreementDetail(match)}
+          tone={agreementTone(match)}
         />
       ) : (
         <Kpi id="kpi-samples" label="Samples" value={String(samples.length)} detail="at the protocol's sample times" />
@@ -129,6 +123,17 @@ function Kpis({ samples, reference, types }: { samples: readonly Measurements[];
 type Row = Record<string, number> & { x: number };
 
 /** One row per sample time: run values as `<key>`, case-study values as `ref:<key>`. */
+function agreementDetail(match: Agreement): string {
+  if (match.compared === 0) return 'no common sample times yet';
+  if (match.identical === match.compared) return 'samples identical to the case study';
+  return `max boundary-fraction difference ${match.maxDifference.toFixed(4)}`;
+}
+
+function agreementTone(match: Agreement): 'good' | 'warn' | undefined {
+  if (match.compared === 0) return undefined;
+  return match.identical === match.compared ? 'good' : 'warn';
+}
+
 function chartRows(spec: ChartSpec, samples: readonly Measurements[], reference: Reference | null, axis: TimeAxis): Row[] {
   const rows = new Map<number, Row>();
   const put = (prefix: string, key: string, points: { x: number; y: number }[]) => {

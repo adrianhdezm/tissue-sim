@@ -7,7 +7,7 @@
  * Physics validation is authoritative in Rust; this module only checks field syntax/ranges.
  */
 
-import type { BoundaryCondition, Project, SimulationConfig } from '../simulation/protocol';
+import type { BoundaryCondition, Project, SimulationConfig } from '@/simulation/protocol';
 
 /** Largest 3D lattice the browser runs (the engine refuses larger ones too). */
 export const MAX_SITES_WEB = 192 ** 3;
@@ -395,12 +395,13 @@ export function latticeRules(project: Project): LatticeRules {
     if (kernel.coarse_grain > 0) multipleOf = (multipleOf * kernel.coarse_grain) / gcd(multipleOf, kernel.coarse_grain);
   }
   const fieldNames = names.map((n) => `“${n}”`).join(', ');
-  const reason =
-    names.length === 0
-      ? ''
-      : multipleOf > 1
+  let reason = '';
+  if (names.length > 0) {
+    reason =
+      multipleOf > 1
         ? `the diffusion kernel of ${fieldNames} works on blocks of ${String(multipleOf)} sites per axis`
         : `the diffusion kernel of ${fieldNames}`;
+  }
   return { multipleOf, reason, periodic: names.length > 0 };
 }
 

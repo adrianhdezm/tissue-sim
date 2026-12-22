@@ -3,7 +3,7 @@
  * zoom and pan. Draws exactly the ids and types received from the worker.
  */
 
-import type { FieldName } from '../simulation/protocol';
+import type { FieldName } from '@/simulation/protocol';
 import { type ColorMode, OUTLINE, OUTLINE_GRAYSCALE, cellColor, fieldColor, isFieldMode, typeColor } from './palette';
 
 export interface LatticeFrame {

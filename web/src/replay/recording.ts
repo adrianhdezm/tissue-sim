@@ -8,7 +8,7 @@
  * fit.
  */
 
-import type { RecordPayload } from '../simulation/protocol';
+import type { RecordPayload } from '@/simulation/protocol';
 
 export interface RecordedFrame {
   mcs: number;
