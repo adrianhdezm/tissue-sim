@@ -37,7 +37,7 @@ import { useDispatch, useSlice } from '@/state/context';
 import { type Library, uniqueName } from '@/state/library';
 
 import type { Project } from '@/simulation/protocol';
-import { FieldInput, fieldsOf } from './ProjectFields';
+import { FieldInput, fieldsOf } from './project-fields';
 
 const DEFAULTS = 'defaults';
 type Tab = 'parameters' | 'import';

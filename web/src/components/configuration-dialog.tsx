@@ -9,7 +9,7 @@ import { useDispatch, useSlice } from '@/state/context';
 import type { StoredProject } from '@/state/library';
 import { activeProject } from '@/state/store';
 
-import { FieldInput, FieldValues } from './ProjectFields';
+import { FieldInput, FieldValues } from './project-fields';
 
 const META = ['name', 'reference', 'description'] as const;
 

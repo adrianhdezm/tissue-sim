@@ -3,7 +3,7 @@ import './styles/globals.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { App } from './App';
+import { Router } from './router';
 import { TooltipProvider } from './components/ui/tooltip';
 import { EngineProvider } from './engine/context';
 import { Engine } from './engine/engine';
@@ -37,7 +37,7 @@ createRoot(root).render(
     <EngineProvider engine={engine}>
       <StoreProvider connect={connect}>
         <TooltipProvider delay={300}>
-          <App />
+          <Router />
         </TooltipProvider>
       </StoreProvider>
     </EngineProvider>

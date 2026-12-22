@@ -18,8 +18,8 @@ import {
 import { useEngine } from '@/engine/context';
 import { useDispatch, useSlice } from '@/state/context';
 
-import { ConfigurationDialog } from './ConfigurationDialog';
-import { NewProjectDialog } from './NewProjectDialog';
+import { ConfigurationDialog } from './configuration-dialog';
+import { NewProjectDialog } from './new-project-dialog';
 
 /** The open dialog, as recorded in the store. */
 export function Dialogs() {

@@ -24,7 +24,7 @@ import { useDispatch, useSlice } from '@/state/context';
 import { type StoredProject, initials } from '@/state/library';
 import { isEnded } from '@/state/store';
 
-import { Logo } from './Logo';
+import { Logo } from './logo';
 
 const APP_VERSION = __APP_VERSION__;
 
