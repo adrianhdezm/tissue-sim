@@ -65,7 +65,8 @@ function loadExamples(parse: (text: string) => Project): Project[] {
     return i < 0 ? EXAMPLE_ORDER.length : i;
   };
   const projects: Project[] = [];
-  for (const [path, text] of Object.entries(EXAMPLE_FILES)) {
+  const files = Object.entries(EXAMPLE_FILES);
+  for (const [path, text] of files) {
     try {
       projects.push(parse(text));
     } catch (error) {
@@ -102,7 +103,8 @@ init()
       defaultProject: JSON.parse(defaultProject()) as Project,
       examples: loadExamples(parse),
     });
-    for (const command of queue.splice(0)) {
+    const waiting = queue.splice(0);
+    for (const command of waiting) {
       runner.handle(command);
     }
   })

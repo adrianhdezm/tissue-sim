@@ -335,7 +335,8 @@ export function parseField(spec: FieldSpec, raw: string): FieldResult {
       return spec.optional ? { ok: true, value: [] } : { ok: false, error: 'Required.' };
     }
     const values: number[] = [];
-    for (const part of text.split(/[\s,]+/).filter((p) => p !== '')) {
+    const parts = text.split(/[\s,]+/).filter((p) => p !== '');
+    for (const part of parts) {
       const v = Number(part);
       if (!Number.isInteger(v)) {
         return { ok: false, error: `“${part}” is not a whole number.` };
@@ -508,7 +509,8 @@ const FORM_KEYS = new Set([
 /** The model blocks of a project that the form does not edit, as readable labels. */
 export function extraBlocks(project: Project): string[] {
   const labels: string[] = [];
-  for (const [key, value] of Object.entries(project.simulation)) {
+  const settings = Object.entries(project.simulation);
+  for (const [key, value] of settings) {
     if (FORM_KEYS.has(key) || value === undefined || value === null) {
       continue;
     }
@@ -543,7 +545,8 @@ export function applyTexts(
 ): { ok: true; project: Project } | { ok: false; errors: Record<string, string> } {
   const project = structuredClone(base);
   const errors: Record<string, string> = {};
-  for (const spec of fieldsFor(base)) {
+  const specs = fieldsFor(base);
+  for (const spec of specs) {
     const raw = texts[spec.id];
     if (raw === undefined) {
       continue;

@@ -102,6 +102,19 @@ export default defineConfig([
       'no-unneeded-ternary': 'error',
       'object-shorthand': 'error',
       'prefer-template': 'error',
+      // A step hidden inside an expression is hard to read and to debug, so it gets a name first.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'CallExpression > AwaitExpression.arguments, NewExpression > AwaitExpression.arguments',
+          message: 'Await into a named const first, then pass the const.',
+        },
+        {
+          // A call with no arguments, such as map.values(), starts no work worth naming.
+          selector: 'ForOfStatement > CallExpression.right[arguments.length>0]',
+          message: 'Name what the loop iterates in a const first, then loop over the const.',
+        },
+      ],
 
       // Size guardrails: when one fires, split the function or file rather than raising the
       // limit. Warnings for now; existing code still has some to work through.
@@ -160,6 +173,8 @@ export default defineConfig([
       'max-lines-per-function': 'off',
       'max-nested-callbacks': 'off',
       'max-statements': 'off',
+      // `expect(await …)` is the test runner's own idiom.
+      'no-restricted-syntax': 'off',
     },
   },
   {
