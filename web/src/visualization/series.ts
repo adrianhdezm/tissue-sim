@@ -167,7 +167,9 @@ export function visiblePoints(points: readonly Point[], axis: TimeAxis): Point[]
 
 /** Position of time `mcs` on a timeline of `duration` MCS, 0 – 1 (log or linear). */
 export function timelinePosition(mcs: number, duration: number, axis: TimeAxis = 'log'): number {
-  if (duration <= 0) return 0;
+  if (duration <= 0) {
+    return 0;
+  }
   const t = Math.min(Math.max(mcs, 0), duration);
   return axis === 'log' ? Math.log10(1 + t) / Math.log10(1 + duration) : t / duration;
 }

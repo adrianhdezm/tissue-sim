@@ -146,7 +146,9 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
  * (180–300°), light cells warm hues (0–80°); the medium keeps its type colour.
  */
 export function cellColor(id: number, typeCode: number): Rgb {
-  if (id === 0 || typeCode === 0) return TYPE_COLORS[0]!;
+  if (id === 0 || typeCode === 0) {
+    return TYPE_COLORS[0]!;
+  }
   const h = hash32(id);
   const t = (h & 0xffff) / 0xffff;
   const lightness = 0.42 + 0.16 * (((h >>> 16) & 0xff) / 0xff);

@@ -25,7 +25,9 @@ export async function pifKey(text: string): Promise<string> {
     return `sha256-${Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')}`;
   }
   let h = 2166136261;
-  for (const b of bytes) h = Math.imul(h ^ b, 16777619) >>> 0;
+  for (const b of bytes) {
+    h = Math.imul(h ^ b, 16777619) >>> 0;
+  }
   return `fnv-${h.toString(16)}-${String(bytes.length)}`;
 }
 
@@ -95,11 +97,15 @@ export function browserPifStore(): PifStore {
   const memory = memoryPifStore();
   let idb: PifStore | null = null;
   try {
-    if (typeof indexedDB !== 'undefined') idb = indexedDbPifStore(indexedDB);
+    if (typeof indexedDB !== 'undefined') {
+      idb = indexedDbPifStore(indexedDB);
+    }
   } catch {
     idb = null;
   }
-  if (!idb) return memory;
+  if (!idb) {
+    return memory;
+  }
   const persistent = idb;
   return {
     async put(text) {
@@ -113,7 +119,9 @@ export function browserPifStore(): PifStore {
     },
     async get(key) {
       const kept = await memory.get(key);
-      if (kept !== null) return kept;
+      if (kept !== null) {
+        return kept;
+      }
       try {
         return await persistent.get(key);
       } catch {

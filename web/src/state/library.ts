@@ -39,18 +39,26 @@ export function emptyLibrary(): Library {
 }
 
 function isStoredProject(value: unknown): value is StoredProject {
-  if (typeof value !== 'object' || value === null) return false;
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
   const v = value as { id?: unknown; project?: unknown };
-  if (typeof v.id !== 'string' || typeof v.project !== 'object' || v.project === null) return false;
+  if (typeof v.id !== 'string' || typeof v.project !== 'object' || v.project === null) {
+    return false;
+  }
   return typeof (v.project as { name?: unknown }).name === 'string';
 }
 
 /** Reads the library; anything unreadable yields an empty library rather than an error. */
 export function loadLibrary(store: KeyValueStore | null): Library {
-  if (!store) return emptyLibrary();
+  if (!store) {
+    return emptyLibrary();
+  }
   try {
     const raw = store.getItem(STORAGE_KEY);
-    if (!raw) return emptyLibrary();
+    if (!raw) {
+      return emptyLibrary();
+    }
     const parsed = JSON.parse(raw) as Partial<Library>;
     const projects = Array.isArray(parsed.projects) ? parsed.projects.filter(isStoredProject) : [];
     const activeId = projects.some((p) => p.id === parsed.activeId) ? (parsed.activeId ?? null) : (projects[0]?.id ?? null);
@@ -62,7 +70,9 @@ export function loadLibrary(store: KeyValueStore | null): Library {
 }
 
 export function saveLibrary(store: KeyValueStore | null, library: Library): void {
-  if (!store) return;
+  if (!store) {
+    return;
+  }
   try {
     store.setItem(STORAGE_KEY, JSON.stringify(library));
   } catch {
@@ -81,11 +91,15 @@ export function browserStore(): KeyValueStore | null {
 /** A name not used by any project: `base`, `base-2`, `base-3`, … */
 export function uniqueName(base: string, projects: readonly StoredProject[]): string {
   const taken = new Set(projects.map((p) => p.project.name));
-  if (!taken.has(base)) return base;
+  if (!taken.has(base)) {
+    return base;
+  }
   const stem = base.replace(/-\d+$/, '');
   for (let i = 2; ; i++) {
     const candidate = `${stem}-${i}`;
-    if (!taken.has(candidate)) return candidate;
+    if (!taken.has(candidate)) {
+      return candidate;
+    }
   }
 }
 
@@ -97,7 +111,9 @@ export function newId(): string {
 
 export function storedProject(project: Project, parentId: string | null = null, pif?: string): StoredProject {
   const stored: StoredProject = { id: newId(), project, parentId, createdAt: new Date().toISOString() };
-  if (pif !== undefined && project.simulation.initialization.pif !== undefined) stored.pif = pif;
+  if (pif !== undefined && project.simulation.initialization.pif !== undefined) {
+    stored.pif = pif;
+  }
   return stored;
 }
 
@@ -115,7 +131,9 @@ export function seedLibrary(saved: Library, examples: readonly Project[]): Libra
   const offered = new Set(saved.examples ?? FIRST_EXAMPLES);
   const taken = new Set(saved.projects.map((p) => p.project.name));
   const added = examples.filter((p) => !offered.has(p.name) && !taken.has(p.name));
-  if (added.length === 0 && saved.examples !== undefined) return saved;
+  if (added.length === 0 && saved.examples !== undefined) {
+    return saved;
+  }
   return {
     ...saved,
     projects: [...saved.projects, ...added.map((p) => storedProject(structuredClone(p)))],

@@ -30,7 +30,9 @@ export const DEFAULT_BUDGET_BYTES = 192 * 1024 * 1024;
 
 /** Copies ids into the narrowest array that holds them. */
 export function compactLattice(lattice: Uint32Array, cellCount: number): Uint16Array | Uint32Array {
-  if (cellCount > 0xffff) return lattice;
+  if (cellCount > 0xffff) {
+    return lattice;
+  }
   return Uint16Array.from(lattice);
 }
 
@@ -74,7 +76,9 @@ export class Recording {
 
   add(record: RecordPayload): void {
     const last = this.items[this.items.length - 1];
-    if (last && record.mcs <= last.mcs) return;
+    if (last && record.mcs <= last.mcs) {
+      return;
+    }
     const frame: RecordedFrame = {
       mcs: record.mcs,
       lattice: compactLattice(record.lattice, record.cellTypes.length),
@@ -84,18 +88,25 @@ export class Recording {
     };
     this.items.push(frame);
     this.bytes += frameBytes(frame);
-    while (this.items.length > 2 && (this.items.length > this.maxFrames || this.bytes > this.budgetBytes)) this.thin();
+    while (this.items.length > 2 && (this.items.length > this.maxFrames || this.bytes > this.budgetBytes)) {
+      this.thin();
+    }
   }
 
   /** Index of the last frame at or before `mcs` (0 if `mcs` precedes every frame). */
   indexAt(mcs: number): number {
     let lo = 0;
     let hi = this.items.length - 1;
-    if (hi < 0) return 0;
+    if (hi < 0) {
+      return 0;
+    }
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (this.items[mid]!.mcs <= mcs) lo = mid;
-      else hi = mid - 1;
+      if (this.items[mid]!.mcs <= mcs) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
     }
     return lo;
   }

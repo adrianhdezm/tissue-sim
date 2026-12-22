@@ -5,13 +5,17 @@ import { type Download, type Page, expect, test } from '@playwright/test';
 
 async function downloadBytes(download: Download): Promise<Buffer> {
   const chunks: Buffer[] = [];
-  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
+  for await (const chunk of await download.createReadStream()) {
+    chunks.push(chunk as Buffer);
+  }
   return Buffer.concat(chunks);
 }
 
 async function waitStatus(page: Page, status: string, mcs?: number): Promise<void> {
   await expect(page.locator('#status')).toHaveText(status);
-  if (mcs !== undefined) await expect(page.locator('#clock')).toHaveAttribute('data-mcs', String(mcs));
+  if (mcs !== undefined) {
+    await expect(page.locator('#clock')).toHaveAttribute('data-mcs', String(mcs));
+  }
 }
 
 async function openApp(page: Page): Promise<void> {
@@ -22,7 +26,9 @@ async function openApp(page: Page): Promise<void> {
 /** Fills a field of the New project form, opening its tab first. */
 async function fill(page: Page, group: string, values: Record<string, string>): Promise<void> {
   await page.locator(`#group-${group}`).click();
-  for (const [id, value] of Object.entries(values)) await page.locator(`#field-${id}`).fill(value);
+  for (const [id, value] of Object.entries(values)) {
+    await page.locator(`#field-${id}`).fill(value);
+  }
 }
 
 /** A tiny project (80 × 80, 64 cells) so browser tests run in seconds. */
@@ -137,8 +143,12 @@ test('canvas displays the simulated lattice', async ({ page }) => {
       let light = 0;
       for (let i = 0; i < data.length; i += 4) {
         const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
-        if (r === 24 && g === 24 && b === 24) dark++;
-        if (r === 208 && g === 208 && b === 208) light++;
+        if (r === 24 && g === 24 && b === 24) {
+          dark++;
+        }
+        if (r === 208 && g === 208 && b === 208) {
+          light++;
+        }
       }
       return { dark, light };
     });
@@ -328,7 +338,9 @@ test('morphogenesis projects show their fields; plain projects do not offer them
     page.locator('#lattice').evaluate((canvas: HTMLCanvasElement) => {
       const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
       const seen = new Set<number>();
-      for (let i = 0; i < data.length; i += 4) seen.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+      for (let i = 0; i < data.length; i += 4) {
+        seen.add((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+      }
       return seen.size;
     });
   await page.locator('#color-type').click();
@@ -360,7 +372,11 @@ test('a 3D project runs with slices, a type filter, a 3D view, replay and export
       const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
       let cells = 0;
       // Pixels of the lattice (opaque) that are not the medium.
-      for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && (data[i] !== 24 || data[i + 1] !== 24 || data[i + 2] !== 27)) cells++;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] === 255 && (data[i] !== 24 || data[i + 1] !== 24 || data[i + 2] !== 27)) {
+          cells++;
+        }
+      }
       return cells;
     });
   await expect.poll(() => painted('#lattice')).toBeGreaterThan(100);

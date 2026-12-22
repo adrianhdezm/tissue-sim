@@ -220,7 +220,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'library/add':
       return { ...state, library: { ...state.library, projects: [...state.library.projects, action.project], activeId: action.project.id } };
     case 'library/open':
-      if (!state.library.projects.some((p) => p.id === action.id)) return state;
+      if (!state.library.projects.some((p) => p.id === action.id)) {
+        return state;
+      }
       return { ...state, library: { ...state.library, activeId: action.id } };
     case 'library/updateMeta':
       return {
@@ -302,7 +304,9 @@ export function reducer(state: AppState, action: Action): AppState {
       const { width, height, depth, typeNames } = action;
       const l = state.lattice;
       // The same shape again (a run's first frame, then its READY) keeps the slices.
-      if (l.width === width && l.height === height && l.depth === depth) return { ...state, lattice: { ...l, typeNames } };
+      if (l.width === width && l.height === height && l.depth === depth) {
+        return { ...state, lattice: { ...l, typeNames } };
+      }
       const slice = { x: Math.floor(width / 2), y: Math.floor(height / 2), z: Math.floor(depth / 2) };
       return { ...state, lattice: { ...l, width, height, depth, typeNames, slice, hiddenTypes: [] } };
     }

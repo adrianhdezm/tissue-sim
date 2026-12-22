@@ -63,7 +63,9 @@ function Toolbar({ reference, annealed, count }: { reference: Reference | null; 
         value={[axis]}
         onValueChange={(value: string[]) => {
           const next = value[0] as TimeAxis | undefined;
-          if (next) dispatch({ type: 'view/axis', axis: next });
+          if (next) {
+            dispatch({ type: 'view/axis', axis: next });
+          }
         }}
       >
         <ToggleGroupItem value="log">Log time</ToggleGroupItem>
@@ -124,13 +126,19 @@ type Row = Record<string, number> & { x: number };
 
 /** One row per sample time: run values as `<key>`, case-study values as `ref:<key>`. */
 function agreementDetail(match: Agreement): string {
-  if (match.compared === 0) return 'no common sample times yet';
-  if (match.identical === match.compared) return 'samples identical to the case study';
+  if (match.compared === 0) {
+    return 'no common sample times yet';
+  }
+  if (match.identical === match.compared) {
+    return 'samples identical to the case study';
+  }
   return `max boundary-fraction difference ${match.maxDifference.toFixed(4)}`;
 }
 
 function agreementTone(match: Agreement): 'good' | 'warn' | undefined {
-  if (match.compared === 0) return undefined;
+  if (match.compared === 0) {
+    return undefined;
+  }
   return match.identical === match.compared ? 'good' : 'warn';
 }
 
@@ -138,7 +146,9 @@ function chartRows(spec: ChartSpec, samples: readonly Measurements[], reference:
   const rows = new Map<number, Row>();
   const put = (prefix: string, key: string, points: { x: number; y: number }[]) => {
     for (const p of points) {
-      if (axis === 'log' && p.x <= 0) continue;
+      if (axis === 'log' && p.x <= 0) {
+        continue;
+      }
       let row = rows.get(p.x);
       if (!row) {
         row = { x: p.x };
@@ -149,7 +159,9 @@ function chartRows(spec: ChartSpec, samples: readonly Measurements[], reference:
   };
   for (const series of spec.series) {
     put('', series.key, series.points(samples));
-    if (reference) put('ref:', series.key, series.points(reference.samples));
+    if (reference) {
+      put('ref:', series.key, series.points(reference.samples));
+    }
   }
   return [...rows.values()].sort((a, b) => a.x - b.x);
 }
@@ -168,14 +180,20 @@ function formatY(spec: ChartSpec, v: number): string {
 }
 
 function formatYTick(spec: ChartSpec, v: number): string {
-  if (spec.format === 'int') return formatCompact(Math.abs(v)) === '0' ? '0' : `${v < 0 ? '−' : ''}${formatCompact(Math.abs(v))}`;
-  if (spec.format === 'percent') return `${(100 * v).toFixed(0)}%`;
+  if (spec.format === 'int') {
+    return formatCompact(Math.abs(v)) === '0' ? '0' : `${v < 0 ? '−' : ''}${formatCompact(Math.abs(v))}`;
+  }
+  if (spec.format === 'percent') {
+    return `${(100 * v).toFixed(0)}%`;
+  }
   return spec.format === 'fraction' ? v.toFixed(2) : v.toFixed(1);
 }
 
 function logTicks(duration: number): number[] {
   const ticks: number[] = [];
-  for (let t = 1; t <= duration; t *= 10) ticks.push(t);
+  for (let t = 1; t <= duration; t *= 10) {
+    ticks.push(t);
+  }
   return ticks;
 }
 
@@ -253,15 +271,23 @@ function RunChart({
                 cursor={{ stroke: 'var(--color-zinc-600)', strokeWidth: 1 }}
                 isAnimationActive={false}
                 content={({ active, label }) => {
-                  if (!active || typeof label !== 'number') return null;
+                  if (!active || typeof label !== 'number') {
+                    return null;
+                  }
                   const row = rows.find((r) => r.x === label);
-                  if (!row) return null;
+                  if (!row) {
+                    return null;
+                  }
                   const items: TooltipRow[] = [];
                   for (const s of spec.series) {
                     const v = row[s.key];
-                    if (v !== undefined) items.push({ label: s.label, color: s.color, value: formatY(spec, v) });
+                    if (v !== undefined) {
+                      items.push({ label: s.label, color: s.color, value: formatY(spec, v) });
+                    }
                     const r = row[`ref:${s.key}`];
-                    if (r !== undefined) items.push({ label: `${s.label} · case study`, color: s.color, value: formatY(spec, r), muted: true });
+                    if (r !== undefined) {
+                      items.push({ label: `${s.label} · case study`, color: s.color, value: formatY(spec, r), muted: true });
+                    }
                   }
                   return <ChartTooltipBox title={`t = ${formatTime(label)} MCS`} rows={items} />;
                 }}

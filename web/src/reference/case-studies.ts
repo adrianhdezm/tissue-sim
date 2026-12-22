@@ -39,7 +39,9 @@ export function parseMeasurementsCsv(text: string): Measurements[] {
 
 export const REFERENCES: readonly Reference[] = Object.entries(FILES).flatMap(([path, text]) => {
   const match = /case-studies\/([^/]+)\/data\/measurements_annealed_seed(\d+)\.csv$/.exec(path);
-  if (!match) return [];
+  if (!match) {
+    return [];
+  }
   const seed = Number(match[2]);
   return [{ project: match[1]!, seed, label: `Case study · seed ${seed}`, samples: parseMeasurementsCsv(text) }];
 });
@@ -55,11 +57,15 @@ function modelKey(project: Project): string {
  * (seed aside) as the example project the case study used.
  */
 export function referenceFor(project: Project | null, examples: readonly Project[]): Reference | null {
-  if (!project) return null;
+  if (!project) {
+    return null;
+  }
   const key = modelKey(project);
   for (const reference of REFERENCES) {
     const example = examples.find((p) => p.name === reference.project);
-    if (example && modelKey(example) === key) return reference;
+    if (example && modelKey(example) === key) {
+      return reference;
+    }
   }
   return null;
 }
@@ -90,11 +96,17 @@ export function agreement(samples: readonly Measurements[], reference: readonly 
   let maxDifference = 0;
   for (const sample of samples) {
     const ref = byTime.get(sample.mcs);
-    if (!ref) continue;
+    if (!ref) {
+      continue;
+    }
     compared++;
     let worst = 0;
-    for (const column of COMPARED_COLUMNS) worst = Math.max(worst, Math.abs(sample[column] - ref[column]));
-    if (worst <= 1e-9) identical++;
+    for (const column of COMPARED_COLUMNS) {
+      worst = Math.max(worst, Math.abs(sample[column] - ref[column]));
+    }
+    if (worst <= 1e-9) {
+      identical++;
+    }
     maxDifference = Math.max(maxDifference, worst);
   }
   return { compared, identical, maxDifference };

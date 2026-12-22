@@ -40,8 +40,12 @@ export function rasterize(
   let hi = -Infinity;
   if (field) {
     for (const v of field) {
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
+      if (v < lo) {
+        lo = v;
+      }
+      if (v > hi) {
+        hi = v;
+      }
     }
   }
   const span = hi > lo ? hi - lo : 1;
@@ -93,8 +97,11 @@ export function framePng(frame: LatticeFrame, mode: ColorMode, outlines: boolean
   canvas.getContext('2d')!.putImageData(image, 0, 0);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('Could not encode PNG.'));
+      if (blob) {
+        resolve(blob);
+      } else {
+        reject(new Error('Could not encode PNG.'));
+      }
     }, 'image/png');
   });
 }
@@ -127,7 +134,9 @@ export class LatticeRenderer {
       this.drag = { x: e.clientX, y: e.clientY, panX: this.panX, panY: this.panY };
     }, options);
     canvas.addEventListener('pointermove', (e) => {
-      if (!this.drag) return;
+      if (!this.drag) {
+        return;
+      }
       this.panX = this.drag.panX + e.clientX - this.drag.x;
       this.panY = this.drag.panY + e.clientY - this.drag.y;
       this.draw();
@@ -210,7 +219,9 @@ export class LatticeRenderer {
 
   /** Current frame rendered at 3 px per site, as a PNG blob (for export). */
   exportPng(): Promise<Blob> {
-    if (!this.frame) return Promise.reject(new Error('No frame to export yet.'));
+    if (!this.frame) {
+      return Promise.reject(new Error('No frame to export yet.'));
+    }
     return framePng(this.frame, this.mode, this.outlines);
   }
 
@@ -224,7 +235,9 @@ export class LatticeRenderer {
 
   draw(): void {
     const ctx = this.canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     const cssW = this.canvas.clientWidth;
     const cssH = this.canvas.clientHeight;
@@ -234,7 +247,9 @@ export class LatticeRenderer {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    if (!this.frame || cssW === 0 || cssH === 0) return;
+    if (!this.frame || cssW === 0 || cssH === 0) {
+      return;
+    }
     const { width, height } = this.frame;
     // Outlines need sub-site resolution; scale the buffer when zoomed in enough.
     const fit = Math.min(cssW / width, cssH / height) * 0.96;

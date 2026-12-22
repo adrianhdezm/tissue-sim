@@ -59,12 +59,16 @@ export function StoreProvider({ connect, children }: { connect: Connect; childre
 /** One slice of the application state (re-renders only when that slice changes). */
 export function useSlice<K extends SliceKey>(key: K): AppState[K] {
   const value = use(sliceContexts[key] as Context<AppState[K] | null>);
-  if (value === null) throw new Error('useSlice must be used inside <StoreProvider>.');
+  if (value === null) {
+    throw new Error('useSlice must be used inside <StoreProvider>.');
+  }
   return value;
 }
 
 export function useDispatch(): Dispatch<Action> {
   const dispatch = use(DispatchContext);
-  if (!dispatch) throw new Error('useDispatch must be used inside <StoreProvider>.');
+  if (!dispatch) {
+    throw new Error('useDispatch must be used inside <StoreProvider>.');
+  }
   return dispatch;
 }

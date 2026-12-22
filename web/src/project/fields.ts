@@ -101,8 +101,11 @@ export const FIELDS: readonly FieldSpec[] = [
     help: 'What this project simulates.',
     get: (p) => p.description ?? '',
     set: (p, v) => {
-      if (v === '') delete p.description;
-      else p.description = v as string;
+      if (v === '') {
+        delete p.description;
+      } else {
+        p.description = v as string;
+      }
     },
   },
   {
@@ -110,8 +113,11 @@ export const FIELDS: readonly FieldSpec[] = [
     help: 'Citation of the work the parameters come from.',
     get: (p) => p.reference ?? '',
     set: (p, v) => {
-      if (v === '') delete p.reference;
-      else p.reference = v as string;
+      if (v === '') {
+        delete p.reference;
+      } else {
+        p.reference = v as string;
+      }
     },
   },
   {
@@ -130,8 +136,11 @@ export const FIELDS: readonly FieldSpec[] = [
     get: (p) => p.simulation.depth ?? 1,
     set: (p, v) => {
       const { xy, z } = boundaries(p.simulation);
-      if (v === 1) delete p.simulation.depth;
-      else p.simulation.depth = v as number;
+      if (v === 1) {
+        delete p.simulation.depth;
+      } else {
+        p.simulation.depth = v as number;
+      }
       setBoundaries(p.simulation, xy, z);
     },
   },
@@ -162,8 +171,11 @@ export const FIELDS: readonly FieldSpec[] = [
     help: 'Overrides the neighbourhood; higher orders make surfaces more isotropic.',
     get: (p) => String(p.simulation.neighbor_order ?? 'auto'),
     set: (p, v) => {
-      if (v === 'auto') delete p.simulation.neighbor_order;
-      else p.simulation.neighbor_order = Number(v);
+      if (v === 'auto') {
+        delete p.simulation.neighbor_order;
+      } else {
+        p.simulation.neighbor_order = Number(v);
+      }
     },
   },
   {
@@ -172,8 +184,11 @@ export const FIELDS: readonly FieldSpec[] = [
     help: 'Neighbours a copy may come from (at most the bond order).',
     get: (p) => String(p.simulation.proposal_neighbor_order ?? 'auto'),
     set: (p, v) => {
-      if (v === 'auto') delete p.simulation.proposal_neighbor_order;
-      else p.simulation.proposal_neighbor_order = Number(v);
+      if (v === 'auto') {
+        delete p.simulation.proposal_neighbor_order;
+      } else {
+        p.simulation.proposal_neighbor_order = Number(v);
+      }
     },
   },
   {
@@ -266,9 +281,13 @@ export function cellTypes(project: Project): string[] {
 export function adhesionFields(types: readonly string[]): FieldSpec[] {
   const specs: FieldSpec[] = [];
   for (let i = 1; i <= types.length; i++) {
-    for (let j = i; j <= types.length; j++) specs.push(J(i, j, `J(${types[i - 1]!}, ${types[j - 1]!})`));
+    for (let j = i; j <= types.length; j++) {
+      specs.push(J(i, j, `J(${types[i - 1]!}, ${types[j - 1]!})`));
+    }
   }
-  for (let i = 1; i <= types.length; i++) specs.push(J(0, i, `J(${types[i - 1]!}, medium)`));
+  for (let i = 1; i <= types.length; i++) {
+    specs.push(J(0, i, `J(${types[i - 1]!}, medium)`));
+  }
   return specs;
 }
 
@@ -278,8 +297,12 @@ const TILING_FIELDS = new Set(['cells', 'dark-fraction', 'equilibration', 'size-
 /** How a project's initial cells are made. */
 export function initializationKind(project: Project): 'tiling' | 'pif' | 'scatter' {
   const init = project.simulation.initialization;
-  if (init.pif !== undefined) return 'pif';
-  if (init.scatter !== undefined) return 'scatter';
+  if (init.pif !== undefined) {
+    return 'pif';
+  }
+  if (init.scatter !== undefined) {
+    return 'scatter';
+  }
   return 'tiling';
 }
 
@@ -290,7 +313,9 @@ export function fieldsFor(project: Project): FieldSpec[] {
   // Adhesion goes at the end of the physics fields.
   let at = 0;
   fields.forEach((f, i) => {
-    if (f.group === 'physics') at = i + 1;
+    if (f.group === 'physics') {
+      at = i + 1;
+    }
   });
   fields.splice(at, 0, ...adhesionFields(cellTypes(project)));
   return fields;
@@ -298,7 +323,9 @@ export function fieldsFor(project: Project): FieldSpec[] {
 
 export function field(id: string): FieldSpec {
   const spec = FIELDS.find((f) => f.id === id);
-  if (spec) return spec;
+  if (spec) {
+    return spec;
+  }
   const m = /^j-(?:(\d)(\d)|(\d+)-(\d+))$/.exec(id);
   if (m) {
     const row = Number(m[1] ?? m[3]);
@@ -319,28 +346,50 @@ export function parseField(spec: FieldSpec, raw: string): FieldResult {
   }
   const text = raw.trim();
   if (spec.kind === 'text' || spec.kind === 'textarea') {
-    if (text === '' && !spec.optional) return { ok: false, error: 'Required.' };
-    if (spec.maxLength !== undefined && text.length > spec.maxLength) return { ok: false, error: `At most ${spec.maxLength} characters.` };
+    if (text === '' && !spec.optional) {
+      return { ok: false, error: 'Required.' };
+    }
+    if (spec.maxLength !== undefined && text.length > spec.maxLength) {
+      return { ok: false, error: `At most ${spec.maxLength} characters.` };
+    }
     return { ok: true, value: text };
   }
   if (spec.kind === 'list') {
-    if (text === '') return spec.optional ? { ok: true, value: [] } : { ok: false, error: 'Required.' };
+    if (text === '') {
+      return spec.optional ? { ok: true, value: [] } : { ok: false, error: 'Required.' };
+    }
     const values: number[] = [];
     for (const part of text.split(/[\s,]+/).filter((p) => p !== '')) {
       const v = Number(part);
-      if (!Number.isInteger(v)) return { ok: false, error: `“${part}” is not a whole number.` };
-      if (spec.min !== undefined && v < spec.min) return { ok: false, error: `Values must be ≥ ${spec.min}.` };
-      if (spec.max !== undefined && v > spec.max) return { ok: false, error: `Values must be ≤ ${spec.max}.` };
+      if (!Number.isInteger(v)) {
+        return { ok: false, error: `“${part}” is not a whole number.` };
+      }
+      if (spec.min !== undefined && v < spec.min) {
+        return { ok: false, error: `Values must be ≥ ${spec.min}.` };
+      }
+      if (spec.max !== undefined && v > spec.max) {
+        return { ok: false, error: `Values must be ≤ ${spec.max}.` };
+      }
       values.push(v);
     }
     return { ok: true, value: [...new Set(values)].sort((a, b) => a - b) };
   }
-  if (text === '') return { ok: false, error: 'Required.' };
+  if (text === '') {
+    return { ok: false, error: 'Required.' };
+  }
   const value = Number(text);
-  if (!Number.isFinite(value)) return { ok: false, error: 'Enter a number.' };
-  if (spec.kind === 'int' && !Number.isInteger(value)) return { ok: false, error: 'Enter a whole number.' };
-  if (spec.min !== undefined && value < spec.min) return { ok: false, error: `Must be ≥ ${spec.min}.` };
-  if (spec.max !== undefined && value > spec.max) return { ok: false, error: `Must be ≤ ${spec.max}.` };
+  if (!Number.isFinite(value)) {
+    return { ok: false, error: 'Enter a number.' };
+  }
+  if (spec.kind === 'int' && !Number.isInteger(value)) {
+    return { ok: false, error: 'Enter a whole number.' };
+  }
+  if (spec.min !== undefined && value < spec.min) {
+    return { ok: false, error: `Must be ≥ ${spec.min}.` };
+  }
+  if (spec.max !== undefined && value > spec.max) {
+    return { ok: false, error: `Must be ≤ ${spec.max}.` };
+  }
   return { ok: true, value };
 }
 
@@ -366,7 +415,9 @@ export function latticeLabel(sim: Pick<SimulationConfig, 'width' | 'height' | 'd
  */
 export function largeLatticeNote(sim: Pick<SimulationConfig, 'width' | 'height' | 'depth'>): string | null {
   const sites = sim.width * sim.height * (sim.depth ?? 1);
-  if ((sim.depth ?? 1) <= 1 || sites <= LARGE_SITES_WEB || sites > MAX_SITES_WEB) return null;
+  if ((sim.depth ?? 1) <= 1 || sites <= LARGE_SITES_WEB || sites > MAX_SITES_WEB) {
+    return null;
+  }
   return `Large lattice (${sites.toLocaleString('en-US')} sites): it runs in the browser, but slowly (around a second per MCS) and with several hundred MB of memory. Long runs are faster with the command-line tool.`;
 }
 
@@ -390,9 +441,13 @@ export function latticeRules(project: Project): LatticeRules {
   const names: string[] = [];
   for (const f of project.simulation.fields ?? []) {
     const kernel = f.solver?.kernel;
-    if (!kernel) continue;
+    if (!kernel) {
+      continue;
+    }
     names.push(f.name);
-    if (kernel.coarse_grain > 0) multipleOf = (multipleOf * kernel.coarse_grain) / gcd(multipleOf, kernel.coarse_grain);
+    if (kernel.coarse_grain > 0) {
+      multipleOf = (multipleOf * kernel.coarse_grain) / gcd(multipleOf, kernel.coarse_grain);
+    }
   }
   const fieldNames = names.map((n) => `“${n}”`).join(', ');
   let reason = '';
@@ -413,7 +468,9 @@ export function latticeRules(project: Project): LatticeRules {
 export function browserLattice(project: Project): { width: number; height: number; depth: number } | null {
   const { width, height, depth = 1 } = project.simulation;
   const sites = width * height * depth;
-  if (depth <= 1 || sites <= MAX_SITES_WEB) return null;
+  if (depth <= 1 || sites <= MAX_SITES_WEB) {
+    return null;
+  }
   const g = latticeRules(project).multipleOf;
   const scale = Math.cbrt(MAX_SITES_WEB / sites);
   const fit = (n: number) => Math.max(g, Math.floor((n * scale) / g) * g);
@@ -428,7 +485,9 @@ export function browserLattice(project: Project): { width: number; height: numbe
  */
 export function fitToBrowser(project: Project): Project | null {
   const dims = browserLattice(project);
-  if (!dims || initializationKind(project) !== 'tiling' || project.simulation.morphogenesis) return null;
+  if (!dims || initializationKind(project) !== 'tiling' || project.simulation.morphogenesis) {
+    return null;
+  }
   const next = structuredClone(project);
   const sim = next.simulation;
   const before = latticeLabel(sim);
@@ -484,14 +543,24 @@ const FORM_KEYS = new Set([
 export function extraBlocks(project: Project): string[] {
   const labels: string[] = [];
   for (const [key, value] of Object.entries(project.simulation)) {
-    if (FORM_KEYS.has(key) || value === undefined || value === null) continue;
+    if (FORM_KEYS.has(key) || value === undefined || value === null) {
+      continue;
+    }
     let label = EXTRA_BLOCKS[key] ?? key.replaceAll('_', ' ');
-    if (key === 'fields' && Array.isArray(value)) label = `diffusing fields (${(value as { name: string }[]).map((f) => f.name).join(', ')})`;
-    if (!labels.includes(label)) labels.push(label);
+    if (key === 'fields' && Array.isArray(value)) {
+      label = `diffusing fields (${(value as { name: string }[]).map((f) => f.name).join(', ')})`;
+    }
+    if (!labels.includes(label)) {
+      labels.push(label);
+    }
   }
   const init = project.simulation.initialization;
-  if (init.type_fractions) labels.push('type fractions');
-  if (init.region) labels.push('initial region');
+  if (init.type_fractions) {
+    labels.push('type fractions');
+  }
+  if (init.region) {
+    labels.push('initial region');
+  }
   if (init.equilibration_adhesion_matrix || init.equilibration_temperature !== undefined || init.equilibration_lambda_area !== undefined) {
     labels.push('equilibration overrides');
   }
@@ -510,25 +579,36 @@ export function applyTexts(
   const errors: Record<string, string> = {};
   for (const spec of fieldsFor(base)) {
     const raw = texts[spec.id];
-    if (raw === undefined) continue;
+    if (raw === undefined) {
+      continue;
+    }
     const result = parseField(spec, raw);
-    if (result.ok) spec.set(project, result.value);
-    else errors[spec.id] = result.error;
+    if (result.ok) {
+      spec.set(project, result.value);
+    } else {
+      errors[spec.id] = result.error;
+    }
   }
   const { width, height, depth = 1 } = project.simulation;
   const rules = latticeRules(project);
   if (rules.multipleOf > 1) {
     const sides: [string, number][] = [['width', width], ['height', height], ['depth', depth]];
     for (const [id, n] of sides) {
-      if (texts[id] === undefined || errors[id] || (id === 'depth' && n === 1) || n % rules.multipleOf === 0) continue;
+      if (texts[id] === undefined || errors[id] || (id === 'depth' && n === 1) || n % rules.multipleOf === 0) {
+        continue;
+      }
       const down = Math.max(rules.multipleOf, Math.floor(n / rules.multipleOf) * rules.multipleOf);
       errors[id] = `Must be a multiple of ${String(rules.multipleOf)} (try ${String(down)}): ${rules.reason}.`;
     }
   }
   if (rules.periodic && texts.boundary !== undefined) {
     const { xy, z } = boundaries(project.simulation);
-    if (!errors.boundary && xy !== 'periodic') errors.boundary = `Must be periodic: ${rules.reason} needs it.`;
-    if (!errors['boundary-z'] && depth > 1 && z !== 'periodic') errors['boundary-z'] = `Must be periodic: ${rules.reason} needs it.`;
+    if (!errors.boundary && xy !== 'periodic') {
+      errors.boundary = `Must be periodic: ${rules.reason} needs it.`;
+    }
+    if (!errors['boundary-z'] && depth > 1 && z !== 'periodic') {
+      errors['boundary-z'] = `Must be periodic: ${rules.reason} needs it.`;
+    }
   }
   const sites = width * height * depth;
   if (texts.depth !== undefined && !errors.depth && depth > 1 && sites > MAX_SITES_WEB) {

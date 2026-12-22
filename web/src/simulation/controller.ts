@@ -153,10 +153,14 @@ export class SimulationController {
   }
 
   dispose(): void {
-    if (this.disposed) return;
+    if (this.disposed) {
+      return;
+    }
     this.send({ type: 'DISPOSE' });
     this.disposed = true;
-    for (const p of this.pending.values()) p.reject(new Error('Simulation disposed.'));
+    for (const p of this.pending.values()) {
+      p.reject(new Error('Simulation disposed.'));
+    }
     this.pending.clear();
     this.worker.terminate();
   }
@@ -173,7 +177,9 @@ export class SimulationController {
   }
 
   private send(command: WorkerCommand): void {
-    if (this.disposed) return;
+    if (this.disposed) {
+      return;
+    }
     this.worker.postMessage(command);
   }
 

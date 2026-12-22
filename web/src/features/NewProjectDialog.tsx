@@ -108,13 +108,17 @@ function formReducer(state: FormState, action: FormAction): FormState {
       // A shorter duration drops the snapshot times beyond it (as the project itself does).
       if (action.id === 'duration' && result.ok) {
         const snapshots = parseField(field('snapshots'), texts.snapshots ?? '');
-        if (snapshots.ok) texts.snapshots = formatValue((snapshots.value as number[]).filter((t) => t <= (result.value as number)));
+        if (snapshots.ok) {
+          texts.snapshots = formatValue((snapshots.value as number[]).filter((t) => t <= (result.value as number)));
+        }
       }
       // Every field, and the rules between them (lattice size, kernel blocks), checked as you type.
       const draft = applyTexts(state.base, texts);
       const errors = draft.ok ? {} : { ...draft.errors };
       // A taken name is only found on submit; it stays until the name changes.
-      if (action.id !== 'name' && state.errors.name && !errors.name) errors.name = state.errors.name;
+      if (action.id !== 'name' && state.errors.name && !errors.name) {
+        errors.name = state.errors.name;
+      }
       return { ...state, texts, errors, submitError: null };
     }
     case 'invalid': {
@@ -144,7 +148,9 @@ function formReducer(state: FormState, action: FormAction): FormState {
       return { ...state, imported: null, importError: action.message };
     case 'review':
     {
-      if (!state.imported) return state;
+      if (!state.imported) {
+        return state;
+      }
       const start = startState(DEFAULTS, state.imported.project, state.imported.project.name);
       // Show what the imported values break at once (e.g. a lattice too large for the browser).
       const draft = applyTexts(start.base, start.texts);
@@ -179,12 +185,16 @@ export function NewProjectDialog({ startFrom }: { startFrom: string | null }) {
   const library = useSlice('library');
   const { defaultProject } = useSlice('engine');
   const defaults = defaultProject ?? library.projects[0]?.project;
-  if (!defaults) return null;
+  if (!defaults) {
+    return null;
+  }
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) appDispatch({ type: 'dialog/close' });
+        if (!open) {
+          appDispatch({ type: 'dialog/close' });
+        }
       }}
     >
       <DialogContent className="h-[min(720px,calc(100dvh-4rem))] max-w-2xl">
@@ -213,26 +223,39 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
    * reviewed import), or the project it is adapted from (its stored copy).
    */
   function formPif(): { text: string } | { key: string } | null {
-    if (state.base.simulation.initialization.pif === undefined) return null;
-    if (state.startFrom === DEFAULTS && state.imported?.pif && state.imported.project === state.base) return { text: state.imported.pif.text };
-    if (parent?.pif !== undefined) return { key: parent.pif };
+    if (state.base.simulation.initialization.pif === undefined) {
+      return null;
+    }
+    if (state.startFrom === DEFAULTS && state.imported?.pif && state.imported.project === state.base) {
+      return { text: state.imported.pif.text };
+    }
+    if (parent?.pif !== undefined) {
+      return { key: parent.pif };
+    }
     return null;
   }
 
   /** Validates (fields here, physics in the engine) and adds the project. */
   async function create(project: Project, parentId: string | null, run: boolean, pif: { text: string } | { key: string } | null) {
     if (library.projects.some((p) => p.project.name === project.name)) {
-      if (state.tab === 'parameters') dispatch({ type: 'invalid', errors: { name: 'A project with this name already exists.' } });
-      else dispatch({ type: 'failed', message: `A project named “${project.name}” already exists.` });
+      if (state.tab === 'parameters') {
+        dispatch({ type: 'invalid', errors: { name: 'A project with this name already exists.' } });
+      } else {
+        dispatch({ type: 'failed', message: `A project named “${project.name}” already exists.` });
+      }
       return;
     }
     dispatch({ type: 'busy' });
     let key: string | undefined;
     try {
       let text: string | undefined;
-      if (pif !== null) text = 'text' in pif ? pif.text : ((await engine.pifText(pif.key)) ?? undefined);
+      if (pif !== null) {
+        text = 'text' in pif ? pif.text : ((await engine.pifText(pif.key)) ?? undefined);
+      }
       await engine.validate(project, text);
-      if (pif !== null) key = 'key' in pif ? pif.key : await engine.storePif(pif.text);
+      if (pif !== null) {
+        key = 'key' in pif ? pif.key : await engine.storePif(pif.text);
+      }
     } catch (e) {
       dispatch({ type: 'failed', message: errorText(e) });
       return;
@@ -243,7 +266,9 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   function submit(run: boolean) {
     if (state.tab === 'import') {
       const imported = state.imported;
-      if (imported) void create(imported.project, null, run, imported.pif ? { text: imported.pif.text } : null);
+      if (imported) {
+        void create(imported.project, null, run, imported.pif ? { text: imported.pif.text } : null);
+      }
       return;
     }
     const result = applyTexts(state.base, state.texts);
@@ -273,7 +298,9 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   /** Imports a project file and, if given or needed, its PIF file (several files may be dropped at once). */
   async function importFiles(files: FileList | File[] | null | undefined) {
     const list = Array.from(files ?? []);
-    if (list.length === 0) return;
+    if (list.length === 0) {
+      return;
+    }
     const isPif = (f: File) => /\.pif$/i.test(f.name);
     const projectFile = list.find((f) => !isPif(f));
     const pifFile = list.find(isPif);
@@ -296,9 +323,13 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
       const needsPif = imported.project.simulation.initialization.pif !== undefined;
       // A new project file drops the PIF file of the previous one.
       let added: { pif?: AddedPif; pifError?: string };
-      if (pifFile && needsPif) added = await readPif(imported.project, pifFile);
-      else if (projectFile) added = {};
-      else added = { pif: imported.pif, pifError: imported.pifError };
+      if (pifFile && needsPif) {
+        added = await readPif(imported.project, pifFile);
+      } else if (projectFile) {
+        added = {};
+      } else {
+        added = { pif: imported.pif, pifError: imported.pifError };
+      }
       dispatch({ type: 'imported', ...(await withPif(imported, added)) });
     } catch (e) {
       dispatch({ type: 'importFailed', message: `Could not open ${(projectFile ?? pifFile)?.name ?? 'the file'}: ${errorText(e)}` });
@@ -309,7 +340,9 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   async function fitImported() {
     const imported = state.imported;
     const fitted = imported ? fitToBrowser(imported.project) : null;
-    if (!imported || !fitted) return;
+    if (!imported || !fitted) {
+      return;
+    }
     try {
       const issues = await engine.browserIssues(fitted);
       dispatch({ type: 'imported', fileName: imported.fileName, project: fitted, issues, fittedFrom: latticeLabel(imported.project.simulation) });
@@ -595,7 +628,9 @@ function ImportSummary({ fileName, project, issues, fittedFrom, pif, pifError }:
     ['Seed', String(s.seed)],
   ];
   const extras = extraBlocks(project);
-  if (extras.length > 0) rows.push(['Also', extras.join('; ')]);
+  if (extras.length > 0) {
+    rows.push(['Also', extras.join('; ')]);
+  }
   return (
     <div id="import-summary" className="flex flex-col gap-2 rounded-lg border border-border p-3">
       <div className="flex items-baseline justify-between gap-3">

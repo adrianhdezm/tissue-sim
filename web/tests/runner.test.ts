@@ -12,7 +12,9 @@ function setup(over: Partial<RunSettings> = {}, durationMcs = 50) {
   // Acknowledge frames as the UI does.
   const ackAll = () => {
     for (let i = 0; i < 2000 && (h.queue.length > 0 || pendingAck()); i++) {
-      if (pendingAck()) runner.handle({ type: 'FRAME_ACK' });
+      if (pendingAck()) {
+        runner.handle({ type: 'FRAME_ACK' });
+      }
       h.run(1);
     }
   };

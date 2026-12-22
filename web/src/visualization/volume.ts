@@ -62,18 +62,30 @@ export function buildFaces(
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const id = lattice[z * plane + y * w + x]!;
-        if (!visible(id)) continue;
+        if (!visible(id)) {
+          continue;
+        }
         for (let f = 0; f < 6; f++) {
           const { n, u, v } = FACES[f]!;
           const across = idAt(x + n[0]!, y + n[1]!, z + n[2]!);
-          if (across >= 0 && visible(across)) continue;
+          if (across >= 0 && visible(across)) {
+            continue;
+          }
           // Edge bits: v = 0 (−v), u = 1 (+u), v = 1 (+v), u = 0 (−u).
           let mask = 0;
           const differs = (s: number, a: readonly number[]): boolean => idAt(x + s * a[0]!, y + s * a[1]!, z + s * a[2]!) !== id;
-          if (differs(-1, v)) mask |= 1;
-          if (differs(1, u)) mask |= 2;
-          if (differs(1, v)) mask |= 4;
-          if (differs(-1, u)) mask |= 8;
+          if (differs(-1, v)) {
+            mask |= 1;
+          }
+          if (differs(1, u)) {
+            mask |= 2;
+          }
+          if (differs(1, v)) {
+            mask |= 4;
+          }
+          if (differs(-1, u)) {
+            mask |= 8;
+          }
           if (count === capacity) {
             capacity *= 2;
             const grown = new Uint8Array(capacity * STRIDE);
@@ -163,7 +175,9 @@ function multiply(a: Mat4, b: Mat4): Mat4 {
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {
       let s = 0;
-      for (let k = 0; k < 4; k++) s += a[k * 4 + r]! * b[c * 4 + k]!;
+      for (let k = 0; k < 4; k++) {
+        s += a[k * 4 + r]! * b[c * 4 + k]!;
+      }
       m[c * 4 + r] = s;
     }
   }
@@ -196,7 +210,9 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
   const shader = gl.createShader(type)!;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader error');
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(shader) ?? 'shader error');
+  }
   return shader;
 }
 
@@ -221,7 +237,9 @@ export class VolumeRenderer {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.gl = canvas.getContext('webgl2', { antialias: true });
-    if (this.gl) this.setup(this.gl);
+    if (this.gl) {
+      this.setup(this.gl);
+    }
     const options = { signal: this.controller.signal };
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -233,7 +251,9 @@ export class VolumeRenderer {
       this.drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch };
     }, options);
     canvas.addEventListener('pointermove', (e) => {
-      if (!this.drag) return;
+      if (!this.drag) {
+        return;
+      }
       this.yaw = this.drag.yaw + (e.clientX - this.drag.x) * 0.01;
       this.pitch = Math.max(-1.5, Math.min(1.5, this.drag.pitch + (e.clientY - this.drag.y) * 0.01));
       this.schedule();
@@ -309,7 +329,9 @@ export class VolumeRenderer {
     gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
     gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'link error');
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) ?? 'link error');
+    }
     this.program = program;
     gl.useProgram(program);
     const flat = (key: 'c0' | 'u' | 'v' | 'n'): Float32Array => new Float32Array(FACES.flatMap((f) => [...f[key]]));
@@ -334,7 +356,9 @@ export class VolumeRenderer {
   }
 
   private schedule(): void {
-    if (this.raf) return;
+    if (this.raf) {
+      return;
+    }
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       this.draw();
@@ -354,7 +378,9 @@ export class VolumeRenderer {
       this.dirty = false;
     }
     const gl = this.gl;
-    if (!gl || !this.program) return;
+    if (!gl || !this.program) {
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     const w = Math.round(this.canvas.clientWidth * dpr);
     const h = Math.round(this.canvas.clientHeight * dpr);
@@ -365,7 +391,9 @@ export class VolumeRenderer {
     gl.viewport(0, 0, w, h);
     gl.clearColor(24 / 255, 24 / 255, 27 / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!frame || this.faces === 0 || w === 0 || h === 0) return;
+    if (!frame || this.faces === 0 || w === 0 || h === 0) {
+      return;
+    }
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(this.program);
     const radius = 0.5 * Math.hypot(frame.width, frame.height, frame.depth);

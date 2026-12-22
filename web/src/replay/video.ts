@@ -26,8 +26,12 @@ const CAPTION_HEIGHT = 32;
 export const VIDEO_TYPES = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'] as const;
 
 export function supportedVideoType(): string | null {
-  if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement === 'undefined') return null;
-  if (!('captureStream' in HTMLCanvasElement.prototype)) return null;
+  if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement === 'undefined') {
+    return null;
+  }
+  if (!('captureStream' in HTMLCanvasElement.prototype)) {
+    return null;
+  }
   return VIDEO_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? null;
 }
 
@@ -87,9 +91,13 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 /** Encodes `frames` as a WebM video. */
 export async function exportVideo(frames: readonly RecordedFrame[], options: VideoOptions): Promise<Blob> {
   const type = supportedVideoType();
-  if (!type) throw new Error('This browser cannot record video (MediaRecorder with WebM is not available).');
+  if (!type) {
+    throw new Error('This browser cannot record video (MediaRecorder with WebM is not available).');
+  }
   const first = frames[0];
-  if (!first) throw new Error('Nothing has been recorded yet.');
+  if (!first) {
+    throw new Error('Nothing has been recorded yet.');
+  }
   const scale = videoScale(first.width, first.height, options.targetSize ?? 720);
   // Even dimensions keep every encoder happy.
   const canvasW = (first.width * scale + 1) & ~1;
@@ -98,7 +106,9 @@ export async function exportVideo(frames: readonly RecordedFrame[], options: Vid
   canvas.width = canvasW;
   canvas.height = canvasH;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not create a drawing surface for the video.');
+  if (!ctx) {
+    throw new Error('Could not create a drawing surface for the video.');
+  }
 
   const stream = canvas.captureStream(0);
   // `requestFrame` pushes the canvas into a stream created with frame rate 0 (Chrome, Firefox).
@@ -106,7 +116,9 @@ export async function exportVideo(frames: readonly RecordedFrame[], options: Vid
   const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data);
+    if (e.data.size > 0) {
+      chunks.push(e.data);
+    }
   };
   const stopped = new Promise<void>((resolve) => {
     recorder.onstop = () => {
@@ -127,8 +139,12 @@ export async function exportVideo(frames: readonly RecordedFrame[], options: Vid
     // Hold the last frame for half a second so players do not cut it off.
     await wait(500, options.signal);
   } finally {
-    if (recorder.state !== 'inactive') recorder.stop();
-    for (const t of stream.getTracks()) t.stop();
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+    for (const t of stream.getTracks()) {
+      t.stop();
+    }
   }
   await stopped;
   return new Blob(chunks, { type: 'video/webm' });

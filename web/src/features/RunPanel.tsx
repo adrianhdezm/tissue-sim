@@ -48,7 +48,9 @@ function DisplaySection() {
         value={[colorMode]}
         onValueChange={(value: string[]) => {
           const mode = value[0] as ColorMode | undefined;
-          if (mode) engine.setColorMode(mode);
+          if (mode) {
+            engine.setColorMode(mode);
+          }
         }}
       >
         <ToggleGroupItem value="type" id="color-type">
@@ -89,7 +91,9 @@ function DisplaySection() {
 function VolumeSection() {
   const engine = useEngine();
   const { depth, width, height, slice, view, typeNames, hiddenTypes } = useSlice('lattice');
-  if (depth <= 1) return null;
+  if (depth <= 1) {
+    return null;
+  }
   const sliders: { axis: 'x' | 'y' | 'z'; label: string; size: number }[] = [
     { axis: 'z', label: 'xy slice at z', size: depth },
     { axis: 'y', label: 'xz slice at y', size: height },
@@ -103,7 +107,9 @@ function VolumeSection() {
         value={[view]}
         onValueChange={(value: string[]) => {
           const next = value[0] as VolumeView | undefined;
-          if (next) engine.setVolumeView(next);
+          if (next) {
+            engine.setVolumeView(next);
+          }
         }}
       >
         <ToggleGroupItem value="slices" id="view-slices">

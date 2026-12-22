@@ -63,9 +63,8 @@ export default defineConfig([
     },
     rules: {
       // Correctness
-      // Braces around any body that does not sit on the line of its `if`/`for`; a one-line
-      // `if (done) return;` stays as it is.
-      curly: ['error', 'multi-line'],
+      // Braces around every body, even a one-line `if (done) return;`.
+      curly: 'error',
       eqeqeq: ['error', 'smart'],
       'max-classes-per-file': ['error', 1],
       '@typescript-eslint/consistent-type-imports': ['error', { prefer: 'type-imports', fixStyle: 'inline-type-imports' }],

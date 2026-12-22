@@ -23,10 +23,14 @@ describe('Recording', () => {
   it('thins to every other frame and doubles the interval when full', () => {
     const intervals: number[] = [];
     const r = new Recording({ maxFrames: 5, onIntervalChange: (i) => intervals.push(i) });
-    for (let t = 0; t <= 5; t++) r.add(record(t));
+    for (let t = 0; t <= 5; t++) {
+      r.add(record(t));
+    }
     expect(r.frames.map((f) => f.mcs)).toEqual([0, 2, 4, 5]);
     expect(r.interval).toBe(2);
-    for (const t of [6, 8, 10]) r.add(record(t));
+    for (const t of [6, 8, 10]) {
+      r.add(record(t));
+    }
     expect(r.frames.map((f) => f.mcs)).toEqual([0, 4, 8, 10]);
     expect(intervals).toEqual([2, 4]);
     r.clear();
@@ -36,14 +40,18 @@ describe('Recording', () => {
 
   it('respects a memory budget', () => {
     const r = new Recording({ maxFrames: 1000, budgetBytes: 300 });
-    for (let t = 0; t < 20; t++) r.add(record(t));
+    for (let t = 0; t < 20; t++) {
+      r.add(record(t));
+    }
     expect(r.byteLength).toBeLessThanOrEqual(300);
     expect(r.frames.at(-1)!.mcs).toBe(19);
   });
 
   it('finds the frame at or before a time', () => {
     const r = new Recording();
-    for (const t of [0, 5, 10]) r.add(record(t));
+    for (const t of [0, 5, 10]) {
+      r.add(record(t));
+    }
     expect([r.indexAt(-1), r.indexAt(0), r.indexAt(7), r.indexAt(10), r.indexAt(99)]).toEqual([0, 0, 1, 2, 2]);
   });
 });

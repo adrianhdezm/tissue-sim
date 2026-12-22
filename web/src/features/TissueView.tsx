@@ -76,7 +76,9 @@ function Legend() {
 
 function ReplayBadge() {
   const replay = useSlice('replay');
-  if (replay.mcs === null) return null;
+  if (replay.mcs === null) {
+    return null;
+  }
   return (
     <div id="replay-badge" className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 font-mono text-xs text-amber-200">
       Replay · t = {formatTime(replay.mcs)} MCS
@@ -107,8 +109,11 @@ function ZoomControls() {
           aria-label="Full screen"
           onClick={(e) => {
             const view = e.currentTarget.closest('[data-tissue]');
-            if (document.fullscreenElement) void document.exitFullscreen();
-            else if (view) void view.requestFullscreen();
+            if (document.fullscreenElement) {
+              void document.exitFullscreen();
+            } else if (view) {
+              void view.requestFullscreen();
+            }
           }}
         >
           <ExpandIcon />
@@ -128,7 +133,9 @@ function InitOverlay() {
       </div>
     );
   }
-  if (status !== 'loading' && status !== 'initializing') return null;
+  if (status !== 'loading' && status !== 'initializing') {
+    return null;
+  }
   const label = status === 'loading' ? 'Starting the simulation engine…' : 'Building the initial condition…';
   return (
     <div role="status" className="absolute inset-0 flex items-center justify-center bg-panel/70">

@@ -13,7 +13,9 @@ export function toCsv(columns: readonly string[], samples: readonly Measurements
 }
 
 function formatNumber(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '';
+  if (value === undefined || !Number.isFinite(value)) {
+    return '';
+  }
   return String(value);
 }
 
@@ -53,7 +55,9 @@ export function intervalAcceptance(samples: readonly Measurements[]): { mcs: num
     const prev = samples[i - 1];
     const dAttempts = prev ? cur.attempts - prev.attempts : cur.attempts;
     const dAccepted = prev ? cur.accepted - prev.accepted : cur.accepted;
-    if (dAttempts > 0) out.push({ mcs: cur.mcs, rate: dAccepted / dAttempts });
+    if (dAttempts > 0) {
+      out.push({ mcs: cur.mcs, rate: dAccepted / dAttempts });
+    }
   }
   return out;
 }

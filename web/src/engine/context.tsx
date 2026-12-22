@@ -16,7 +16,9 @@ export function EngineProvider({ engine, children }: { engine: Engine; children:
 /** Commands that reach the simulation (open, run, replay, export…). */
 export function useEngine(): Engine {
   const engine = use(EngineContext);
-  if (!engine) {throw new Error('useEngine must be used inside <EngineProvider>.');}
+  if (!engine) {
+    throw new Error('useEngine must be used inside <EngineProvider>.');
+  }
   return engine;
 }
 

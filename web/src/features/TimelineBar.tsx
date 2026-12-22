@@ -155,7 +155,9 @@ function IconButton({
 }
 
 function playLabel(status: SimulationStatus): string {
-  if (status === 'paused') return 'Continue';
+  if (status === 'paused') {
+    return 'Continue';
+  }
   return isEnded(status) ? 'Run ended — reset to run again' : 'Run';
 }
 
@@ -230,7 +232,9 @@ function Clock() {
 
 function RecordedLabel() {
   const { recorded } = useSlice('run');
-  if (recorded.count === 0) return null;
+  if (recorded.count === 0) {
+    return null;
+  }
   return (
     <span
       id="timeline-label"

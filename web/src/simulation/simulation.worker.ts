@@ -51,8 +51,11 @@ scope.onmessage = (event) => {
     scope.close();
     return;
   }
-  if (runner) runner.handle(command);
-  else queue.push(command);
+  if (runner) {
+    runner.handle(command);
+  } else {
+    queue.push(command);
+  }
 };
 
 function loadExamples(parse: (text: string) => Project): Project[] {
@@ -98,7 +101,9 @@ init()
       defaultProject: JSON.parse(defaultProject()) as Project,
       examples: loadExamples(parse),
     });
-    for (const command of queue.splice(0)) runner.handle(command);
+    for (const command of queue.splice(0)) {
+      runner.handle(command);
+    }
   })
   .catch((error: unknown) => {
     post({

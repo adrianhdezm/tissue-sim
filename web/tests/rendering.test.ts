@@ -54,7 +54,9 @@ describe('rasterize', () => {
   });
 
   it('provides a legend for each mode', () => {
-    for (const mode of ['type', 'cell', 'grayscale'] as const) expect(legend(mode)).toHaveLength(3);
+    for (const mode of ['type', 'cell', 'grayscale'] as const) {
+      expect(legend(mode)).toHaveLength(3);
+    }
   });
 });
 

@@ -18,12 +18,16 @@ export function ConfigurationDialog() {
   const dispatch = useDispatch();
   const library = useSlice('library');
   const stored = activeProject(library);
-  if (!stored) return null;
+  if (!stored) {
+    return null;
+  }
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) dispatch({ type: 'dialog/close' });
+        if (!open) {
+          dispatch({ type: 'dialog/close' });
+        }
       }}
     >
       <DialogContent className="h-[min(760px,calc(100dvh-4rem))] max-w-2xl">

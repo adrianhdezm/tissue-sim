@@ -58,6 +58,8 @@ describe('plot series', () => {
     expect(timelinePosition(10000, 10000)).toBe(1);
     expect(timelinePosition(99, 9999)).toBeCloseTo(0.5);
     expect(timelinePosition(2500, 10000, 'linear')).toBe(0.25);
-    for (const t of [0, 3, 99, 1234, 10000]) expect(timelineTime(timelinePosition(t, 10000), 10000)).toBeCloseTo(t, 6);
+    for (const t of [0, 3, 99, 1234, 10000]) {
+      expect(timelineTime(timelinePosition(t, 10000), 10000)).toBeCloseTo(t, 6);
+    }
   });
 });

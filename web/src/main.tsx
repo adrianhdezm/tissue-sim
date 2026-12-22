@@ -16,15 +16,21 @@ const connect = engine.connect.bind(engine);
 
 // Space toggles run ⇄ pause, unless the focus is in a control that uses the key.
 window.addEventListener('keydown', (event) => {
-  if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('input, textarea, button, select, [role="slider"], [role="menu"], [role="dialog"], [contenteditable="true"]')) return;
+  if (target?.closest('input, textarea, button, select, [role="slider"], [role="menu"], [role="dialog"], [contenteditable="true"]')) {
+    return;
+  }
   event.preventDefault();
   engine.togglePlay();
 });
 
 const root = document.getElementById('root');
-if (!root) throw new Error('Missing #root element.');
+if (!root) {
+  throw new Error('Missing #root element.');
+}
 
 createRoot(root).render(
   <StrictMode>

@@ -250,7 +250,9 @@ export class SimulationRunner {
   }
 
   private computeSampleTimes(): void {
-    if (!this.project) return;
+    if (!this.project) {
+      return;
+    }
     const end = this.duration();
     const protocol: ProtocolConfig = {
       ...this.project.protocol,
@@ -260,13 +262,17 @@ export class SimulationRunner {
     const now = this.engine?.isReady() ? this.engine.mcs() : 0;
     const taken = new Set(this.history.map((m) => m.mcs));
     this.nextSample = this.sampleTimes.findIndex((t) => t > now || (t === now && !taken.has(t)));
-    if (this.nextSample < 0) this.nextSample = this.sampleTimes.length;
+    if (this.nextSample < 0) {
+      this.nextSample = this.sampleTimes.length;
+    }
   }
 
   private play(): void {
     const engine = this.requireReady();
     this.requireOpen();
-    if (this.status === 'running') return;
+    if (this.status === 'running') {
+      return;
+    }
     if (engine.mcs() >= this.duration()) {
       throw new Error(`The run already reached its duration of ${this.duration()} MCS; extend the duration or start again.`);
     }
@@ -287,7 +293,9 @@ export class SimulationRunner {
   }
 
   private step(mcs: number): void {
-    if (!Number.isInteger(mcs) || mcs < 1) throw new Error('Step size must be a positive integer number of MCS.');
+    if (!Number.isInteger(mcs) || mcs < 1) {
+      throw new Error('Step size must be a positive integer number of MCS.');
+    }
     const engine = this.requireReady();
     this.requireOpen();
     const target = Math.floor(engine.mcs() + 1e-9) + mcs;
@@ -301,7 +309,9 @@ export class SimulationRunner {
   /** Ends the run. The final state stays available for snapshots and export. */
   private stop(): void {
     this.requireReady();
-    if (this.status === 'stopped' || this.status === 'completed') return;
+    if (this.status === 'stopped' || this.status === 'completed') {
+      return;
+    }
     this.stopAtMcs = null;
     this.autoplay = false;
     this.recordFinal();
@@ -335,12 +345,16 @@ export class SimulationRunner {
     }
     if (command.durationMcs !== undefined && this.project) {
       const d = command.durationMcs;
-      if (!Number.isInteger(d) || d < 1 || d > MAX_DURATION_MCS) throw new Error('Duration must be an integer between 1 and 10⁹ MCS.');
+      if (!Number.isInteger(d) || d < 1 || d > MAX_DURATION_MCS) {
+        throw new Error('Duration must be an integer between 1 and 10⁹ MCS.');
+      }
       const protocol = this.project.protocol;
       protocol.simulation_mcs = d;
       protocol.snapshot_mcs = protocol.snapshot_mcs.filter((t) => t <= d);
       this.computeSampleTimes();
-      if (this.status === 'completed' && engine && engine.mcs() < d) this.setStatus('paused');
+      if (this.status === 'completed' && engine && engine.mcs() < d) {
+        this.setStatus('paused');
+      }
     }
     if (command.settings && this.settings) {
       const next = { ...this.settings, ...command.settings };
@@ -355,7 +369,9 @@ export class SimulationRunner {
   }
 
   private setRecordInterval(interval: number): void {
-    if (!Number.isInteger(interval) || interval < 1) throw new Error('Recording interval must be a positive integer number of MCS.');
+    if (!Number.isInteger(interval) || interval < 1) {
+      throw new Error('Recording interval must be a positive integer number of MCS.');
+    }
     this.recordInterval = interval;
     const after = Math.max(this.lastRecordedMcs, -1);
     this.nextRecordMcs = (Math.floor(after / interval) + 1) * interval;
@@ -364,7 +380,9 @@ export class SimulationRunner {
   /** Moves the slices of a 3D run and sends a frame showing them. */
   private setSlice(position: SlicePosition): void {
     const engine = this.engine;
-    if (!engine || this.depth === 1) return;
+    if (!engine || this.depth === 1) {
+      return;
+    }
     const clamp = (v: number, n: number): number => (Number.isFinite(v) ? Math.min(n - 1, Math.max(0, Math.round(v))) : 0);
     this.slice = {
       x: clamp(position.x, engine.width()),
@@ -376,7 +394,9 @@ export class SimulationRunner {
 
   private volume(requestId: number): void {
     const engine = this.engine;
-    if (!engine) throw new Error('No simulation has been initialised.');
+    if (!engine) {
+      throw new Error('No simulation has been initialised.');
+    }
     const lattice = engine.getLattice();
     const cellTypes = engine.getCellTypes();
     this.post(
@@ -425,7 +445,9 @@ export class SimulationRunner {
   }
 
   private exportData(requestId: number): void {
-    if (!this.project || !this.settings) throw new Error('Nothing to export yet.');
+    if (!this.project || !this.settings) {
+      throw new Error('Nothing to export yet.');
+    }
     this.post({
       type: 'EXPORT',
       requestId,
@@ -441,8 +463,12 @@ export class SimulationRunner {
   }
 
   private requireReady(): Engine {
-    if (!this.engine) throw new Error('No simulation has been initialised.');
-    if (!this.engine.isReady()) throw new Error('The simulation is still being initialised.');
+    if (!this.engine) {
+      throw new Error('No simulation has been initialised.');
+    }
+    if (!this.engine.isReady()) {
+      throw new Error('The simulation is still being initialised.');
+    }
     return this.engine;
   }
 
@@ -452,14 +478,18 @@ export class SimulationRunner {
   }
 
   private scheduleTick(delayMs: number): void {
-    if (this.tickScheduled) return;
+    if (this.tickScheduled) {
+      return;
+    }
     this.tickScheduled = true;
     const generation = this.generation;
     this.schedule(() => {
       this.tickScheduled = false;
       if (generation !== this.generation) {
         // A reload happened while this tick was queued; the new run schedules its own.
-        if (this.status === 'initializing' || this.status === 'running') this.scheduleTick(0);
+        if (this.status === 'initializing' || this.status === 'running') {
+          this.scheduleTick(0);
+        }
         return;
       }
       try {
@@ -472,8 +502,11 @@ export class SimulationRunner {
   }
 
   private tick(): void {
-    if (this.status === 'initializing') this.initializationTick();
-    else if (this.status === 'running') this.runningTick();
+    if (this.status === 'initializing') {
+      this.initializationTick();
+    } else if (this.status === 'running') {
+      this.runningTick();
+    }
   }
 
   private budget(): number {
@@ -547,12 +580,16 @@ export class SimulationRunner {
     const remaining = boundaryMcs * apm - engine.attempts();
     const n = Math.max(0, Math.min(budget, remaining));
     const t0 = this.clock();
-    if (n > 0) engine.runAttempts(n);
+    if (n > 0) {
+      engine.runAttempts(n);
+    }
     const dt = this.clock() - t0;
     this.learnThroughput(n, dt);
     this.elapsedMs += dt;
     this.rateWindow.push({ t: this.clock(), attempts: engine.attempts() });
-    while (this.rateWindow.length > 2 && this.rateWindow[0]!.t < this.clock() - 1000) this.rateWindow.shift();
+    while (this.rateWindow.length > 2 && this.rateWindow[0]!.t < this.clock() - 1000) {
+      this.rateWindow.shift();
+    }
 
     this.takeDueSamples();
     this.takeDueRecords();
@@ -596,14 +633,18 @@ export class SimulationRunner {
   private takeDueRecords(): void {
     const engine = this.engine!;
     const mcs = engine.mcs();
-    if (mcs + 1e-9 < this.nextRecordMcs) return;
+    if (mcs + 1e-9 < this.nextRecordMcs) {
+      return;
+    }
     this.postRecord();
     this.nextRecordMcs = (Math.floor(mcs / this.recordInterval) + 1) * this.recordInterval;
   }
 
   /** Records the state at the end of a run if it is not on the recording grid. */
   private recordFinal(): void {
-    if (this.engine && this.engine.mcs() > this.lastRecordedMcs) this.postRecord();
+    if (this.engine && this.engine.mcs() > this.lastRecordedMcs) {
+      this.postRecord();
+    }
   }
 
   private postRecord(): void {
@@ -626,9 +667,13 @@ export class SimulationRunner {
    */
   private requestFrame(force: boolean): void {
     const engine = this.engine;
-    if (!engine) return;
+    if (!engine) {
+      return;
+    }
     const now = this.clock();
-    if (!force && (this.awaitingAck || now - this.lastFrameAt < Math.max(FRAME_INTERVAL_MS, 4 * this.frameCostMs))) return;
+    if (!force && (this.awaitingAck || now - this.lastFrameAt < Math.max(FRAME_INTERVAL_MS, 4 * this.frameCostMs))) {
+      return;
+    }
     this.awaitingAck = true;
     this.lastFrameAt = now;
     const lattice = this.picture(engine);
@@ -722,7 +767,11 @@ export function validateSettings(settings: RunSettings): void {
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === 'string') return error;
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === 'string') {
+    return error;
+  }
   return 'Unknown error';
 }

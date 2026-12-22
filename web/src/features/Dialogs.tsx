@@ -45,7 +45,9 @@ function YamlDialog({ yaml }: { yaml: string }) {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) dispatch({ type: 'dialog/close' });
+        if (!open) {
+          dispatch({ type: 'dialog/close' });
+        }
       }}
     >
       <DialogContent className="max-w-2xl">
@@ -87,12 +89,16 @@ function DeleteDialog({ id }: { id: string }) {
   const engine = useEngine();
   const library = useSlice('library');
   const stored = library.projects.find((p) => p.id === id);
-  if (!stored) return null;
+  if (!stored) {
+    return null;
+  }
   return (
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open) dispatch({ type: 'dialog/close' });
+        if (!open) {
+          dispatch({ type: 'dialog/close' });
+        }
       }}
     >
       <AlertDialogContent>

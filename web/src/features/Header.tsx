@@ -47,7 +47,9 @@ function ViewSwitch() {
       value={[main]}
       onValueChange={(value: string[]) => {
         const next = value[0] as MainView | undefined;
-        if (next) dispatch({ type: 'view/main', main: next });
+        if (next) {
+          dispatch({ type: 'view/main', main: next });
+        }
       }}
       className="ml-auto"
     >
@@ -68,7 +70,9 @@ export function NoticeBar() {
   const dispatch = useDispatch();
   const engine = useEngine();
   const { error, videoProgress } = useSlice('notice');
-  if (!error && videoProgress === null) return null;
+  if (!error && videoProgress === null) {
+    return null;
+  }
   return (
     <div className="flex shrink-0 flex-col gap-px">
       {error && (

@@ -75,7 +75,9 @@ function liveFigures(frame: FramePayload, acceptance: number | null, previous: L
 
 /** The xy slice on screen of a snapshot (the snapshot itself in 2D). */
 function xySlice(snapshot: SnapshotPayload): LatticeFrame {
-  if (!snapshot.depth) return snapshot;
+  if (!snapshot.depth) {
+    return snapshot;
+  }
   const plane = snapshot.width * snapshot.height;
   const z = snapshot.sliceZ ?? 0;
   return { ...snapshot, lattice: snapshot.lattice.subarray(z * plane, (z + 1) * plane) };
@@ -130,30 +132,45 @@ export class Engine {
   /** Connects the reducer's dispatch; returns the disconnect function. */
   connect(dispatch: Dispatch): () => void {
     this.dispatchFn = dispatch;
-    for (const action of this.queued.splice(0)) dispatch(action);
+    for (const action of this.queued.splice(0)) {
+      dispatch(action);
+    }
     return () => {
-      if (this.dispatchFn === dispatch) this.dispatchFn = null;
+      if (this.dispatchFn === dispatch) {
+        this.dispatchFn = null;
+      }
     };
   }
 
   private dispatch(action: Action): void {
-    if (this.dispatchFn) this.dispatchFn(action);
-    else this.queued.push(action);
+    if (this.dispatchFn) {
+      this.dispatchFn(action);
+    } else {
+      this.queued.push(action);
+    }
   }
 
   /** Ref callback for the lattice canvas (React 19 ref cleanup). */
   readonly attachCanvas = (canvas: HTMLCanvasElement | null): (() => void) | undefined => {
-    if (!canvas) return undefined;
+    if (!canvas) {
+      return undefined;
+    }
     const renderer = new LatticeRenderer(canvas);
     renderer.setMode(this.colorMode);
     renderer.setOutlines(this.outlines);
-    if (this.hiddenTypes.length > 0) renderer.setHiddenTypes(this.hiddenTypes);
+    if (this.hiddenTypes.length > 0) {
+      renderer.setHiddenTypes(this.hiddenTypes);
+    }
     const shown = this.replayIndex !== null ? this.recording.frames[this.replayIndex] : this.lastLive;
-    if (shown) renderer.setFrame(shown);
+    if (shown) {
+      renderer.setFrame(shown);
+    }
     this.renderer = renderer;
     return () => {
       renderer.dispose();
-      if (this.renderer === renderer) this.renderer = null;
+      if (this.renderer === renderer) {
+        this.renderer = null;
+      }
     };
   };
 
@@ -165,24 +182,32 @@ export class Engine {
 
   private sideAttacher(axis: SideAxis): (canvas: HTMLCanvasElement | null) => (() => void) | undefined {
     return (canvas) => {
-      if (!canvas) return undefined;
+      if (!canvas) {
+        return undefined;
+      }
       const renderer = new LatticeRenderer(canvas);
       renderer.setMode(this.colorMode);
       renderer.setOutlines(this.outlines);
       renderer.setHiddenTypes(this.hiddenTypes);
       const frame = this.sideFrames[axis];
-      if (frame) renderer.setFrame(frame);
+      if (frame) {
+        renderer.setFrame(frame);
+      }
       this.sideRenderers[axis] = renderer;
       return () => {
         renderer.dispose();
-        if (this.sideRenderers[axis] === renderer) this.sideRenderers[axis] = null;
+        if (this.sideRenderers[axis] === renderer) {
+          this.sideRenderers[axis] = null;
+        }
       };
     };
   }
 
   /** Ref callback for the canvas of the 3D view. */
   readonly attachVolumeCanvas = (canvas: HTMLCanvasElement | null): (() => void) | undefined => {
-    if (!canvas) return undefined;
+    if (!canvas) {
+      return undefined;
+    }
     const renderer = new VolumeRenderer(canvas);
     renderer.setMode(this.colorMode);
     renderer.setHiddenTypes(this.hiddenTypes);
@@ -191,7 +216,9 @@ export class Engine {
     this.refreshVolume();
     return () => {
       renderer.dispose();
-      if (this.volumeRenderer === renderer) this.volumeRenderer = null;
+      if (this.volumeRenderer === renderer) {
+        this.volumeRenderer = null;
+      }
     };
   };
 
@@ -210,19 +237,26 @@ export class Engine {
       const library = seedLibrary(loadLibrary(browserStore()), info.examples);
       this.dispatch({ type: 'engine/ready', version: info.engineVersion, defaultProject: info.defaultProject, examples: info.examples, library });
       const active = activeProject(library);
-      if (active) this.load(active, false);
-      else this.dispatch({ type: 'run/load', projectId: null });
+      if (active) {
+        this.load(active, false);
+      } else {
+        this.dispatch({ type: 'run/load', projectId: null });
+      }
     });
     c.on('status', (status, mcs) => {
       this.status = status;
-      if (!canReplay(status)) this.exitReplay();
+      if (!canReplay(status)) {
+        this.exitReplay();
+      }
       this.dispatch({ type: 'run/status', status, mcs });
     });
     c.on('ready', (info) => {
       this.dispatch({ type: 'lattice/ready', width: info.width, height: info.height, depth: info.depth, typeNames: info.typeNames });
     });
     c.on('progress', (phase, fraction) => {
-      if (phase === 'equilibrating') this.dispatch({ type: 'run/progress', fraction });
+      if (phase === 'equilibrating') {
+        this.dispatch({ type: 'run/progress', fraction });
+      }
     });
     c.on('frame', (frame) => {
       this.onFrame(frame);
@@ -255,7 +289,9 @@ export class Engine {
     }
     this.lastCounts = { attempts: frame.attempts, accepted: frame.accepted };
     this.lastFigures = liveFigures(frame, acceptance, frame.attempts === 0 ? null : this.lastFigures);
-    if (this.replayIndex === null) this.renderer?.setFrame(frame);
+    if (this.replayIndex === null) {
+      this.renderer?.setFrame(frame);
+    }
     if (frame.volume) {
       const { xz, yz, depth, xzFields, yzFields } = frame.volume;
       const side = (axis: SideAxis, lattice: Uint32Array, width: number, fields: LatticeFrame['fields']): void => {
@@ -276,9 +312,13 @@ export class Engine {
 
   /** Asks the worker for the whole lattice while the 3D view is open (one at a time). */
   private refreshVolume(): void {
-    if (!this.volumeRenderer || this.volumeInFlight) return;
+    if (!this.volumeRenderer || this.volumeInFlight) {
+      return;
+    }
     const now = performance.now();
-    if (now - this.lastVolumeAt < VOLUME_INTERVAL_MS) return;
+    if (now - this.lastVolumeAt < VOLUME_INTERVAL_MS) {
+      return;
+    }
     this.volumeInFlight = true;
     this.lastVolumeAt = now;
     this.controller
@@ -296,7 +336,9 @@ export class Engine {
 
   /** Recording updates come every MCS; tell React at most once per animation frame. */
   private queueRecorded(): void {
-    if (this.recordedQueued) return;
+    if (this.recordedQueued) {
+      return;
+    }
     this.recordedQueued = true;
     requestAnimationFrame(() => {
       this.recordedQueued = false;
@@ -334,7 +376,9 @@ export class Engine {
     // The PIF text comes from IndexedDB; a project opened meanwhile wins.
     void this.pifs.get(key).then(
       (text) => {
-        if (this.current !== stored) return;
+        if (this.current !== stored) {
+          return;
+        }
         if (text === null) {
           this.dispatch({
             type: 'notice/error',
@@ -345,14 +389,18 @@ export class Engine {
         this.controller.load(stored.project, this.settings, autoplay, text);
       },
       (e: unknown) => {
-        if (this.current === stored) this.report('Could not read the PIF file')(e);
+        if (this.current === stored) {
+          this.report('Could not read the PIF file')(e);
+        }
       },
     );
   }
 
   openProject(stored: StoredProject): void {
     this.dispatch({ type: 'library/open', id: stored.id });
-    if (this.current?.id !== stored.id) this.load(stored, false);
+    if (this.current?.id !== stored.id) {
+      this.load(stored, false);
+    }
   }
 
   /** Adds a new project to the library and opens it (and runs it with `run`). */
@@ -379,8 +427,12 @@ export class Engine {
     this.dispatch({ type: 'library/remove', id, nextActiveId: wasActive ? (next?.id ?? null) : library.activeId });
     // A PIF file no other project uses goes with the project.
     const pif = library.projects.find((p) => p.id === id)?.pif;
-    if (pif !== undefined && !remaining.some((p) => p.pif === pif)) void this.pifs.delete(pif).catch(() => undefined);
-    if (!wasActive) return;
+    if (pif !== undefined && !remaining.some((p) => p.pif === pif)) {
+      void this.pifs.delete(pif).catch(() => undefined);
+    }
+    if (!wasActive) {
+      return;
+    }
     if (next) {
       this.load(next, false);
     } else {
@@ -403,8 +455,12 @@ export class Engine {
   async validate(project: Project, pif?: string): Promise<string> {
     const yaml = await this.controller.serializeProject(project);
     const [issue] = await this.controller.browserIssues(project, pif !== undefined);
-    if (issue !== undefined) throw new Error(issue);
-    if (pif !== undefined && project.simulation.initialization.pif !== undefined) await this.controller.checkPif(project.simulation, pif);
+    if (issue !== undefined) {
+      throw new Error(issue);
+    }
+    if (pif !== undefined && project.simulation.initialization.pif !== undefined) {
+      await this.controller.checkPif(project.simulation, pif);
+    }
     return yaml;
   }
 
@@ -445,8 +501,11 @@ export class Engine {
 
   /** Space bar: run ⇄ pause. */
   togglePlay(): void {
-    if (this.status === 'running') this.pause();
-    else if (this.status === 'ready' || this.status === 'paused') this.play();
+    if (this.status === 'running') {
+      this.pause();
+    } else if (this.status === 'ready' || this.status === 'paused') {
+      this.play();
+    }
   }
 
   step(mcs: number): void {
@@ -460,13 +519,17 @@ export class Engine {
 
   /** Runs the open project again from t = 0 (same seed, same trajectory). */
   restart(): void {
-    if (this.current) this.load(this.current, false);
+    if (this.current) {
+      this.load(this.current, false);
+    }
   }
 
   setPlayback(settings: Partial<PlaybackSlice>): void {
     const { stepMcs: _stepMcs, ...run } = settings;
     this.settings = { ...this.settings, ...run };
-    if (Object.keys(run).length > 0) this.controller.updateParameters({ settings: run });
+    if (Object.keys(run).length > 0) {
+      this.controller.updateParameters({ settings: run });
+    }
     this.dispatch({ type: 'playback/set', settings });
   }
 
@@ -474,7 +537,9 @@ export class Engine {
 
   /** Shows the recorded state at or before `mcs` (scrubbing the timeline). */
   seek(mcs: number): void {
-    if (!canReplay(this.status) || this.recording.length === 0) return;
+    if (!canReplay(this.status) || this.recording.length === 0) {
+      return;
+    }
     this.stopReplayPlayback();
     const index = this.recording.indexAt(mcs);
     const last = this.recording.length - 1;
@@ -493,8 +558,12 @@ export class Engine {
       return;
     }
     const n = this.recording.length;
-    if (!canReplay(this.status) || n === 0) return;
-    if (this.replayIndex === null || this.replayIndex >= n - 1) this.show(0);
+    if (!canReplay(this.status) || n === 0) {
+      return;
+    }
+    if (this.replayIndex === null || this.replayIndex >= n - 1) {
+      this.show(0);
+    }
     this.dispatch({ type: 'replay/playing', playing: true });
     let lastTick = performance.now();
     let carry = 0;
@@ -518,22 +587,30 @@ export class Engine {
 
   exitReplay(): void {
     this.stopReplayPlayback();
-    if (this.replayIndex === null) return;
+    if (this.replayIndex === null) {
+      return;
+    }
     this.replayIndex = null;
-    if (this.lastLive) this.renderer?.setFrame(this.lastLive);
+    if (this.lastLive) {
+      this.renderer?.setFrame(this.lastLive);
+    }
     this.dispatch({ type: 'replay/exit' });
   }
 
   private show(index: number): void {
     const frame = this.recording.frames[index];
-    if (!frame) return;
+    if (!frame) {
+      return;
+    }
     this.replayIndex = index;
     this.renderer?.setFrame(frame);
     this.dispatch({ type: 'replay/show', index, mcs: frame.mcs });
   }
 
   private stopReplayPlayback(): void {
-    if (!this.replayRaf) return;
+    if (!this.replayRaf) {
+      return;
+    }
     cancelAnimationFrame(this.replayRaf);
     this.replayRaf = 0;
     this.dispatch({ type: 'replay/playing', playing: false });
@@ -559,13 +636,19 @@ export class Engine {
   }
 
   zoom(factor: number): void {
-    if (this.volumeView === 'volume' && this.volumeRenderer) this.volumeRenderer.zoomAt(factor);
-    else this.renderer?.zoomAt(factor);
+    if (this.volumeView === 'volume' && this.volumeRenderer) {
+      this.volumeRenderer.zoomAt(factor);
+    } else {
+      this.renderer?.zoomAt(factor);
+    }
   }
 
   fit(): void {
-    if (this.volumeView === 'volume' && this.volumeRenderer) this.volumeRenderer.resetView();
-    else this.renderer?.resetView();
+    if (this.volumeView === 'volume' && this.volumeRenderer) {
+      this.volumeRenderer.resetView();
+    } else {
+      this.renderer?.resetView();
+    }
   }
 
   /** 3D: moves the slices on screen (the xy slice is also the one recorded). */
@@ -605,7 +688,9 @@ export class Engine {
   private async pifEntry(stem: string): Promise<{ name: string; data: string }[]> {
     const name = this.current?.project.simulation.initialization.pif;
     const key = this.current?.pif;
-    if (name === undefined || key === undefined) return [];
+    if (name === undefined || key === undefined) {
+      return [];
+    }
     const text = await this.pifs.get(key);
     return text === null ? [] : [{ name: `${stem}/${pifFileName(name)}`, data: text }];
   }
@@ -654,7 +739,9 @@ export class Engine {
   /** The lattice as displayed (live or replayed), 3 px per site. */
   async downloadPng(): Promise<void> {
     const frame = this.replayIndex !== null ? this.recording.frames[this.replayIndex] : this.lastLive;
-    if (!frame) return;
+    if (!frame) {
+      return;
+    }
     try {
       const blob = await framePng(frame, this.colorMode, this.outlines);
       download(`${this.fileStem()}-t${frame.mcs.toFixed(0)}.png`, blob);
@@ -689,7 +776,9 @@ export class Engine {
 
   async downloadVideo(): Promise<void> {
     const project = this.current?.project;
-    if (!project || this.recording.length === 0 || this.videoAbort) return;
+    if (!project || this.recording.length === 0 || this.videoAbort) {
+      return;
+    }
     if (!supportedVideoType()) {
       this.dispatch({ type: 'notice/error', message: 'This browser cannot record WebM video. Try a recent Chrome, Edge or Firefox.' });
       return;
@@ -710,7 +799,9 @@ export class Engine {
       });
       download(`${this.fileStem()}.webm`, blob);
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) this.report('Video export failed')(e);
+      if (!(e instanceof DOMException && e.name === 'AbortError')) {
+        this.report('Video export failed')(e);
+      }
     } finally {
       this.videoAbort = null;
       this.dispatch({ type: 'notice/video', progress: null });
@@ -728,7 +819,9 @@ export class Engine {
       // A PIF initial condition goes in the zip next to the project, which names it.
       const project = structuredClone(payload.project);
       const init = project.simulation.initialization;
-      if (init.pif !== undefined) init.pif = pifFileName(init.pif);
+      if (init.pif !== undefined) {
+        init.pif = pifFileName(init.pif);
+      }
       const yaml = await this.controller.serializeProject(project);
       const png = new Uint8Array(await (await framePng(xySlice(snapshot), this.colorMode, this.outlines)).arrayBuffer());
       const stem = this.fileStem();
