@@ -291,7 +291,8 @@ function NewProjectForm({ startFrom, library, defaults }: { startFrom: string | 
     let imported = state.imported;
     if (projectFile) {
       try {
-        const parsed = await projectService.parse(await projectFile.text());
+        const text = await projectFile.text();
+        const parsed = await projectService.parse(text);
         const project = { ...parsed, name: uniqueName(parsed.name, library.projects) };
         imported = { fileName: projectFile.name, project, issues: [] };
       } catch (e) {

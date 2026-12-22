@@ -79,5 +79,8 @@ lint refuses an import that goes the other way. Every folder but `lib/` may impo
   and accessibility (`jsx-a11y-x`) presets.
 * Braces around every `if`/`for` body, even one line long; no nested ternaries; every
   `switch` over a union handles every member.
+* A step is named before it is used: await into a `const`, then pass the `const`
+  (not `f(await g())`), and loop over a `const` rather than a call that builds the list
+  (`for (const x of items)`, not `for (const x of build(arg))`). Tests are exempt.
 * Size guardrails warn (complexity 15, depth 4, 75 lines per function, 20 statements,
   4 parameters, 400 lines per file): split the code rather than raise the limit.

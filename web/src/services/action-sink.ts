@@ -17,7 +17,8 @@ export class ActionSink {
   /** Connects the reducer's dispatch; returns the disconnect function. */
   readonly connect = (dispatch: Dispatch): (() => void) => {
     this.dispatchFn = dispatch;
-    for (const action of this.queued.splice(0)) {
+    const waiting = this.queued.splice(0);
+    for (const action of waiting) {
       dispatch(action);
     }
     return () => {

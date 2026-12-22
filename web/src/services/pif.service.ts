@@ -21,7 +21,8 @@ export interface PifStore {
 export async function pifKey(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
   if (typeof crypto !== 'undefined' && 'subtle' in crypto) {
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = new Uint8Array(hash);
     return `sha256-${Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('')}`;
   }
   let h = 2166136261;
