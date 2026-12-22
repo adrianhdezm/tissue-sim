@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_SITES_WEB, applyTexts, field, fieldTexts } from '../src/project/fields';
+import { MAX_SITES_WEB, applyTexts, field, fieldTexts } from '../src/helpers/field.helper';
 import { SimulationRunner } from '../src/simulation/runner';
 import { initialState, reducer } from '../src/state/app-state';
-import { legend } from '../src/visualization/palette';
-import { buildFaces } from '../src/visualization/volume';
+import { legend } from '../src/helpers/palette.helper';
+import { buildFaces } from '../src/renderers/volume.renderer';
 import { Harness, makeFactory, project, settings } from './fakes';
 
 function project3d() {

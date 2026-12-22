@@ -63,15 +63,16 @@ lint refuses an import that goes the other way. Every folder but `lib/` may impo
 | `router.tsx` | picks the page from the state (the app has no URLs) and puts it in its layout | `layouts/`, `pages/`, `state/` |
 | `layouts/` | what is around every page: sidebar, header, notices, dialogs | `components/`, `hooks/`, `state/` |
 | `pages/` | one screen each: `tissue`, `charts`, `welcome` | `components/`, `hooks/`, `state/` |
-| `components/` | the app's panels, dialogs and views (kebab-case files) | `components/ui/`, `hooks/`, `state/`, plain modules; the services only through their hooks |
+| `components/` | the app's panels, dialogs and views (kebab-case files) | `components/ui/`, `hooks/`, `state/`, `helpers/`, `lib/`; the services only through their hooks |
 | `components/ui/` | the Base UI primitives (shadcn style) | `lib/` and each other |
 | `hooks/` | React hooks: one per service (`useRunService()`, `useReplayService()`, `useViewService()`, `useProjectService()`, `useExportService()`) and the canvas refs | `services/`, `state/` |
-| `services/` | the commands that reach the worker, one class each: `run`, `replay`, `view`, `projects`, `exports` | `state/`, `simulation/`, plain modules; no React |
-| `state/` | one folder per slice (`engine/`, `library/`, `run/`, `view/`) with its reducer and selectors, combined in `app-state.ts` | plain modules |
+| `services/` | the commands that reach the worker, one class each: `run`, `replay`, `view`, `projects`, `exports`; with the PIF store and the replay recording they use | `state/`, `simulation/`, `renderers/`, `helpers/`, `lib/`; no React |
+| `state/` | one folder per slice (`engine/`, `library/`, `run/`, `view/`) with its reducer and selectors, combined in `app-state.ts` | `helpers/`, `lib/` |
 | `simulation/` | the worker, its runner and the message protocol | nothing else of the app; only it loads `web/wasm/` |
-| `data/`, `visualization/`, `project/`, `reference/`, `replay/` | plain modules, testable without React | each other and `simulation/` |
+| `helpers/` | plain functions that know the app, as `<name>.helper.ts`: `field` (the project form), `chart`, `palette`, `export`, `reference` (the case studies) | other helpers, `lib/`; no React |
+| `renderers/` | the canvas and WebGL renderers and the video encoder, as `<name>.renderer.ts` | `helpers/`, `lib/`; no React |
 | `models/` | the app's types, one file per subject: `project`, `simulation`, `library`, `field`, `lattice`, `chart`, `replay`, `reference` (types only, no code) | other models |
-| `lib/` | app-agnostic helpers | nothing of the app |
+| `lib/` | app-agnostic code: `utils`, `format`, `download`, `zip` | nothing of the app |
 
 * Imports across folders use the `@/` alias, never `../`.
 * Strict type-checked and stylistic TypeScript rules, React (`@eslint-react`), React hooks

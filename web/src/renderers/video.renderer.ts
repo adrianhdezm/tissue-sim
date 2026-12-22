@@ -5,7 +5,7 @@
  */
 
 import type { ColorMode } from '@/models/lattice.model';
-import { rasterize } from '@/visualization/renderer';
+import { rasterize } from '@/renderers/lattice.renderer';
 import type { RecordedFrame } from '@/models/replay.model';
 
 export interface VideoOptions {

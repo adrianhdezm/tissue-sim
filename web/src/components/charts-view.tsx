@@ -6,11 +6,11 @@ import { ChartContainer, ChartTooltipBox, LegendSwatch, type TooltipRow } from '
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatCompact, formatInt, formatPercent, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { agreement, referenceFor } from '@/reference/case-studies';
+import { agreement, referenceFor } from '@/helpers/reference.helper';
 import type { Agreement, Reference } from '@/models/reference.model';
 import { useDispatch, useSlice } from '@/state/app-state.context';
 import { activeProject } from '@/state/library/library.selectors';
-import { boundaryPairs, chartsFor, measured } from '@/visualization/series';
+import { boundaryPairs, chartsFor, measured } from '@/helpers/chart.helper';
 import type { ChartSpec, TimeAxis } from '@/models/chart.model';
 
 import type { Measurements } from '@/models/project.model';

@@ -12,10 +12,10 @@ import tseslint from 'typescript-eslint';
 //   main.tsx ─► router.tsx ─► layouts/, pages/ ─► components/ ─► hooks/ ─► services/ ─► simulation/
 //                                                     │            │           │
 //                                                     ▼            ▼           ▼
-//                                              components/ui/    state/ ─► plain modules (data,
-//                                                     │                     visualization, project,
-//                                                     ▼                     reference, replay)
-//                                                   lib/
+//                                              components/ui/    state/    renderers/
+//                                                     │            │           │
+//                                                     ▼            ▼           ▼
+//                                                   lib/    ◄──  helpers/ ◄────┘
 //
 // Every folder but lib/ may import models/: the app's types, which import nothing else.
 //
@@ -59,8 +59,8 @@ const services = {
 };
 const react = { regex: '^(react|react-dom)(/|$)', message: 'Only the screen and its hooks use React.' };
 const plainModules = {
-  regex: '^@/(state|services|hooks|components|lib)/|^@/(router|layouts|pages)',
-  message: 'Plain modules know nothing of React, the state, the services or the screen, so they can be tested on their own.',
+  regex: '^@/(state|services|hooks|components|simulation)/|^@/(router|layouts|pages)',
+  message: 'Helpers and renderers know nothing of the state, the services, the worker or the screen, so they can be tested on their own.',
 };
 
 export default defineConfig([
@@ -136,7 +136,8 @@ export default defineConfig([
     [{ regex: '^\\.\\./(?!\\.\\./wasm/)', message: parentImport.message }],
   ),
   boundary(['src/models/**'], [{ regex: '^(?!\\./)', message: 'A model holds only types, and imports only other models.' }]),
-  boundary(['src/{data,visualization,project,reference,replay}/**'], [react, plainModules]),
+  boundary(['src/helpers/**'], [react, plainModules, { regex: '^@/renderers/', message: 'Helpers are plain functions: they draw nothing.' }]),
+  boundary(['src/renderers/**'], [react, plainModules]),
   boundary(['src/router.tsx'], [
     { regex: '^@/(?!layouts/|pages/|state/)', message: 'The router imports only layouts, pages and the state that picks the page.' },
   ]),

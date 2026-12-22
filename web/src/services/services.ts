@@ -5,7 +5,7 @@
  * and every outcome comes back into the reducer as an action.
  */
 
-import { type PifStore, browserPifStore } from '@/data/pif';
+import { type PifStore, browserPifStore } from '@/services/pif.service';
 import { SimulationController } from '@/simulation/controller';
 
 import { ActionSink, type Dispatch } from './action-sink';

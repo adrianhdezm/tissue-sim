@@ -4,7 +4,7 @@
  * The files are bundled as-is; nothing here is computed or edited.
  */
 
-import { modelOf } from '@/project/fields';
+import { modelOf } from '@/helpers/field.helper';
 import type { Measurements, Project } from '@/models/project.model';
 import type { Agreement, Reference } from '@/models/reference.model';
 

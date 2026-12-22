@@ -1,8 +1,8 @@
 import type { SimulationController } from '@/simulation/controller';
 import type { FramePayload, SlicePosition } from '@/models/simulation.model';
 import type { ColorMode, LatticeFrame, SideAxis, VolumeView } from '@/models/lattice.model';
-import { LatticeRenderer } from '@/visualization/renderer';
-import { VolumeRenderer } from '@/visualization/volume';
+import { LatticeRenderer } from '@/renderers/lattice.renderer';
+import { VolumeRenderer } from '@/renderers/volume.renderer';
 
 import type { ActionSink } from './action-sink';
 

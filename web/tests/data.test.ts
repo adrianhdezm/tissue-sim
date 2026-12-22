@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { intervalAcceptance, toCsv } from '../src/data/history';
-import { CHARTS, chartsFor, timelinePosition, timelineTime, visiblePoints } from '../src/visualization/series';
+import { intervalAcceptance } from '../src/helpers/chart.helper';
+import { toCsv } from '../src/helpers/export.helper';
+import { CHARTS, chartsFor, timelinePosition, timelineTime, visiblePoints } from '../src/helpers/chart.helper';
 import { measurement } from './fakes';
 
 describe('CSV export', () => {

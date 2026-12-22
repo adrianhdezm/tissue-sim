@@ -3,7 +3,7 @@ import { LockIcon } from 'lucide-react';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { fieldsFor, formatValue } from '@/project/fields';
+import { fieldsFor, formatValue } from '@/helpers/field.helper';
 import type { FieldGroup, FieldSpec } from '@/models/field.model';
 
 import type { Project } from '@/models/project.model';

@@ -8,9 +8,9 @@ import { useViewService } from '@/hooks/use-view-service';
 import { useSlice } from '@/state/app-state.context';
 import type { VolumeView } from '@/models/lattice.model';
 import { activeProject } from '@/state/library/library.selectors';
-import { typeLabel } from '@/visualization/palette';
+import { typeLabel } from '@/helpers/palette.helper';
 import type { ColorMode } from '@/models/lattice.model';
-import { boundaryPairs, measured } from '@/visualization/series';
+import { boundaryPairs, measured } from '@/helpers/chart.helper';
 
 /** Right-hand panel of the Tissue view: display options, progress and live statistics. */
 export function RunPanel() {

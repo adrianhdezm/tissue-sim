@@ -1,4 +1,4 @@
-import type { PifStore } from '@/data/pif';
+import type { PifStore } from '@/services/pif.service';
 import type { SimulationController } from '@/simulation/controller';
 import type { FramePayload, RunSettings, SimulationStatus } from '@/models/simulation.model';
 import type { Measurements, Project } from '@/models/project.model';

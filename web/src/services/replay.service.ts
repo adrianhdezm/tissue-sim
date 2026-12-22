@@ -1,4 +1,4 @@
-import { Recording } from '@/replay/recording';
+import { Recording } from '@/services/recording';
 import type { RecordedFrame } from '@/models/replay.model';
 import type { SimulationController } from '@/simulation/controller';
 import type { FramePayload, RecordPayload, SimulationStatus } from '@/models/simulation.model';

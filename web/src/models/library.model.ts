@@ -8,7 +8,7 @@ export interface StoredProject {
   /** The project this one was adapted from, if any. */
   parentId: string | null;
   createdAt: string;
-  /** Key of the PIF file named by `initialization.pif`, in the PIF store (see data/pif). */
+  /** Key of the PIF file named by `initialization.pif`, in the PIF store (see services/pif.service.ts). */
   pif?: string;
 }
 

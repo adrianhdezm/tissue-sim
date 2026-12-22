@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { MAX_SITES_WEB, adhesionFields, applyTexts, browserLattice, extraBlocks, fieldTexts, fieldsFor, fitToBrowser, latticeLabel, latticeRules } from '../src/project/fields';
+import { MAX_SITES_WEB, adhesionFields, applyTexts, browserLattice, extraBlocks, fieldTexts, fieldsFor, fitToBrowser, latticeLabel, latticeRules } from '../src/helpers/field.helper';
 import type { Project } from '../src/models/project.model';
-import { memoryPifStore, pifKey } from '../src/data/pif';
+import { memoryPifStore, pifKey } from '../src/services/pif.service';
 import { SimulationRunner } from '../src/simulation/runner';
 import { seedLibrary, storedProject } from '../src/state/library/library';
 import { Harness, makeFactory, project, settings } from './fakes';

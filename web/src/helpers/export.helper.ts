@@ -1,4 +1,4 @@
-/** Measurement history, CSV/JSON export and file downloads. */
+/** What the exports write: measurements as CSV, run metadata, file names. */
 
 import type { ExportPayload } from '@/models/simulation.model';
 import type { Measurements } from '@/models/project.model';
@@ -46,34 +46,4 @@ export function slug(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return s === '' ? 'project' : s;
-}
-
-/** Interval acceptance rate between consecutive samples (first sample: cumulative). */
-export function intervalAcceptance(samples: readonly Measurements[]): { mcs: number; rate: number }[] {
-  const out: { mcs: number; rate: number }[] = [];
-  for (let i = 0; i < samples.length; i++) {
-    const cur = samples[i]!;
-    const prev = samples[i - 1];
-    const dAttempts = prev ? cur.attempts - prev.attempts : cur.attempts;
-    const dAccepted = prev ? cur.accepted - prev.accepted : cur.accepted;
-    if (dAttempts > 0) {
-      out.push({ mcs: cur.mcs, rate: dAccepted / dAttempts });
-    }
-  }
-  return out;
-}
-
-/** Triggers a browser download of `content`. */
-export function download(filename: string, content: Blob | string, mime = 'text/plain'): void {
-  const blob = typeof content === 'string' ? new Blob([content], { type: mime }) : content;
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
 }

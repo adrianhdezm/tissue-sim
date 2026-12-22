@@ -6,7 +6,7 @@ import { formatTime } from '@/lib/format';
 import { useViewService } from '@/hooks/use-view-service';
 import { useCanvas, useSideCanvas, useVolumeCanvas } from '@/hooks/use-canvas';
 import { useSlice } from '@/state/app-state.context';
-import { legend } from '@/visualization/palette';
+import { legend } from '@/helpers/palette.helper';
 
 /** The lattice, drawn by the view service's renderer on a canvas React only mounts. */
 export function TissueView() {

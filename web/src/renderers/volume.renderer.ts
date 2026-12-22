@@ -6,7 +6,7 @@
  * double-click to reset. Presentation only: it draws exactly the ids it receives.
  */
 
-import { type Rgb, cellColor, typeColor } from './palette';
+import { type Rgb, cellColor, typeColor } from '@/helpers/palette.helper';
 import type { ColorMode, VolumeFrame } from '@/models/lattice.model';
 
 /** Bytes per face instance: x, y, z (u16), face, edge mask (u8), r, g, b (u8), padding. */

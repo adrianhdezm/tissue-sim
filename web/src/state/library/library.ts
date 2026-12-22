@@ -3,7 +3,7 @@
  * A project is fixed once created; Adapt makes a new project that remembers its parent.
  */
 
-import { slug } from '@/data/history';
+import { slug } from '@/helpers/export.helper';
 import type { Project } from '@/models/project.model';
 import type { Library, StoredProject } from '@/models/library.model';
 

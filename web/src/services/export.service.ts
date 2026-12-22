@@ -1,11 +1,12 @@
-import { download, exportMetadata, slug, toCsv } from '@/data/history';
-import type { PifStore } from '@/data/pif';
-import { createZip } from '@/data/zip';
-import { exportVideo, supportedVideoType } from '@/replay/video';
+import { download } from '@/lib/download';
+import { exportMetadata, slug, toCsv } from '@/helpers/export.helper';
+import type { PifStore } from '@/services/pif.service';
+import { createZip } from '@/lib/zip';
+import { exportVideo, supportedVideoType } from '@/renderers/video.renderer';
 import type { SimulationController } from '@/simulation/controller';
 import type { Project } from '@/models/project.model';
 import type { SnapshotPayload } from '@/models/simulation.model';
-import { framePng } from '@/visualization/renderer';
+import { framePng } from '@/renderers/lattice.renderer';
 import type { LatticeFrame } from '@/models/lattice.model';
 
 import type { ActionSink } from './action-sink';

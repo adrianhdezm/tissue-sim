@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FIELDS, applyTexts, field, fieldTexts, parseField, sameModel } from '../src/project/fields';
+import { FIELDS, applyTexts, field, fieldTexts, parseField, sameModel } from '../src/helpers/field.helper';
 import { project } from './fakes';
 
 describe('project fields', () => {

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { agreement, parseMeasurementsCsv } from '../src/reference/case-studies';
+import { agreement, parseMeasurementsCsv } from '../src/helpers/reference.helper';
 
 const csv = readFileSync(
   fileURLToPath(new URL('../../docs/case-studies/graner-glazier-1992/data/measurements_annealed_seed42.csv', import.meta.url)),

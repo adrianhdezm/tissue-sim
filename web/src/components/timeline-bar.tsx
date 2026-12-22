@@ -20,7 +20,7 @@ import { useReplayService } from '@/hooks/use-replay-service';
 import { useSlice } from '@/state/app-state.context';
 import { activeProject } from '@/state/library/library.selectors';
 import { canReplay, isEnded } from '@/state/run/run.selectors';
-import { timelinePosition, timelineTime } from '@/visualization/series';
+import { timelinePosition, timelineTime } from '@/helpers/chart.helper';
 
 import type { SimulationStatus } from '@/models/simulation.model';
 

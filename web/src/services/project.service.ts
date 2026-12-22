@@ -1,4 +1,4 @@
-import type { PifStore } from '@/data/pif';
+import type { PifStore } from '@/services/pif.service';
 import type { SimulationController } from '@/simulation/controller';
 import type { Project, SimulationConfig } from '@/models/project.model';
 import { storedProject } from '@/state/library/library';

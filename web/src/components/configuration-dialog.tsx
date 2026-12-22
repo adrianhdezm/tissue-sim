@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { GROUPS, applyTexts, field, fieldTexts } from '@/project/fields';
+import { GROUPS, applyTexts, field, fieldTexts } from '@/helpers/field.helper';
 import { useProjectService } from '@/hooks/use-project-service';
 import { useExportService } from '@/hooks/use-export-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';

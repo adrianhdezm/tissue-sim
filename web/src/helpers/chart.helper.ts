@@ -3,7 +3,6 @@
  * measurements. Every point is a measurement; nothing is interpolated or synthesised.
  */
 
-import { intervalAcceptance } from '@/data/history';
 import type { Measurements } from '@/models/project.model';
 import type { BoundaryPair, ChartSpec, Point, Series, TimeAxis } from '@/models/chart.model';
 
@@ -145,4 +144,19 @@ export function timelinePosition(mcs: number, duration: number, axis: TimeAxis =
 export function timelineTime(position: number, duration: number, axis: TimeAxis = 'log'): number {
   const p = Math.min(Math.max(position, 0), 1);
   return axis === 'log' ? Math.pow(1 + duration, p) - 1 : p * duration;
+}
+
+/** Interval acceptance rate between consecutive samples (first sample: cumulative). */
+export function intervalAcceptance(samples: readonly Measurements[]): { mcs: number; rate: number }[] {
+  const out: { mcs: number; rate: number }[] = [];
+  for (let i = 0; i < samples.length; i++) {
+    const cur = samples[i]!;
+    const prev = samples[i - 1];
+    const dAttempts = prev ? cur.attempts - prev.attempts : cur.attempts;
+    const dAccepted = prev ? cur.accepted - prev.accepted : cur.accepted;
+    if (dAttempts > 0) {
+      out.push({ mcs: cur.mcs, rate: dAccepted / dAttempts });
+    }
+  }
+  return out;
 }

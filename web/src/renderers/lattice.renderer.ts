@@ -3,7 +3,7 @@
  * zoom and pan. Draws exactly the ids and types received from the worker.
  */
 
-import { OUTLINE, OUTLINE_GRAYSCALE, cellColor, fieldColor, isFieldMode, typeColor } from './palette';
+import { OUTLINE, OUTLINE_GRAYSCALE, cellColor, fieldColor, isFieldMode, typeColor } from '@/helpers/palette.helper';
 import type { ColorMode, LatticeFrame } from '@/models/lattice.model';
 
 const NONE_HIDDEN: ReadonlySet<number> = new Set();
