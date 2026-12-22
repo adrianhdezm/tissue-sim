@@ -1,9 +1,9 @@
-import type { ColorMode } from '@/visualization/palette';
+import type { TimeAxis } from '@/models/chart.model';
+import type { ColorMode } from '@/models/lattice.model';
 
 import type { Action } from '@/state/app-state';
 
 export type MainView = 'tissue' | 'charts';
-export type TimeAxis = 'log' | 'linear';
 
 export interface ViewSlice {
   main: MainView;

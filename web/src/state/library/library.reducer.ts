@@ -1,7 +1,7 @@
-import type { Project } from '@/simulation/protocol';
+import type { Project } from '@/models/project.model';
 
 import type { Action } from '@/state/app-state';
-import type { Library, StoredProject } from './library';
+import type { Library, StoredProject } from '@/models/library.model';
 
 export type LibraryAction =
   | { type: 'library/add'; project: StoredProject }

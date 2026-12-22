@@ -1,6 +1,7 @@
-import { type RecordedFrame, Recording } from '@/replay/recording';
+import { Recording } from '@/replay/recording';
+import type { RecordedFrame } from '@/models/replay.model';
 import type { SimulationController } from '@/simulation/controller';
-import type { FramePayload, RecordPayload, SimulationStatus } from '@/simulation/protocol';
+import type { FramePayload, RecordPayload, SimulationStatus } from '@/models/simulation.model';
 import { canReplay, isEnded } from '@/state/run/run.selectors';
 
 import type { ActionSink } from './action-sink';

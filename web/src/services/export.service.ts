@@ -3,8 +3,10 @@ import type { PifStore } from '@/data/pif';
 import { createZip } from '@/data/zip';
 import { exportVideo, supportedVideoType } from '@/replay/video';
 import type { SimulationController } from '@/simulation/controller';
-import type { Project, SnapshotPayload } from '@/simulation/protocol';
-import { type LatticeFrame, framePng } from '@/visualization/renderer';
+import type { Project } from '@/models/project.model';
+import type { SnapshotPayload } from '@/models/simulation.model';
+import { framePng } from '@/visualization/renderer';
+import type { LatticeFrame } from '@/models/lattice.model';
 
 import type { ActionSink } from './action-sink';
 import { REPLAY_FPS, type ReplayService } from './replay.service';

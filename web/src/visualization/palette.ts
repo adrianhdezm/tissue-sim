@@ -1,8 +1,6 @@
 /** Colour schemes for lattice rendering. Presentation only — no simulation logic. */
 
-export type ColorMode = 'type' | 'cell' | 'grayscale' | FieldMode;
-/** Colour by a morphogenesis field (only for projects that have it). */
-export type FieldMode = 'activator' | 'sam';
+import type { ColorMode, FieldMode } from '@/models/lattice.model';
 
 export const FIELD_MODES: readonly FieldMode[] = ['activator', 'sam'];
 

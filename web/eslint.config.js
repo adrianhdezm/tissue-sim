@@ -17,6 +17,8 @@ import tseslint from 'typescript-eslint';
 //                                                     ▼                     reference, replay)
 //                                                   lib/
 //
+// Every folder but lib/ may import models/: the app's types, which import nothing else.
+//
 // Imports across folders use the `@/` alias, so a boundary is one pattern on the path.
 // A later block replaces the whole `no-restricted-imports` rule for its files, so every
 // block is built with `boundary()`, which keeps the rules all folders share.
@@ -51,8 +53,8 @@ function boundary(files, patterns, shared = [parentImport, workerInternals]) {
 const screens = { regex: '^@/(router$|layouts/|pages/)', message: 'Only the router imports pages and layouts.' };
 const services = {
   regex: '^@/services/',
-  message: 'The screen reaches the services through `useServices()` (hooks/use-services.tsx).',
-  // Naming the type of what `useServices()` gives is fine.
+  message: 'The screen reaches a service through its hook, such as `useRunService()` (hooks/).',
+  // Naming the type of what a hook gives is fine.
   allowTypeImports: true,
 };
 const react = { regex: '^(react|react-dom)(/|$)', message: 'Only the screen and its hooks use React.' };
@@ -129,10 +131,11 @@ export default defineConfig([
   boundary(['src/**/*.{ts,tsx}'], []),
   boundary(
     ['src/simulation/**'],
-    [{ regex: '^@/(?!simulation/)', message: 'simulation/ imports nothing else of the app.' }],
+    [{ regex: '^@/(?!simulation/|models/)', message: 'simulation/ imports nothing else of the app but its models.' }],
     // The worker loads the WebAssembly build from web/wasm/, outside src/ and its alias.
     [{ regex: '^\\.\\./(?!\\.\\./wasm/)', message: parentImport.message }],
   ),
+  boundary(['src/models/**'], [{ regex: '^(?!\\./)', message: 'A model holds only types, and imports only other models.' }]),
   boundary(['src/{data,visualization,project,reference,replay}/**'], [react, plainModules]),
   boundary(['src/router.tsx'], [
     { regex: '^@/(?!layouts/|pages/|state/)', message: 'The router imports only layouts, pages and the state that picks the page.' },

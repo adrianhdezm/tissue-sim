@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunSettings } from '../src/simulation/protocol';
+import type { RunSettings } from '../src/models/simulation.model';
 import { SimulationRunner } from '../src/simulation/runner';
 import { APM, Harness, makeFactory, project, settings } from './fakes';
 

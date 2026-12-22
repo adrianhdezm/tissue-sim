@@ -1,7 +1,8 @@
 import type { PifStore } from '@/data/pif';
 import type { SimulationController } from '@/simulation/controller';
-import type { Project, SimulationConfig } from '@/simulation/protocol';
-import { type Library, type StoredProject, storedProject } from '@/state/library/library';
+import type { Project, SimulationConfig } from '@/models/project.model';
+import { storedProject } from '@/state/library/library';
+import type { Library, StoredProject } from '@/models/library.model';
 
 import type { ActionSink } from './action-sink';
 import type { RunService } from './run.service';

@@ -7,7 +7,7 @@ import { GROUPS, applyTexts, field, fieldTexts } from '@/project/fields';
 import { useProjectService } from '@/hooks/use-project-service';
 import { useExportService } from '@/hooks/use-export-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
-import type { StoredProject } from '@/state/library/library';
+import type { StoredProject } from '@/models/library.model';
 import { activeProject } from '@/state/library/library.selectors';
 
 import { FieldInput, FieldValues } from './project-fields';

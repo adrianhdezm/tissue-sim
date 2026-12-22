@@ -4,33 +4,8 @@
  */
 
 import { intervalAcceptance } from '@/data/history';
-import type { Measurements } from '@/simulation/protocol';
-
-export type TimeAxis = 'log' | 'linear';
-
-export interface Point {
-  x: number;
-  y: number;
-}
-
-export interface Series {
-  key: string;
-  label: string;
-  /** CSS colour (theme variable). */
-  color: string;
-  dashed?: boolean;
-  points: (samples: readonly Measurements[]) => Point[];
-}
-
-export interface ChartSpec {
-  id: string;
-  title: string;
-  description: string;
-  yLabel: string;
-  /** Format of y values in tooltips. */
-  format: 'int' | 'fraction' | 'decimal' | 'percent';
-  series: Series[];
-}
+import type { Measurements } from '@/models/project.model';
+import type { BoundaryPair, ChartSpec, Point, Series, TimeAxis } from '@/models/chart.model';
 
 const DARK = 'var(--chart-dark)';
 const LIGHT = 'var(--chart-light)';
@@ -57,14 +32,6 @@ const TYPE_COLORS = [DARK, LIGHT, TEAL, 'var(--chart-reference)', NEUTRAL, HETER
 /** A label for a type name (`active_neovascular` → `active neovascular`). */
 function typeText(name: string): string {
   return name.replaceAll('_', ' ');
-}
-
-/** A boundary category between two types (or a type and the medium): its column and label. */
-export interface BoundaryPair {
-  key: string;
-  label: string;
-  kind: 'homotypic' | 'heterotypic' | 'medium';
-  color: string;
 }
 
 /**

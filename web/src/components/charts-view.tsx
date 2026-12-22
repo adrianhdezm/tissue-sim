@@ -6,13 +6,14 @@ import { ChartContainer, ChartTooltipBox, LegendSwatch, type TooltipRow } from '
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatCompact, formatInt, formatPercent, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { type Agreement, type Reference, agreement, referenceFor } from '@/reference/case-studies';
+import { agreement, referenceFor } from '@/reference/case-studies';
+import type { Agreement, Reference } from '@/models/reference.model';
 import { useDispatch, useSlice } from '@/state/app-state.context';
-import { type TimeAxis } from '@/state/view/view.reducer';
 import { activeProject } from '@/state/library/library.selectors';
-import { type ChartSpec, boundaryPairs, chartsFor, measured } from '@/visualization/series';
+import { boundaryPairs, chartsFor, measured } from '@/visualization/series';
+import type { ChartSpec, TimeAxis } from '@/models/chart.model';
 
-import type { Measurements } from '@/simulation/protocol';
+import type { Measurements } from '@/models/project.model';
 
 /** Measurements of the run as charts, with the case-study curves of the same model. */
 export function ChartsView() {

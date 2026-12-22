@@ -1,4 +1,4 @@
-import type { SideAxis } from '@/services/view.service';
+import type { SideAxis } from '@/models/lattice.model';
 
 import { useViewService } from './use-view-service';
 

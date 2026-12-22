@@ -5,7 +5,7 @@
  */
 
 import { type EngineAction, type EngineSlice, INITIAL_ENGINE, engineReducer } from './engine/engine.reducer';
-import type { Library } from './library/library';
+import type { Library } from '@/models/library.model';
 import { type LibraryAction, libraryReducer } from './library/library.reducer';
 import {
   EMPTY_LATTICE,

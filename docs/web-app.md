@@ -56,20 +56,21 @@ says why each one is there. Build the engine first (`pnpm run wasm`): without `w
 the worker's imports have no types and lint fails.
 
 `web/src` has a folder for each role. Each folder imports only the folders below it, and
-lint refuses an import that goes the other way:
+lint refuses an import that goes the other way. Every folder but `lib/` may import `models/`:
 
 | Folder | Is | May import |
 | --- | --- | --- |
 | `router.tsx` | picks the page from the state (the app has no URLs) and puts it in its layout | `layouts/`, `pages/`, `state/` |
 | `layouts/` | what is around every page: sidebar, header, notices, dialogs | `components/`, `hooks/`, `state/` |
 | `pages/` | one screen each: `tissue`, `charts`, `welcome` | `components/`, `hooks/`, `state/` |
-| `components/` | the app's panels, dialogs and views (kebab-case files) | `components/ui/`, `hooks/`, `state/`, plain modules; the services only through `useServices()` |
+| `components/` | the app's panels, dialogs and views (kebab-case files) | `components/ui/`, `hooks/`, `state/`, plain modules; the services only through their hooks |
 | `components/ui/` | the Base UI primitives (shadcn style) | `lib/` and each other |
-| `hooks/` | React hooks, among them `useServices()` and the canvas refs | `services/`, `state/` |
+| `hooks/` | React hooks: one per service (`useRunService()`, `useReplayService()`, `useViewService()`, `useProjectService()`, `useExportService()`) and the canvas refs | `services/`, `state/` |
 | `services/` | the commands that reach the worker, one class each: `run`, `replay`, `view`, `projects`, `exports` | `state/`, `simulation/`, plain modules; no React |
 | `state/` | one folder per slice (`engine/`, `library/`, `run/`, `view/`) with its reducer and selectors, combined in `app-state.ts` | plain modules |
 | `simulation/` | the worker, its runner and the message protocol | nothing else of the app; only it loads `web/wasm/` |
 | `data/`, `visualization/`, `project/`, `reference/`, `replay/` | plain modules, testable without React | each other and `simulation/` |
+| `models/` | the app's types, one file per subject: `project`, `simulation`, `library`, `field`, `lattice`, `chart`, `replay`, `reference` (types only, no code) | other models |
 | `lib/` | app-agnostic helpers | nothing of the app |
 
 * Imports across folders use the `@/` alias, never `../`.

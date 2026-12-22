@@ -1,7 +1,9 @@
 import type { PifStore } from '@/data/pif';
 import type { SimulationController } from '@/simulation/controller';
-import type { FramePayload, Measurements, Project, RunSettings, SimulationStatus } from '@/simulation/protocol';
-import { type StoredProject, browserStore, loadLibrary, seedLibrary } from '@/state/library/library';
+import type { FramePayload, RunSettings, SimulationStatus } from '@/models/simulation.model';
+import type { Measurements, Project } from '@/models/project.model';
+import { browserStore, loadLibrary, seedLibrary } from '@/state/library/library';
+import type { StoredProject } from '@/models/library.model';
 import { activeProject } from '@/state/library/library.selectors';
 import type { LiveSlice, PlaybackSlice } from '@/state/run/run.reducer';
 import { canReplay } from '@/state/run/run.selectors';

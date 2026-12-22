@@ -13,29 +13,14 @@ import { Select } from '@/components/ui/select';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import {
-  type FieldGroup,
-  GROUPS,
-  applyTexts,
-  cellTypes,
-  extraBlocks,
-  field,
-  fieldTexts,
-  fieldsFor,
-  fitToBrowser,
-  formatValue,
-  initializationKind,
-  largeLatticeNote,
-  latticeLabel,
-  latticeRules,
-  parseField,
-  sameModel,
-} from '@/project/fields';
+import { GROUPS, applyTexts, cellTypes, extraBlocks, field, fieldTexts, fieldsFor, fitToBrowser, formatValue, initializationKind, largeLatticeNote, latticeLabel, latticeRules, parseField, sameModel } from '@/project/fields';
+import type { FieldGroup } from '@/models/field.model';
 import { useProjectService } from '@/hooks/use-project-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
-import { type Library, adaptedName, uniqueName } from '@/state/library/library';
+import { adaptedName, uniqueName } from '@/state/library/library';
+import type { Library } from '@/models/library.model';
 
-import type { Project } from '@/simulation/protocol';
+import type { Project } from '@/models/project.model';
 import { FieldInput, fieldsOf } from './project-fields';
 
 const DEFAULTS = 'defaults';

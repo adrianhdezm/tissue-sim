@@ -8,15 +8,8 @@
  * fit.
  */
 
-import type { RecordPayload } from '@/simulation/protocol';
-
-export interface RecordedFrame {
-  mcs: number;
-  lattice: Uint16Array | Uint32Array;
-  cellTypes: Uint8Array;
-  width: number;
-  height: number;
-}
+import type { RecordPayload } from '@/models/simulation.model';
+import type { RecordedFrame } from '@/models/replay.model';
 
 export interface RecordingOptions {
   maxFrames?: number;

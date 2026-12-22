@@ -4,24 +4,8 @@
  */
 
 import { slug } from '@/data/history';
-import type { Project } from '@/simulation/protocol';
-
-export interface StoredProject {
-  id: string;
-  project: Project;
-  /** The project this one was adapted from, if any. */
-  parentId: string | null;
-  createdAt: string;
-  /** Key of the PIF file named by `initialization.pif`, in the PIF store (see data/pif). */
-  pif?: string;
-}
-
-export interface Library {
-  projects: StoredProject[];
-  activeId: string | null;
-  /** Names of the example projects already offered, so that new ones are added once. */
-  examples?: string[];
-}
+import type { Project } from '@/models/project.model';
+import type { Library, StoredProject } from '@/models/library.model';
 
 /** The examples shipped before the library recorded which ones it had offered. */
 const FIRST_EXAMPLES = ['quick-demo', 'graner-glazier-1992-400-cells', 'graner-glazier-1992'];

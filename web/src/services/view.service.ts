@@ -1,14 +1,10 @@
 import type { SimulationController } from '@/simulation/controller';
-import type { FramePayload, SlicePosition } from '@/simulation/protocol';
-import type { VolumeView } from '@/state/run/run.reducer';
-import type { ColorMode } from '@/visualization/palette';
-import { type LatticeFrame, LatticeRenderer } from '@/visualization/renderer';
+import type { FramePayload, SlicePosition } from '@/models/simulation.model';
+import type { ColorMode, LatticeFrame, SideAxis, VolumeView } from '@/models/lattice.model';
+import { LatticeRenderer } from '@/visualization/renderer';
 import { VolumeRenderer } from '@/visualization/volume';
 
 import type { ActionSink } from './action-sink';
-
-/** The side slices of a 3D lattice: xz (width × depth) and yz (height × depth). */
-export type SideAxis = 'xz' | 'yz';
 
 type CanvasRef = (canvas: HTMLCanvasElement | null) => (() => void) | undefined;
 

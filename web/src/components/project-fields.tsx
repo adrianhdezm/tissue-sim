@@ -3,9 +3,10 @@ import { LockIcon } from 'lucide-react';
 import { Input, Label, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { type FieldGroup, type FieldSpec, fieldsFor, formatValue } from '@/project/fields';
+import { fieldsFor, formatValue } from '@/project/fields';
+import type { FieldGroup, FieldSpec } from '@/models/field.model';
 
-import type { Project } from '@/simulation/protocol';
+import type { Project } from '@/models/project.model';
 
 /** The fields of a tab for `project` (its cell types decide the adhesion fields). */
 export function fieldsOf(group: FieldGroup, project: Project): FieldSpec[] {

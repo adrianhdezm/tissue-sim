@@ -1,4 +1,4 @@
-import type { SimulationStatus } from '@/simulation/protocol';
+import type { SimulationStatus } from '@/models/simulation.model';
 
 /** Statuses in which the simulation does not advance and the recording can be replayed. */
 export function canReplay(status: SimulationStatus): boolean {

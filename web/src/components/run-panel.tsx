@@ -6,9 +6,10 @@ import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from
 import { useRunService } from '@/hooks/use-run-service';
 import { useViewService } from '@/hooks/use-view-service';
 import { useSlice } from '@/state/app-state.context';
-import { type VolumeView } from '@/state/run/run.reducer';
+import type { VolumeView } from '@/models/lattice.model';
 import { activeProject } from '@/state/library/library.selectors';
-import { type ColorMode, typeLabel } from '@/visualization/palette';
+import { typeLabel } from '@/visualization/palette';
+import type { ColorMode } from '@/models/lattice.model';
 import { boundaryPairs, measured } from '@/visualization/series';
 
 /** Right-hand panel of the Tissue view: display options, progress and live statistics. */

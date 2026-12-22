@@ -1,4 +1,6 @@
-import type { Measurements, RunSettings, SimulationStatus, SlicePosition } from '@/simulation/protocol';
+import type { VolumeView } from '@/models/lattice.model';
+import type { Measurements } from '@/models/project.model';
+import type { RunSettings, SimulationStatus, SlicePosition } from '@/models/simulation.model';
 
 import type { Action, AppState } from '@/state/app-state';
 import { canReplay } from './run.selectors';
@@ -35,9 +37,6 @@ export interface MeasurementsSlice {
   samples: Measurements[];
   annealed: boolean;
 }
-
-/** How a 3D lattice is shown: three orthogonal slices, or the 3D view of the cells. */
-export type VolumeView = 'slices' | 'volume';
 
 /** Shape of the open run's lattice, and what of a 3D lattice is on screen. */
 export interface LatticeSlice {

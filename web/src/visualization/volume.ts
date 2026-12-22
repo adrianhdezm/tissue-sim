@@ -6,16 +6,8 @@
  * double-click to reset. Presentation only: it draws exactly the ids it receives.
  */
 
-import { type ColorMode, type Rgb, cellColor, typeColor } from './palette';
-
-export interface VolumeFrame {
-  /** Cell ids, index `(z · height + y) · width + x` (0 = medium). */
-  lattice: Uint32Array;
-  cellTypes: Uint8Array;
-  width: number;
-  height: number;
-  depth: number;
-}
+import { type Rgb, cellColor, typeColor } from './palette';
+import type { ColorMode, VolumeFrame } from '@/models/lattice.model';
 
 /** Bytes per face instance: x, y, z (u16), face, edge mask (u8), r, g, b (u8), padding. */
 const STRIDE = 12;

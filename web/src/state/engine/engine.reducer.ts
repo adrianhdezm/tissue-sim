@@ -1,7 +1,7 @@
-import type { Project } from '@/simulation/protocol';
+import type { Project } from '@/models/project.model';
 
 import type { Action } from '@/state/app-state';
-import type { Library } from '@/state/library/library';
+import type { Library } from '@/models/library.model';
 
 /** The simulation engine: loading the WebAssembly build, then its version and the examples. */
 export interface EngineSlice {

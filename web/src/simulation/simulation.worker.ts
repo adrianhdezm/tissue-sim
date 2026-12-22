@@ -16,7 +16,8 @@ import init, {
   sampleTimes,
   validateProject,
 } from '../../wasm/tissue_sim_wasm.js';
-import type { Project, ProtocolConfig, SimulationConfig, WorkerCommand, WorkerResponse } from './protocol';
+import type { WorkerCommand, WorkerResponse } from './protocol';
+import type { Project, ProtocolConfig, SimulationConfig } from '@/models/project.model';
 
 import { type EngineFactory, SimulationRunner, errorMessage } from './runner';
 

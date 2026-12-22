@@ -3,21 +3,9 @@
  * promise-based request/response for snapshots, exports and project files.
  */
 
-import type {
-  ExportPayload,
-  FramePayload,
-  Measurements,
-  Project,
-  RecordPayload,
-  RunSettings,
-  SimulationConfig,
-  SimulationStatus,
-  SlicePosition,
-  SnapshotPayload,
-  VolumePayload,
-  WorkerCommand,
-  WorkerResponse,
-} from './protocol';
+import type { WorkerCommand, WorkerResponse } from './protocol';
+import type { ExportPayload, FramePayload, RecordPayload, RunSettings, SimulationStatus, SlicePosition, SnapshotPayload, VolumePayload } from '@/models/simulation.model';
+import type { Measurements, Project, SimulationConfig } from '@/models/project.model';
 
 /** The parts of `Worker` the controller needs (injectable for tests). */
 export interface WorkerLike {

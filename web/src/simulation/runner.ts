@@ -8,19 +8,9 @@
  * display frames (one frame in flight until FRAME_ACK).
  */
 
-import type {
-  FieldName,
-  Measurements,
-  Project,
-  ProtocolConfig,
-  RunSettings,
-  SimulationConfig,
-  SimulationStatus,
-  SlicePosition,
-  VolumeSlices,
-  WorkerCommand,
-  WorkerResponse,
-} from './protocol';
+import type { WorkerCommand, WorkerResponse } from './protocol';
+import type { FieldName, Measurements, Project, ProtocolConfig, SimulationConfig } from '@/models/project.model';
+import type { RunSettings, SimulationStatus, SlicePosition, VolumeSlices } from '@/models/simulation.model';
 
 /** Subset of the wasm `TissueSimulation` class used by the runner. */
 export interface Engine {

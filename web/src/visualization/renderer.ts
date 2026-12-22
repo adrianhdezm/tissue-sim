@@ -3,18 +3,8 @@
  * zoom and pan. Draws exactly the ids and types received from the worker.
  */
 
-import type { FieldName } from '@/simulation/protocol';
-import { type ColorMode, OUTLINE, OUTLINE_GRAYSCALE, cellColor, fieldColor, isFieldMode, typeColor } from './palette';
-
-export interface LatticeFrame {
-  /** Row-major cell ids (0 = medium). */
-  lattice: Uint32Array | Uint16Array;
-  cellTypes: Uint8Array;
-  width: number;
-  height: number;
-  /** Morphogenesis fields sampled at every site (live frames of such projects only). */
-  fields?: Partial<Record<FieldName, Float32Array>>;
-}
+import { OUTLINE, OUTLINE_GRAYSCALE, cellColor, fieldColor, isFieldMode, typeColor } from './palette';
+import type { ColorMode, LatticeFrame } from '@/models/lattice.model';
 
 const NONE_HIDDEN: ReadonlySet<number> = new Set();
 

@@ -4,7 +4,9 @@
  */
 
 import type { Engine, EngineFactory } from '../src/simulation/runner';
-import type { Measurements, Project, ProtocolConfig, RunSettings, WorkerResponse } from '../src/simulation/protocol';
+import type { WorkerResponse } from '../src/simulation/protocol';
+import type { Measurements, Project, ProtocolConfig } from '../src/models/project.model';
+import type { RunSettings } from '../src/models/simulation.model';
 
 export const APM = 1000; // attempts per MCS of the fake engine
 

@@ -22,7 +22,8 @@ import { cn } from '@/lib/utils';
 import { useProjectService } from '@/hooks/use-project-service';
 import { useExportService } from '@/hooks/use-export-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
-import { type StoredProject, initials } from '@/state/library/library';
+import { initials } from '@/state/library/library';
+import type { StoredProject } from '@/models/library.model';
 import { isEnded } from '@/state/run/run.selectors';
 
 import { Logo } from './logo';

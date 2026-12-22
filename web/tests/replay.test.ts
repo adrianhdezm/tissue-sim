@@ -3,7 +3,7 @@ import { crc32, createZip } from '../src/data/zip';
 import { slug } from '../src/data/history';
 import { Recording, compactLattice } from '../src/replay/recording';
 import { formatMcs, videoScale } from '../src/replay/video';
-import type { RecordPayload } from '../src/simulation/protocol';
+import type { RecordPayload } from '../src/models/simulation.model';
 
 function record(mcs: number, ids = 3): RecordPayload {
   return { mcs, lattice: new Uint32Array([0, 1, 2, 2]), cellTypes: new Uint8Array(ids), width: 2, height: 2 };

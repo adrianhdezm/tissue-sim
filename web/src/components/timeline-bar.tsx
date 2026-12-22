@@ -22,7 +22,7 @@ import { activeProject } from '@/state/library/library.selectors';
 import { canReplay, isEnded } from '@/state/run/run.selectors';
 import { timelinePosition, timelineTime } from '@/visualization/series';
 
-import type { SimulationStatus } from '@/simulation/protocol';
+import type { SimulationStatus } from '@/models/simulation.model';
 
 const STATUS_LABEL: Record<SimulationStatus, string> = {
   loading: 'Loading',

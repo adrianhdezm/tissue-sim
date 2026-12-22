@@ -7,7 +7,8 @@
  * Physics validation is authoritative in Rust; this module only checks field syntax/ranges.
  */
 
-import type { BoundaryCondition, Project, SimulationConfig } from '@/simulation/protocol';
+import type { BoundaryCondition, Project, SimulationConfig } from '@/models/project.model';
+import type { FieldGroup, FieldResult, FieldSpec, FieldValue, LatticeRules } from '@/models/field.model';
 
 /** Largest 3D lattice the browser runs (the engine refuses larger ones too). */
 export const MAX_SITES_WEB = 192 ** 3;
@@ -36,29 +37,6 @@ const ORDER_OPTIONS = [
   { value: '4', label: '4th (20 in 2D, 32 in 3D)' },
   { value: '5', label: '5th (3D only, 56)' },
 ];
-
-export type Value = number | string | number[];
-export type Scope = 'meta' | 'model';
-/** Tabs of the New project form. */
-export type FieldGroup = 'project' | 'lattice' | 'cells' | 'physics' | 'protocol';
-
-export interface FieldSpec {
-  id: string;
-  label: string;
-  group: FieldGroup;
-  kind: 'int' | 'float' | 'select' | 'text' | 'textarea' | 'list';
-  scope: Scope;
-  min?: number;
-  max?: number;
-  step?: number;
-  maxLength?: number;
-  optional?: boolean;
-  unit?: string;
-  options?: { value: string; label: string }[];
-  help: string;
-  get(project: Project): Value;
-  set(project: Project, value: Value): void;
-}
 
 export const GROUPS: readonly { id: Exclude<FieldGroup, 'project'>; label: string }[] = [
   { id: 'lattice', label: 'Lattice' },
@@ -335,8 +313,6 @@ export function field(id: string): FieldSpec {
   throw new Error(`Unknown field ${id}`);
 }
 
-export type FieldResult = { ok: true; value: Value } | { ok: false; error: string };
-
 /** Parses and range-checks the raw input of a field. */
 export function parseField(spec: FieldSpec, raw: string): FieldResult {
   if (spec.kind === 'select') {
@@ -394,7 +370,7 @@ export function parseField(spec: FieldSpec, raw: string): FieldResult {
 }
 
 /** The text an input shows for a field's value. */
-export function formatValue(value: Value): string {
+export function formatValue(value: FieldValue): string {
   return Array.isArray(value) ? value.join(', ') : String(value);
 }
 
@@ -419,16 +395,6 @@ export function largeLatticeNote(sim: Pick<SimulationConfig, 'width' | 'height' 
     return null;
   }
   return `Large lattice (${sites.toLocaleString('en-US')} sites): it runs in the browser, but slowly (around a second per MCS) and with several hundred MB of memory. Long runs are faster with the command-line tool.`;
-}
-
-/** What the lattice must satisfy for the project's diffusion kernels. */
-export interface LatticeRules {
-  /** Every dimension must be a multiple of this (1: no constraint). */
-  multipleOf: number;
-  /** Why, for messages (empty when there is no constraint). */
-  reason: string;
-  /** Kernel fields need periodic boundaries on every axis. */
-  periodic: boolean;
 }
 
 function gcd(a: number, b: number): number {

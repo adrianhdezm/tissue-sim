@@ -5,21 +5,14 @@
  */
 
 import { modelOf } from '@/project/fields';
-import type { Measurements, Project } from '@/simulation/protocol';
+import type { Measurements, Project } from '@/models/project.model';
+import type { Agreement, Reference } from '@/models/reference.model';
 
 const FILES = import.meta.glob<string>('../../../docs/case-studies/*/data/measurements_annealed_seed*.csv', {
   query: '?raw',
   import: 'default',
   eager: true,
 });
-
-export interface Reference {
-  /** Name of the example project the case study ran. */
-  project: string;
-  seed: number;
-  label: string;
-  samples: Measurements[];
-}
 
 /** Parses a measurements CSV written by the engine (header row, numeric columns). */
 export function parseMeasurementsCsv(text: string): Measurements[] {
@@ -78,15 +71,6 @@ export const COMPARED_COLUMNS = [
   'fraction_dark_medium',
   'fraction_light_medium',
 ] as const;
-
-export interface Agreement {
-  /** Samples of the run taken at a time the case study also sampled. */
-  compared: number;
-  /** Of those, samples whose compared columns equal the case study's (to 1e-9). */
-  identical: number;
-  /** Largest absolute difference of a compared column. */
-  maxDifference: number;
-}
 
 /** How a run's measurements compare with a case study, at the times both sampled. */
 export function agreement(samples: readonly Measurements[], reference: readonly Measurements[]): Agreement {

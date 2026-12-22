@@ -4,9 +4,9 @@
  * as WebM. Encoding happens in real time, so a 300-frame video at 30 fps takes 10 s.
  */
 
-import type { ColorMode } from '@/visualization/palette';
+import type { ColorMode } from '@/models/lattice.model';
 import { rasterize } from '@/visualization/renderer';
-import type { RecordedFrame } from './recording';
+import type { RecordedFrame } from '@/models/replay.model';
 
 export interface VideoOptions {
   fps: number;

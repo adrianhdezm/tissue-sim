@@ -1,6 +1,7 @@
 /** Measurement history, CSV/JSON export and file downloads. */
 
-import type { ExportPayload, Measurements } from '@/simulation/protocol';
+import type { ExportPayload } from '@/models/simulation.model';
+import type { Measurements } from '@/models/project.model';
 
 /** CSV with one row per measurement, columns in engine order. */
 export function toCsv(columns: readonly string[], samples: readonly Measurements[]): string {
