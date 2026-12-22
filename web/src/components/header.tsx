@@ -2,7 +2,7 @@ import { ChartLineIcon, ChevronRightIcon, GridIcon, PanelLeftIcon, XIcon } from 
 
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { useServices } from '@/hooks/use-services';
+import { useExportService } from '@/hooks/use-export-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
 import { type MainView } from '@/state/view/view.reducer';
 import { activeProject } from '@/state/library/library.selectors';
@@ -69,7 +69,7 @@ function ViewSwitch() {
 /** Errors and long-running exports, under the header. */
 export function NoticeBar() {
   const dispatch = useDispatch();
-  const services = useServices();
+  const exportService = useExportService();
   const { error, videoProgress } = useSlice('notice');
   if (!error && videoProgress === null) {
     return null;
@@ -106,7 +106,7 @@ export function NoticeBar() {
             size="sm"
             className="ml-auto"
             onClick={() => {
-              services.exports.cancelVideo();
+              exportService.cancelVideo();
             }}
           >
             Cancel

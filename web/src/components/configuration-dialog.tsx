@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { GROUPS, applyTexts, field, fieldTexts } from '@/project/fields';
-import { useServices } from '@/hooks/use-services';
+import { useProjectService } from '@/hooks/use-project-service';
+import { useExportService } from '@/hooks/use-export-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
 import type { StoredProject } from '@/state/library/library';
 import { activeProject } from '@/state/library/library.selectors';
@@ -39,7 +40,8 @@ export function ConfigurationDialog() {
 
 function Configuration({ stored }: { stored: StoredProject }) {
   const dispatch = useDispatch();
-  const services = useServices();
+  const projectService = useProjectService();
+  const exportService = useExportService();
   const library = useSlice('library');
   const { project } = stored;
   const initial = fieldTexts(project);
@@ -59,7 +61,7 @@ function Configuration({ stored }: { stored: StoredProject }) {
       return;
     }
     setErrors({});
-    services.projects.updateMeta(stored.id, result.project);
+    projectService.updateMeta(stored.id, result.project);
   }
 
   return (
@@ -81,11 +83,11 @@ function Configuration({ stored }: { stored: StoredProject }) {
             <GitBranchIcon />
             Adapt as new project
           </Button>
-          <Button id="btn-view-yaml" size="sm" variant="outline" onClick={() => services.exports.showYaml(project)}>
+          <Button id="btn-view-yaml" size="sm" variant="outline" onClick={() => exportService.showYaml(project)}>
             <FileCodeIcon />
             View YAML
           </Button>
-          <Button id="btn-download-yaml" size="sm" variant="outline" onClick={() => services.exports.downloadYaml(project)}>
+          <Button id="btn-download-yaml" size="sm" variant="outline" onClick={() => exportService.downloadYaml(project)}>
             <DownloadIcon />
             Download YAML
           </Button>

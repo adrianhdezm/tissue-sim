@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 
 import { Router } from '@/router';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { ServicesProvider } from '@/hooks/use-services';
+import { ServicesProvider } from '@/hooks/services.provider';
 import { createServices } from '@/services/services';
 import { AppStateProvider } from '@/state/app-state.provider';
 

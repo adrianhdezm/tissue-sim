@@ -3,7 +3,8 @@ import { ExpandIcon, MaximizeIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
-import { useCanvas, useServices, useSideCanvas, useVolumeCanvas } from '@/hooks/use-services';
+import { useViewService } from '@/hooks/use-view-service';
+import { useCanvas, useSideCanvas, useVolumeCanvas } from '@/hooks/use-canvas';
 import { useSlice } from '@/state/app-state.context';
 import { legend } from '@/visualization/palette';
 
@@ -87,11 +88,11 @@ function ReplayBadge() {
 }
 
 function ZoomControls() {
-  const services = useServices();
+  const viewService = useViewService();
   const buttons = [
-    { label: 'Zoom in', icon: <ZoomInIcon />, run: () => { services.view.zoom(1.25); } },
-    { label: 'Zoom out', icon: <ZoomOutIcon />, run: () => { services.view.zoom(0.8); } },
-    { label: 'Fit to view', icon: <MaximizeIcon />, run: () => { services.view.fit(); } },
+    { label: 'Zoom in', icon: <ZoomInIcon />, run: () => { viewService.zoom(1.25); } },
+    { label: 'Zoom out', icon: <ZoomOutIcon />, run: () => { viewService.zoom(0.8); } },
+    { label: 'Fit to view', icon: <MaximizeIcon />, run: () => { viewService.fit(); } },
   ];
   return (
     <div className="absolute top-3 right-3 flex flex-col gap-0.5 rounded-lg border border-border bg-background/80 p-0.5 backdrop-blur">

@@ -19,7 +19,8 @@ import { buttonVariants } from '@/components/ui/button';
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from '@/components/ui/menu';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { useServices } from '@/hooks/use-services';
+import { useProjectService } from '@/hooks/use-project-service';
+import { useExportService } from '@/hooks/use-export-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
 import { type StoredProject, initials } from '@/state/library/library';
 import { isEnded } from '@/state/run/run.selectors';
@@ -52,7 +53,7 @@ function useProjectsState() {
 function ExpandedSidebar() {
   const { library, ready } = useProjectsState();
   const dispatch = useDispatch();
-  const services = useServices();
+  const projectService = useProjectService();
   return (
     <>
       <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
@@ -85,7 +86,7 @@ function ExpandedSidebar() {
             active={stored.id === library.activeId}
             parentName={library.projects.find((p) => p.id === stored.parentId)?.project.name ?? null}
             onOpen={() => {
-              services.projects.openProject(stored);
+              projectService.openProject(stored);
             }}
           />
         ))}
@@ -127,7 +128,7 @@ function ProjectRow({
 /** Actions of the open project: configuration, adapt, export, delete. */
 function ProjectMenu({ stored }: { stored: StoredProject }) {
   const dispatch = useDispatch();
-  const services = useServices();
+  const exportService = useExportService();
   const run = useSlice('run');
   const { videoProgress } = useSlice('notice');
   const hasRun = run.projectId === stored.id && run.status !== 'initializing' && run.status !== 'loading' && run.status !== 'error';
@@ -166,16 +167,16 @@ function ProjectMenu({ stored }: { stored: StoredProject }) {
           <MenuSubContent className="w-60">
             <MenuGroup>
               <MenuLabel>Project</MenuLabel>
-              <ExportItem icon={<FileCodeIcon />} label="Project file" format="YAML" onClick={() => services.exports.downloadYaml(stored.project)} />
+              <ExportItem icon={<FileCodeIcon />} label="Project file" format="YAML" onClick={() => exportService.downloadYaml(stored.project)} />
             </MenuGroup>
             <MenuSeparator />
             <MenuGroup>
               <MenuLabel>Results</MenuLabel>
-            <ExportItem icon={<LineChartIcon />} label="Measurements" format="CSV" disabled={!hasRun} onClick={() => services.exports.downloadCsv()} />
-            <ExportItem icon={<FileJsonIcon />} label="Run metadata" format="JSON" disabled={!hasRun} onClick={() => services.exports.downloadMetadata()} />
-            <ExportItem icon={<ImageIcon />} label="Lattice image" format="PNG" disabled={!hasRun} onClick={() => services.exports.downloadPng()} />
-            <ExportItem icon={<FileJsonIcon />} label="Lattice state" format="JSON" disabled={!hasRun} onClick={() => services.exports.downloadSnapshot()} />
-            <ExportItem icon={<FilmIcon />} label="Replay video" format="WebM" disabled={!canVideo} onClick={() => services.exports.downloadVideo()} />
+            <ExportItem icon={<LineChartIcon />} label="Measurements" format="CSV" disabled={!hasRun} onClick={() => exportService.downloadCsv()} />
+            <ExportItem icon={<FileJsonIcon />} label="Run metadata" format="JSON" disabled={!hasRun} onClick={() => exportService.downloadMetadata()} />
+            <ExportItem icon={<ImageIcon />} label="Lattice image" format="PNG" disabled={!hasRun} onClick={() => exportService.downloadPng()} />
+            <ExportItem icon={<FileJsonIcon />} label="Lattice state" format="JSON" disabled={!hasRun} onClick={() => exportService.downloadSnapshot()} />
+            <ExportItem icon={<FilmIcon />} label="Replay video" format="WebM" disabled={!canVideo} onClick={() => exportService.downloadVideo()} />
             </MenuGroup>
             <MenuSeparator />
             <ExportItem
@@ -183,7 +184,7 @@ function ProjectMenu({ stored }: { stored: StoredProject }) {
               label={isEnded(run.status) ? 'All results' : 'All results so far'}
               format="ZIP"
               disabled={!hasRun}
-              onClick={() => services.exports.downloadResults()}
+              onClick={() => exportService.downloadResults()}
             />
           </MenuSubContent>
         </MenuSub>
@@ -227,7 +228,7 @@ function ExportItem({
 function CollapsedSidebar() {
   const { library, ready } = useProjectsState();
   const dispatch = useDispatch();
-  const services = useServices();
+  const projectService = useProjectService();
   return (
     <div className="flex h-full flex-col items-center gap-2 py-4">
       <Logo className="size-5.5" />
@@ -255,7 +256,7 @@ function CollapsedSidebar() {
                 aria-label={stored.project.name}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => {
-                  services.projects.openProject(stored);
+                  projectService.openProject(stored);
                 }}
                 className={cn(
                   'flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background font-mono text-[11px] font-semibold text-zinc-300 hover:bg-accent',

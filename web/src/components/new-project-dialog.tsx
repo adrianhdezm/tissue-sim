@@ -13,7 +13,6 @@ import { Select } from '@/components/ui/select';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { Services } from '@/services/services';
 import {
   type FieldGroup,
   GROUPS,
@@ -32,7 +31,7 @@ import {
   parseField,
   sameModel,
 } from '@/project/fields';
-import { useServices } from '@/hooks/use-services';
+import { useProjectService } from '@/hooks/use-project-service';
 import { useDispatch, useSlice } from '@/state/app-state.context';
 import { type Library, adaptedName, uniqueName } from '@/state/library/library';
 
@@ -181,7 +180,6 @@ function initialForm(startFrom: string | null, library: Library, defaults: Proje
 
 export function NewProjectDialog({ startFrom }: { startFrom: string | null }) {
   const appDispatch = useDispatch();
-  const services = useServices();
   const library = useSlice('library');
   const { defaultProject } = useSlice('engine');
   const defaults = defaultProject ?? library.projects[0]?.project;
@@ -198,13 +196,14 @@ export function NewProjectDialog({ startFrom }: { startFrom: string | null }) {
       }}
     >
       <DialogContent className="h-[min(720px,calc(100dvh-4rem))] max-w-2xl">
-        <NewProjectForm startFrom={startFrom} library={library} defaults={defaults} services={services} />
+        <NewProjectForm startFrom={startFrom} library={library} defaults={defaults} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewProjectForm({ startFrom, library, defaults, services }: { startFrom: string | null; library: Library; defaults: Project; services: Services }) {
+function NewProjectForm({ startFrom, library, defaults }: { startFrom: string | null; library: Library; defaults: Project }) {
+  const projectService = useProjectService();
   const [state, dispatch] = useReducer(formReducer, null, () => initialForm(startFrom, library, defaults));
   const parent = library.projects.find((p) => p.id === state.startFrom) ?? null;
   const adapting = startFrom !== null;
@@ -250,17 +249,17 @@ function NewProjectForm({ startFrom, library, defaults, services }: { startFrom:
     try {
       let text: string | undefined;
       if (pif !== null) {
-        text = 'text' in pif ? pif.text : ((await services.projects.pifText(pif.key)) ?? undefined);
+        text = 'text' in pif ? pif.text : ((await projectService.pifText(pif.key)) ?? undefined);
       }
-      await services.projects.validate(project, text);
+      await projectService.validate(project, text);
       if (pif !== null) {
-        key = 'key' in pif ? pif.key : await services.projects.storePif(pif.text);
+        key = 'key' in pif ? pif.key : await projectService.storePif(pif.text);
       }
     } catch (e) {
       dispatch({ type: 'failed', message: errorText(e) });
       return;
     }
-    services.projects.createProject(project, parentId, run, key);
+    projectService.createProject(project, parentId, run, key);
   }
 
   function submit(run: boolean) {
@@ -279,11 +278,11 @@ function NewProjectForm({ startFrom, library, defaults, services }: { startFrom:
     void create(result.project, parent?.id ?? null, run, formPif());
   }
 
-  /** Reads a PIF file for `project`; the error text when the services refuses it. */
+  /** Reads a PIF file for `project`; the error text when the engine refuses it. */
   async function readPif(project: Project, file: File): Promise<{ pif?: AddedPif; pifError?: string }> {
     const text = await file.text();
     try {
-      return { pif: { fileName: file.name, text, cells: await services.projects.checkPif(project.simulation, text) } };
+      return { pif: { fileName: file.name, text, cells: await projectService.checkPif(project.simulation, text) } };
     } catch (e) {
       return { pifError: `Could not read ${file.name}: ${errorText(e)}` };
     }
@@ -291,7 +290,7 @@ function NewProjectForm({ startFrom, library, defaults, services }: { startFrom:
 
   /** The imported project with `pif` (or without one): re-checks what the browser can run. */
   async function withPif(base: Imported, added: { pif?: AddedPif; pifError?: string }): Promise<Imported> {
-    const issues = await services.projects.browserIssues(base.project, added.pif !== undefined);
+    const issues = await projectService.browserIssues(base.project, added.pif !== undefined);
     return { ...base, ...added, issues };
   }
 
@@ -307,7 +306,7 @@ function NewProjectForm({ startFrom, library, defaults, services }: { startFrom:
     let imported = state.imported;
     if (projectFile) {
       try {
-        const parsed = await services.projects.parse(await projectFile.text());
+        const parsed = await projectService.parse(await projectFile.text());
         const project = { ...parsed, name: uniqueName(parsed.name, library.projects) };
         imported = { fileName: projectFile.name, project, issues: [] };
       } catch (e) {
@@ -344,7 +343,7 @@ function NewProjectForm({ startFrom, library, defaults, services }: { startFrom:
       return;
     }
     try {
-      const issues = await services.projects.browserIssues(fitted);
+      const issues = await projectService.browserIssues(fitted);
       dispatch({ type: 'imported', fileName: imported.fileName, project: fitted, issues, fittedFrom: latticeLabel(imported.project.simulation) });
     } catch (e) {
       dispatch({ type: 'importFailed', message: `Could not fit ${imported.fileName} to the browser: ${errorText(e)}` });
