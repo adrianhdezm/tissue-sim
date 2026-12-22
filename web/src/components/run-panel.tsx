@@ -4,8 +4,9 @@ import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from '@/lib/format';
 import { useEngine } from '@/engine/context';
-import { useSlice } from '@/state/context';
-import { type VolumeView, activeProject } from '@/state/store';
+import { useSlice } from '@/state/app-state.context';
+import { type VolumeView } from '@/state/run/run.reducer';
+import { activeProject } from '@/state/library/library.selectors';
 import { type ColorMode, typeLabel } from '@/visualization/palette';
 import { boundaryPairs, measured } from '@/visualization/series';
 

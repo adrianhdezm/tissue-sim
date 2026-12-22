@@ -33,8 +33,8 @@ import {
   sameModel,
 } from '@/project/fields';
 import { useEngine } from '@/engine/context';
-import { useDispatch, useSlice } from '@/state/context';
-import { type Library, uniqueName } from '@/state/library';
+import { useDispatch, useSlice } from '@/state/app-state.context';
+import { type Library, uniqueName } from '@/state/library/library';
 
 import type { Project } from '@/simulation/protocol';
 import { FieldInput, fieldsOf } from './project-fields';

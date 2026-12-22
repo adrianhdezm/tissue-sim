@@ -1,7 +1,7 @@
 import { FolderPlusIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { useDispatch } from '@/state/context';
+import { useDispatch } from '@/state/app-state.context';
 
 /** Shown when every project has been deleted. */
 export function EmptyState() {

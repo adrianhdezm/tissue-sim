@@ -5,9 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { GROUPS, applyTexts, field, fieldTexts } from '@/project/fields';
 import { useEngine } from '@/engine/context';
-import { useDispatch, useSlice } from '@/state/context';
-import type { StoredProject } from '@/state/library';
-import { activeProject } from '@/state/store';
+import { useDispatch, useSlice } from '@/state/app-state.context';
+import type { StoredProject } from '@/state/library/library';
+import { activeProject } from '@/state/library/library.selectors';
 
 import { FieldInput, FieldValues } from './project-fields';
 

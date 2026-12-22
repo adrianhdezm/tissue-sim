@@ -7,8 +7,9 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatCompact, formatInt, formatPercent, formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { type Agreement, type Reference, agreement, referenceFor } from '@/reference/case-studies';
-import { useDispatch, useSlice } from '@/state/context';
-import { type TimeAxis, activeProject } from '@/state/store';
+import { useDispatch, useSlice } from '@/state/app-state.context';
+import { type TimeAxis } from '@/state/view/view.reducer';
+import { activeProject } from '@/state/library/library.selectors';
 import { type ChartSpec, boundaryPairs, chartsFor, measured } from '@/visualization/series';
 
 import type { Measurements } from '@/simulation/protocol';

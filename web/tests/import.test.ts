@@ -15,7 +15,7 @@ import {
 import type { Project } from '../src/simulation/protocol';
 import { memoryPifStore, pifKey } from '../src/data/pif';
 import { SimulationRunner } from '../src/simulation/runner';
-import { seedLibrary, storedProject } from '../src/state/library';
+import { seedLibrary, storedProject } from '../src/state/library/library';
 import { Harness, makeFactory, project, settings } from './fakes';
 
 /** A project like the Shirinifard et al. (2009) tumour: 180³, six types, an oxygen kernel of coarse grain 3, a PIF file. */

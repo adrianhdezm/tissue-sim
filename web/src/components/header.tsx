@@ -3,8 +3,9 @@ import { ChartLineIcon, ChevronRightIcon, GridIcon, PanelLeftIcon, XIcon } from 
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useEngine } from '@/engine/context';
-import { useDispatch, useSlice } from '@/state/context';
-import { type MainView, activeProject } from '@/state/store';
+import { useDispatch, useSlice } from '@/state/app-state.context';
+import { type MainView } from '@/state/view/view.reducer';
+import { activeProject } from '@/state/library/library.selectors';
 
 /** Where you are: the sidebar toggle, the open project and the main view switch. */
 export function Header() {

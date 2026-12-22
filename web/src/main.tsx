@@ -7,7 +7,7 @@ import { Router } from './router';
 import { TooltipProvider } from './components/ui/tooltip';
 import { EngineProvider } from './engine/context';
 import { Engine } from './engine/engine';
-import { StoreProvider } from './state/context';
+import { AppStateProvider } from '@/state/app-state.provider';
 
 // One engine (and one simulation worker) for the page, created outside React so that
 // StrictMode's double rendering never starts a second worker.
@@ -35,11 +35,11 @@ if (!root) {
 createRoot(root).render(
   <StrictMode>
     <EngineProvider engine={engine}>
-      <StoreProvider connect={connect}>
+      <AppStateProvider connect={connect}>
         <TooltipProvider delay={300}>
           <Router />
         </TooltipProvider>
-      </StoreProvider>
+      </AppStateProvider>
     </EngineProvider>
   </StrictMode>,
 );

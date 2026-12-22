@@ -21,16 +21,11 @@ import type {
   SlicePosition,
   SnapshotPayload,
 } from '@/simulation/protocol';
-import {
-  type Library,
-  type StoredProject,
-  browserStore,
-  loadLibrary,
-  seedLibrary,
-  storedProject,
-  uniqueName,
-} from '@/state/library';
-import { type Action, type LiveSlice, type PlaybackSlice, type VolumeView, activeProject, canReplay } from '@/state/store';
+import { type Library, type StoredProject, browserStore, loadLibrary, seedLibrary, storedProject, uniqueName } from '@/state/library/library';
+import { type Action } from '@/state/app-state';
+import { type LiveSlice, type PlaybackSlice, type VolumeView } from '@/state/run/run.reducer';
+import { activeProject } from '@/state/library/library.selectors';
+import { canReplay } from '@/state/run/run.selectors';
 import type { ColorMode } from '@/visualization/palette';
 import { type LatticeFrame, LatticeRenderer, framePng } from '@/visualization/renderer';
 import { VolumeRenderer } from '@/visualization/volume';

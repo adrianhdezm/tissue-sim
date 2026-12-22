@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
 import { useCanvas, useEngine, useSideCanvas, useVolumeCanvas } from '@/engine/context';
-import { useSlice } from '@/state/context';
+import { useSlice } from '@/state/app-state.context';
 import { legend } from '@/visualization/palette';
 
 /** The lattice, drawn by the engine's renderer on a canvas React only mounts. */

@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useEngine } from '@/engine/context';
-import { useDispatch, useSlice } from '@/state/context';
+import { useDispatch, useSlice } from '@/state/app-state.context';
 
 import { ConfigurationDialog } from './configuration-dialog';
 import { NewProjectDialog } from './new-project-dialog';

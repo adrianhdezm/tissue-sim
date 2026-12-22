@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { MAX_SITES_WEB, applyTexts, field, fieldTexts } from '../src/project/fields';
 import { SimulationRunner } from '../src/simulation/runner';
-import { initialState, reducer } from '../src/state/store';
+import { initialState, reducer } from '../src/state/app-state';
 import { legend } from '../src/visualization/palette';
 import { buildFaces } from '../src/visualization/volume';
 import { Harness, makeFactory, project, settings } from './fakes';

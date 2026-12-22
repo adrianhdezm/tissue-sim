@@ -20,9 +20,9 @@ import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuS
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useEngine } from '@/engine/context';
-import { useDispatch, useSlice } from '@/state/context';
-import { type StoredProject, initials } from '@/state/library';
-import { isEnded } from '@/state/store';
+import { useDispatch, useSlice } from '@/state/app-state.context';
+import { type StoredProject, initials } from '@/state/library/library';
+import { isEnded } from '@/state/run/run.selectors';
 
 import { Logo } from './logo';
 

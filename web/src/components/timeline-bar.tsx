@@ -16,8 +16,9 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useEngine } from '@/engine/context';
-import { useSlice } from '@/state/context';
-import { activeProject, canReplay, isEnded } from '@/state/store';
+import { useSlice } from '@/state/app-state.context';
+import { activeProject } from '@/state/library/library.selectors';
+import { canReplay, isEnded } from '@/state/run/run.selectors';
 import { timelinePosition, timelineTime } from '@/visualization/series';
 
 import type { SimulationStatus } from '@/simulation/protocol';
