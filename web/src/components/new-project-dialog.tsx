@@ -350,7 +350,17 @@ function NewProjectForm({ startFrom, library, defaults }: { startFrom: string | 
   const rules = latticeRules(state.base);
 
   return (
-    <>
+    // A form so Enter in a field submits it: with Create, the first submit button.
+    <form
+      noValidate
+      className="contents"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSubmit) {
+          submit(e.nativeEvent.submitter?.id === 'btn-create-run');
+        }
+      }}
+    >
       <DialogHeader>
         <DialogTitle>{adapting ? 'Adapt project' : 'New project'}</DialogTitle>
         <DialogDescription>
@@ -540,27 +550,14 @@ function NewProjectForm({ startFrom, library, defaults }: { startFrom: string | 
         <p id="submit-error" role={state.submitError ? 'alert' : undefined} className="min-w-0 flex-1 text-[13px] text-destructive">
           {state.submitError}
         </p>
-        <Button
-          id="btn-create"
-          variant="outline"
-          disabled={!canSubmit}
-          onClick={() => {
-            submit(false);
-          }}
-        >
+        <Button id="btn-create" type="submit" variant="outline" disabled={!canSubmit}>
           Create
         </Button>
-        <Button
-          id="btn-create-run"
-          disabled={!canSubmit}
-          onClick={() => {
-            submit(true);
-          }}
-        >
+        <Button id="btn-create-run" type="submit" disabled={!canSubmit}>
           Create &amp; run
         </Button>
       </DialogFooter>
-    </>
+    </form>
   );
 }
 
