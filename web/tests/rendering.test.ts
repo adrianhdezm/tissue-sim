@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from 'vitest';
-import { cellColor, legend, typeColor } from '../src/visualization/palette';
-import { rasterize } from '../src/visualization/renderer';
+import { cellColor, legend, typeColor } from '../src/helpers/palette.helper';
+import { rasterize } from '../src/renderers/lattice.renderer';
 
 beforeAll(() => {
   // jsdom lacks ImageData; a minimal stand-in is enough for pixel assertions.
@@ -54,7 +54,9 @@ describe('rasterize', () => {
   });
 
   it('provides a legend for each mode', () => {
-    for (const mode of ['type', 'cell', 'grayscale'] as const) expect(legend(mode)).toHaveLength(3);
+    for (const mode of ['type', 'cell', 'grayscale'] as const) {
+      expect(legend(mode)).toHaveLength(3);
+    }
   });
 });
 

@@ -16,7 +16,8 @@ import init, {
   sampleTimes,
   validateProject,
 } from '../../wasm/tissue_sim_wasm.js';
-import type { Project, ProtocolConfig, SimulationConfig, WorkerCommand, WorkerResponse } from './protocol';
+import type { WorkerCommand, WorkerResponse } from './protocol';
+import type { Project, ProtocolConfig, SimulationConfig } from '@/models/project.model';
 
 import { type EngineFactory, SimulationRunner, errorMessage } from './runner';
 
@@ -51,8 +52,11 @@ scope.onmessage = (event) => {
     scope.close();
     return;
   }
-  if (runner) runner.handle(command);
-  else queue.push(command);
+  if (runner) {
+    runner.handle(command);
+  } else {
+    queue.push(command);
+  }
 };
 
 function loadExamples(parse: (text: string) => Project): Project[] {
@@ -98,7 +102,9 @@ init()
       defaultProject: JSON.parse(defaultProject()) as Project,
       examples: loadExamples(parse),
     });
-    for (const command of queue.splice(0)) runner.handle(command);
+    for (const command of queue.splice(0)) {
+      runner.handle(command);
+    }
   })
   .catch((error: unknown) => {
     post({

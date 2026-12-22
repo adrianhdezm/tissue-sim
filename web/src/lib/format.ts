@@ -11,8 +11,12 @@ export function formatTime(mcs: number): string {
 
 /** Compact axis label: 1, 10, 100, 1k, 10k. */
 export function formatCompact(v: number): string {
-  if (v >= 1e6) return `${trim(v / 1e6)}M`;
-  if (v >= 1e3) return `${trim(v / 1e3)}k`;
+  if (v >= 1e6) {
+    return `${trim(v / 1e6)}M`;
+  }
+  if (v >= 1e3) {
+    return `${trim(v / 1e3)}k`;
+  }
   return trim(v);
 }
 
@@ -25,8 +29,12 @@ export function formatPercent(v: number, digits = 1): string {
 }
 
 export function formatRate(v: number): string {
-  if (v >= 1e6) return `${(v / 1e6).toFixed(1)} M/s`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)} k/s`;
+  if (v >= 1e6) {
+    return `${(v / 1e6).toFixed(1)} M/s`;
+  }
+  if (v >= 1e3) {
+    return `${(v / 1e3).toFixed(1)} k/s`;
+  }
   return `${v.toFixed(0)} /s`;
 }
 

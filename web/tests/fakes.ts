@@ -4,7 +4,9 @@
  */
 
 import type { Engine, EngineFactory } from '../src/simulation/runner';
-import type { Measurements, Project, ProtocolConfig, RunSettings, WorkerResponse } from '../src/simulation/protocol';
+import type { WorkerResponse } from '../src/simulation/protocol';
+import type { Measurements, Project, ProtocolConfig } from '../src/models/project.model';
+import type { RunSettings } from '../src/models/simulation.model';
 
 export const APM = 1000; // attempts per MCS of the fake engine
 
@@ -47,8 +49,12 @@ export class FakeEngine implements Engine {
     return this.initRemaining === 0;
   }
   runAttempts(n: number): void {
-    if (!this.isReady()) throw new Error('not ready');
-    if (!Number.isInteger(n) || n < 0) throw new Error(`bad attempts ${n}`);
+    if (!this.isReady()) {
+      throw new Error('not ready');
+    }
+    if (!Number.isInteger(n) || n < 0) {
+      throw new Error(`bad attempts ${n}`);
+    }
     this.attemptsDone += n;
   }
   runUntilMcs(mcs: number): void {
@@ -69,7 +75,9 @@ export class FakeEngine implements Engine {
     return { lattice: this.getLattice(), cellTypes: this.getCellTypes(), measurements: { ...m, annealing_mcs: mcs } };
   }
   setTemperature(v: number): void {
-    if (!(v >= 0)) throw new Error('invalid parameter `temperature`');
+    if (!(v >= 0)) {
+      throw new Error('invalid parameter `temperature`');
+    }
     this.temperature = v;
   }
   setAreaConstraint(v: number): void {
@@ -101,9 +109,25 @@ export class FakeEngine3D extends FakeEngine {
     const l = this.getLattice();
     const out: number[] = [];
     const id = (x: number, y: number, z: number): number => l[(z * 2 + y) * 3 + x]!;
-    if (axis === 2) for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) out.push(id(x, y, at));
-    else if (axis === 1) for (let z = 0; z < 2; z++) for (let x = 0; x < 3; x++) out.push(id(x, at, z));
-    else for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) out.push(id(at, y, z));
+    if (axis === 2) {
+      for (let y = 0; y < 2; y++) {
+        for (let x = 0; x < 3; x++) {
+          out.push(id(x, y, at));
+        }
+      }
+    } else if (axis === 1) {
+      for (let z = 0; z < 2; z++) {
+        for (let x = 0; x < 3; x++) {
+          out.push(id(x, at, z));
+        }
+      }
+    } else {
+      for (let z = 0; z < 2; z++) {
+        for (let y = 0; y < 2; y++) {
+          out.push(id(at, y, z));
+        }
+      }
+    }
     return Uint32Array.from(out);
   }
 }
@@ -111,7 +135,11 @@ export class FakeEngine3D extends FakeEngine {
 /** Sample times: 0, 1..10, then every 10 MCS (stand-in for the Rust schedule). */
 export function fakeSampleTimes(p: ProtocolConfig): number[] {
   const t = [0];
-  for (let i = 1; i <= p.simulation_mcs; i++) if (i <= 10 || i % 10 === 0) t.push(i);
+  for (let i = 1; i <= p.simulation_mcs; i++) {
+    if (i <= 10 || i % 10 === 0) {
+      t.push(i);
+    }
+  }
   return t;
 }
 
@@ -119,19 +147,27 @@ export function makeFactory(engines: FakeEngine[] = []): EngineFactory & { engin
   return {
     engines,
     create: (config) => {
-      if (config.width < 3) throw new Error('invalid parameter `width/height`: lattice must be at least 3×3');
+      if (config.width < 3) {
+        throw new Error('invalid parameter `width/height`: lattice must be at least 3×3');
+      }
       const e = (config.depth ?? 1) > 1 ? new FakeEngine3D() : new FakeEngine();
       engines.push(e);
       return e;
     },
     sampleTimes: fakeSampleTimes,
     validateProject: (p, hasPif) => {
-      if (p.name.trim() === '') throw new Error('invalid parameter `name`: must not be empty');
-      if (p.simulation.initialization.pif !== undefined && !hasPif) throw new Error('initialization.pif: add that file to the import');
+      if (p.name.trim() === '') {
+        throw new Error('invalid parameter `name`: must not be empty');
+      }
+      if (p.simulation.initialization.pif !== undefined && !hasPif) {
+        throw new Error('initialization.pif: add that file to the import');
+      }
     },
     parseProject: (text) => {
       const p = JSON.parse(text) as Project;
-      if (!p.name) throw new Error('could not parse project: missing field `name`');
+      if (!p.name) {
+        throw new Error('could not parse project: missing field `name`');
+      }
       return p;
     },
     projectToYaml: (p) => `# TissueSim project\nname: ${p.name}\n`,

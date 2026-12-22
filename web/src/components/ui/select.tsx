@@ -34,7 +34,9 @@ export function Select({
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
+        if (next !== null) {
+          onValueChange(next);
+        }
       }}
     >
       <SelectPrimitive.Trigger id={id} aria-invalid={invalid} className={cn(inputClass, 'flex items-center justify-between gap-2 text-left', className)}>

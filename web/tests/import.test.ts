@@ -1,21 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  MAX_SITES_WEB,
-  adhesionFields,
-  applyTexts,
-  browserLattice,
-  extraBlocks,
-  fieldTexts,
-  fieldsFor,
-  fitToBrowser,
-  latticeLabel,
-  latticeRules,
-} from '../src/project/fields';
-import type { Project } from '../src/simulation/protocol';
-import { memoryPifStore, pifKey } from '../src/data/pif';
+import { MAX_SITES_WEB, adhesionFields, applyTexts, browserLattice, extraBlocks, fieldTexts, fieldsFor, fitToBrowser, latticeLabel, latticeRules } from '../src/helpers/field.helper';
+import type { Project } from '../src/models/project.model';
+import { memoryPifStore, pifKey } from '../src/services/pif.service';
 import { SimulationRunner } from '../src/simulation/runner';
-import { seedLibrary, storedProject } from '../src/state/library';
+import { seedLibrary, storedProject } from '../src/state/library/library';
 import { Harness, makeFactory, project, settings } from './fakes';
 
 /** A project like the Shirinifard et al. (2009) tumour: 180³, six types, an oxygen kernel of coarse grain 3, a PIF file. */

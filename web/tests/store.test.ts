@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { STORAGE_KEY, type KeyValueStore, initials, loadLibrary, saveLibrary, seedLibrary, storedProject, uniqueName } from '../src/state/library';
-import { EMPTY_LIVE, type AppState, activeProject, initialState, reducer } from '../src/state/store';
+import { STORAGE_KEY, type KeyValueStore, initials, loadLibrary, saveLibrary, seedLibrary, storedProject, uniqueName } from '../src/state/library/library';
+import { EMPTY_LIVE } from '../src/state/run/run.reducer';
+import { type AppState, initialState, reducer } from '../src/state/app-state';
+import { activeProject } from '../src/state/library/library.selectors';
 import { measurement, project } from './fakes';
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {

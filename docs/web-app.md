@@ -11,8 +11,7 @@ pnpm run build       # static site in web/dist/, base path /tissue-sim/
 The engine runs in a dedicated Web Worker, so the page stays responsive during long
 runs. The interface is React with [Base UI](https://base-ui.com/) components styled
 like shadcn/ui, Tailwind CSS and Recharts. Application state lives in one reducer
-exposed through React context; the engine object outside React turns worker events
-into actions.
+exposed through React context; services outside React turn worker events into actions.
 
 * **Projects.** The sidebar lists your projects, kept in the browser (local storage);
   the first visit adds the example projects. *New project* opens a form, prefilled from
@@ -49,3 +48,36 @@ into actions.
 
 Set `VITE_BASE=/` to host the app at a domain root. `.github/workflows/deploy.yml`
 publishes the app to GitHub Pages.
+
+## Code layout and lint rules
+
+`pnpm run lint` (ESLint, with type information) holds the rules below; `web/eslint.config.js`
+says why each one is there. Build the engine first (`pnpm run wasm`): without `web/wasm/`
+the worker's imports have no types and lint fails.
+
+`web/src` has a folder for each role. Each folder imports only the folders below it, and
+lint refuses an import that goes the other way. Every folder but `lib/` may import `models/`:
+
+| Folder | Is | May import |
+| --- | --- | --- |
+| `router.tsx` | picks the page from the state (the app has no URLs) and puts it in its layout | `layouts/`, `pages/`, `state/` |
+| `layouts/` | what is around every page: sidebar, header, notices, dialogs | `components/`, `hooks/`, `state/` |
+| `pages/` | one screen each: `tissue`, `charts`, `welcome` | `components/`, `hooks/`, `state/` |
+| `components/` | the app's panels, dialogs and views (kebab-case files) | `components/ui/`, `hooks/`, `state/`, `helpers/`, `lib/`; the services only through their hooks |
+| `components/ui/` | the Base UI primitives (shadcn style) | `lib/` and each other |
+| `hooks/` | React hooks: one per service (`useRunService()`, `useReplayService()`, `useViewService()`, `useProjectService()`, `useExportService()`) and the canvas refs | `services/`, `state/` |
+| `services/` | the commands that reach the worker, one class each: `run`, `replay`, `view`, `projects`, `exports`; with the PIF store and the replay recording they use | `state/`, `simulation/`, `renderers/`, `helpers/`, `lib/`; no React |
+| `state/` | one folder per slice (`engine/`, `library/`, `run/`, `view/`) with its reducer and selectors, combined in `app-state.ts` | `helpers/`, `lib/` |
+| `simulation/` | the worker, its runner and the message protocol | nothing else of the app; only it loads `web/wasm/` |
+| `helpers/` | plain functions that know the app, as `<name>.helper.ts`: `field` (the project form), `chart`, `palette`, `export`, `reference` (the case studies) | other helpers, `lib/`; no React |
+| `renderers/` | the canvas and WebGL renderers and the video encoder, as `<name>.renderer.ts` | `helpers/`, `lib/`; no React |
+| `models/` | the app's types, one file per subject: `project`, `simulation`, `library`, `field`, `lattice`, `chart`, `replay`, `reference` (types only, no code) | other models |
+| `lib/` | app-agnostic code: `utils`, `format`, `download`, `zip` | nothing of the app |
+
+* Imports across folders use the `@/` alias, never `../`.
+* Strict type-checked and stylistic TypeScript rules, React (`@eslint-react`), React hooks
+  and accessibility (`jsx-a11y-x`) presets.
+* Braces around every `if`/`for` body, even one line long; no nested ternaries; every
+  `switch` over a union handles every member.
+* Size guardrails warn (complexity 15, depth 4, 75 lines per function, 20 statements,
+  4 parameters, 400 lines per file): split the code rather than raise the limit.

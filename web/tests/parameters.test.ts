@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FIELDS, applyTexts, field, fieldTexts, parseField, sameModel } from '../src/project/fields';
+import { FIELDS, applyTexts, field, fieldTexts, parseField, sameModel } from '../src/helpers/field.helper';
 import { project } from './fakes';
 
 describe('project fields', () => {
@@ -28,7 +28,9 @@ describe('project fields', () => {
   it('only metadata is editable on an existing project; everything else is the model', () => {
     const meta = FIELDS.filter((f) => f.scope === 'meta').map((f) => f.id);
     expect(meta).toEqual(['name', 'description', 'reference']);
-    for (const f of FIELDS) expect(['meta', 'model']).toContain(f.scope);
+    for (const f of FIELDS) {
+      expect(['meta', 'model']).toContain(f.scope);
+    }
     expect(FIELDS.some((f) => f.id === 'speed' || f.id === 'annealed')).toBe(false);
   });
 
@@ -63,7 +65,9 @@ describe('form texts', () => {
     const p = project();
     const result = applyTexts(p, fieldTexts(p));
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.project).toEqual(p);
+    if (result.ok) {
+      expect(result.project).toEqual(p);
+    }
   });
 
   it('applies edits to a copy and reports every invalid field', () => {
@@ -73,7 +77,9 @@ describe('form texts', () => {
     expect(p.simulation.temperature).not.toBe(6);
     const bad = applyTexts(p, { width: '2', temperature: 'hot' });
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(Object.keys(bad.errors).sort()).toEqual(['temperature', 'width']);
+    if (!bad.ok) {
+      expect(Object.keys(bad.errors).sort()).toEqual(['temperature', 'width']);
+    }
   });
 
   it('compares models while ignoring metadata', () => {

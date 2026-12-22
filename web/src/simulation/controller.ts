@@ -3,21 +3,9 @@
  * promise-based request/response for snapshots, exports and project files.
  */
 
-import type {
-  ExportPayload,
-  FramePayload,
-  Measurements,
-  Project,
-  RecordPayload,
-  RunSettings,
-  SimulationConfig,
-  SimulationStatus,
-  SlicePosition,
-  SnapshotPayload,
-  VolumePayload,
-  WorkerCommand,
-  WorkerResponse,
-} from './protocol';
+import type { WorkerCommand, WorkerResponse } from './protocol';
+import type { ExportPayload, FramePayload, RecordPayload, RunSettings, SimulationStatus, SlicePosition, SnapshotPayload, VolumePayload } from '@/models/simulation.model';
+import type { Measurements, Project, SimulationConfig } from '@/models/project.model';
 
 /** The parts of `Worker` the controller needs (injectable for tests). */
 export interface WorkerLike {
@@ -153,10 +141,14 @@ export class SimulationController {
   }
 
   dispose(): void {
-    if (this.disposed) return;
+    if (this.disposed) {
+      return;
+    }
     this.send({ type: 'DISPOSE' });
     this.disposed = true;
-    for (const p of this.pending.values()) p.reject(new Error('Simulation disposed.'));
+    for (const p of this.pending.values()) {
+      p.reject(new Error('Simulation disposed.'));
+    }
     this.pending.clear();
     this.worker.terminate();
   }
@@ -173,7 +165,9 @@ export class SimulationController {
   }
 
   private send(command: WorkerCommand): void {
-    if (this.disposed) return;
+    if (this.disposed) {
+      return;
+    }
     this.worker.postMessage(command);
   }
 

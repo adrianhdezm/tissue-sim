@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { agreement, parseMeasurementsCsv } from '../src/reference/case-studies';
+import { agreement, parseMeasurementsCsv } from '../src/helpers/reference.helper';
 
 const csv = readFileSync(
   fileURLToPath(new URL('../../docs/case-studies/graner-glazier-1992/data/measurements_annealed_seed42.csv', import.meta.url)),
@@ -17,7 +17,9 @@ describe('case-study reference', () => {
     expect(samples[0]!.mcs).toBe(0);
     expect(samples.at(-1)!.mcs).toBe(10000);
     expect(typeof samples[1]!.fraction_dark_light).toBe('number');
-    for (let i = 1; i < samples.length; i++) expect(samples[i]!.mcs).toBeGreaterThan(samples[i - 1]!.mcs);
+    for (let i = 1; i < samples.length; i++) {
+      expect(samples[i]!.mcs).toBeGreaterThan(samples[i - 1]!.mcs);
+    }
   });
 
   it('compares a run with the case study at the sample times both have', () => {

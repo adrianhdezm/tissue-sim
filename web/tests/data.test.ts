@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { intervalAcceptance, toCsv } from '../src/data/history';
-import { CHARTS, chartsFor, timelinePosition, timelineTime, visiblePoints } from '../src/visualization/series';
+import { intervalAcceptance } from '../src/helpers/chart.helper';
+import { toCsv } from '../src/helpers/export.helper';
+import { CHARTS, chartsFor, timelinePosition, timelineTime, visiblePoints } from '../src/helpers/chart.helper';
 import { measurement } from './fakes';
 
 describe('CSV export', () => {
@@ -58,6 +59,8 @@ describe('plot series', () => {
     expect(timelinePosition(10000, 10000)).toBe(1);
     expect(timelinePosition(99, 9999)).toBeCloseTo(0.5);
     expect(timelinePosition(2500, 10000, 'linear')).toBe(0.25);
-    for (const t of [0, 3, 99, 1234, 10000]) expect(timelineTime(timelinePosition(t, 10000), 10000)).toBeCloseTo(t, 6);
+    for (const t of [0, 3, 99, 1234, 10000]) {
+      expect(timelineTime(timelinePosition(t, 10000), 10000)).toBeCloseTo(t, 6);
+    }
   });
 });
