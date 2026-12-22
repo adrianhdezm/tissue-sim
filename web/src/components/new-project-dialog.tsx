@@ -13,7 +13,7 @@ import { Select } from '@/components/ui/select';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { Engine } from '@/engine/engine';
+import type { Services } from '@/services/services';
 import {
   type FieldGroup,
   GROUPS,
@@ -32,9 +32,9 @@ import {
   parseField,
   sameModel,
 } from '@/project/fields';
-import { useEngine } from '@/engine/context';
+import { useServices } from '@/hooks/use-services';
 import { useDispatch, useSlice } from '@/state/app-state.context';
-import { type Library, uniqueName } from '@/state/library/library';
+import { type Library, adaptedName, uniqueName } from '@/state/library/library';
 
 import type { Project } from '@/simulation/protocol';
 import { FieldInput, fieldsOf } from './project-fields';
@@ -168,7 +168,7 @@ function errorText(e: unknown): string {
 function initialForm(startFrom: string | null, library: Library, defaults: Project): FormState {
   const parent = startFrom ? library.projects.find((p) => p.id === startFrom) : undefined;
   const base = parent ? parent.project : defaults;
-  const name = parent ? Engine.adaptedName(parent.project.name, library) : uniqueName(defaults.name, library.projects);
+  const name = parent ? adaptedName(parent.project.name, library) : uniqueName(defaults.name, library.projects);
   return {
     tab: 'parameters',
     group: 'lattice',
@@ -181,7 +181,7 @@ function initialForm(startFrom: string | null, library: Library, defaults: Proje
 
 export function NewProjectDialog({ startFrom }: { startFrom: string | null }) {
   const appDispatch = useDispatch();
-  const engine = useEngine();
+  const services = useServices();
   const library = useSlice('library');
   const { defaultProject } = useSlice('engine');
   const defaults = defaultProject ?? library.projects[0]?.project;
@@ -198,13 +198,13 @@ export function NewProjectDialog({ startFrom }: { startFrom: string | null }) {
       }}
     >
       <DialogContent className="h-[min(720px,calc(100dvh-4rem))] max-w-2xl">
-        <NewProjectForm startFrom={startFrom} library={library} defaults={defaults} engine={engine} />
+        <NewProjectForm startFrom={startFrom} library={library} defaults={defaults} services={services} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: string | null; library: Library; defaults: Project; engine: Engine }) {
+function NewProjectForm({ startFrom, library, defaults, services }: { startFrom: string | null; library: Library; defaults: Project; services: Services }) {
   const [state, dispatch] = useReducer(formReducer, null, () => initialForm(startFrom, library, defaults));
   const parent = library.projects.find((p) => p.id === state.startFrom) ?? null;
   const adapting = startFrom !== null;
@@ -214,7 +214,7 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
   function changeStart(id: string) {
     const from = library.projects.find((p) => p.id === id);
     const base = from ? from.project : defaults;
-    const name = from ? Engine.adaptedName(from.project.name, library) : uniqueName(defaults.name, library.projects);
+    const name = from ? adaptedName(from.project.name, library) : uniqueName(defaults.name, library.projects);
     dispatch({ type: 'start', startFrom: id, base, name });
   }
 
@@ -250,17 +250,17 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
     try {
       let text: string | undefined;
       if (pif !== null) {
-        text = 'text' in pif ? pif.text : ((await engine.pifText(pif.key)) ?? undefined);
+        text = 'text' in pif ? pif.text : ((await services.projects.pifText(pif.key)) ?? undefined);
       }
-      await engine.validate(project, text);
+      await services.projects.validate(project, text);
       if (pif !== null) {
-        key = 'key' in pif ? pif.key : await engine.storePif(pif.text);
+        key = 'key' in pif ? pif.key : await services.projects.storePif(pif.text);
       }
     } catch (e) {
       dispatch({ type: 'failed', message: errorText(e) });
       return;
     }
-    engine.createProject(project, parentId, run, key);
+    services.projects.createProject(project, parentId, run, key);
   }
 
   function submit(run: boolean) {
@@ -279,11 +279,11 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
     void create(result.project, parent?.id ?? null, run, formPif());
   }
 
-  /** Reads a PIF file for `project`; the error text when the engine refuses it. */
+  /** Reads a PIF file for `project`; the error text when the services refuses it. */
   async function readPif(project: Project, file: File): Promise<{ pif?: AddedPif; pifError?: string }> {
     const text = await file.text();
     try {
-      return { pif: { fileName: file.name, text, cells: await engine.checkPif(project.simulation, text) } };
+      return { pif: { fileName: file.name, text, cells: await services.projects.checkPif(project.simulation, text) } };
     } catch (e) {
       return { pifError: `Could not read ${file.name}: ${errorText(e)}` };
     }
@@ -291,7 +291,7 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
 
   /** The imported project with `pif` (or without one): re-checks what the browser can run. */
   async function withPif(base: Imported, added: { pif?: AddedPif; pifError?: string }): Promise<Imported> {
-    const issues = await engine.browserIssues(base.project, added.pif !== undefined);
+    const issues = await services.projects.browserIssues(base.project, added.pif !== undefined);
     return { ...base, ...added, issues };
   }
 
@@ -307,7 +307,7 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
     let imported = state.imported;
     if (projectFile) {
       try {
-        const parsed = await engine.parse(await projectFile.text());
+        const parsed = await services.projects.parse(await projectFile.text());
         const project = { ...parsed, name: uniqueName(parsed.name, library.projects) };
         imported = { fileName: projectFile.name, project, issues: [] };
       } catch (e) {
@@ -344,7 +344,7 @@ function NewProjectForm({ startFrom, library, defaults, engine }: { startFrom: s
       return;
     }
     try {
-      const issues = await engine.browserIssues(fitted);
+      const issues = await services.projects.browserIssues(fitted);
       dispatch({ type: 'imported', fileName: imported.fileName, project: fitted, issues, fittedFrom: latticeLabel(imported.project.simulation) });
     } catch (e) {
       dispatch({ type: 'importFailed', message: `Could not fit ${imported.fileName} to the browser: ${errorText(e)}` });

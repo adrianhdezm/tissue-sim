@@ -11,8 +11,7 @@ pnpm run build       # static site in web/dist/, base path /tissue-sim/
 The engine runs in a dedicated Web Worker, so the page stays responsive during long
 runs. The interface is React with [Base UI](https://base-ui.com/) components styled
 like shadcn/ui, Tailwind CSS and Recharts. Application state lives in one reducer
-exposed through React context; the engine object outside React turns worker events
-into actions.
+exposed through React context; services outside React turn worker events into actions.
 
 * **Projects.** The sidebar lists your projects, kept in the browser (local storage);
   the first visit adds the example projects. *New project* opens a form, prefilled from
@@ -56,17 +55,22 @@ publishes the app to GitHub Pages.
 says why each one is there. Build the engine first (`pnpm run wasm`): without `web/wasm/`
 the worker's imports have no types and lint fails.
 
-Each folder of `web/src` imports only the folders below it, and lint refuses an import
-that goes the other way:
+`web/src` has a folder for each role. Each folder imports only the folders below it, and
+lint refuses an import that goes the other way:
 
 | Folder | Is | May import |
 | --- | --- | --- |
+| `router.tsx` | picks the page from the state (the app has no URLs) and puts it in its layout | `layouts/`, `pages/`, `state/` |
+| `layouts/` | what is around every page: sidebar, header, notices, dialogs | `components/`, `hooks/`, `state/` |
+| `pages/` | one screen each: `tissue`, `charts`, `welcome` | `components/`, `hooks/`, `state/` |
+| `components/` | the app's panels, dialogs and views (kebab-case files) | `components/ui/`, `hooks/`, `state/`, plain modules; the services only through `useServices()` |
+| `components/ui/` | the Base UI primitives (shadcn style) | `lib/` and each other |
+| `hooks/` | React hooks, among them `useServices()` and the canvas refs | `services/`, `state/` |
+| `services/` | the commands that reach the worker, one class each: `run`, `replay`, `view`, `projects`, `exports` | `state/`, `simulation/`, plain modules; no React |
+| `state/` | one folder per slice (`engine/`, `library/`, `run/`, `view/`) with its reducer and selectors, combined in `app-state.ts` | plain modules |
 | `simulation/` | the worker, its runner and the message protocol | nothing else of the app; only it loads `web/wasm/` |
-| `data/`, `visualization/`, `project/`, `reference/`, `replay/` | plain modules, testable without React | each other and `simulation/`; no React, state or UI |
-| `state/` | the reducer and its contexts | the plain modules; not `engine/` or the UI |
-| `engine/` | connects the worker to the state; `useEngine()` | `state/` and the plain modules; not the UI |
-| `lib/`, `components/ui/` | app-agnostic helpers and the Base UI primitives | `lib/` (and, for primitives, each other) |
-| `features/` | the panels, dialogs and views | anything but the worker internals |
+| `data/`, `visualization/`, `project/`, `reference/`, `replay/` | plain modules, testable without React | each other and `simulation/` |
+| `lib/` | app-agnostic helpers | nothing of the app |
 
 * Imports across folders use the `@/` alias, never `../`.
 * Strict type-checked and stylistic TypeScript rules, React (`@eslint-react`), React hooks

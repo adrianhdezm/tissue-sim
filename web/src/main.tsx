@@ -3,16 +3,15 @@ import './styles/globals.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { Router } from './router';
-import { TooltipProvider } from './components/ui/tooltip';
-import { EngineProvider } from './engine/context';
-import { Engine } from './engine/engine';
+import { Router } from '@/router';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { ServicesProvider } from '@/hooks/use-services';
+import { createServices } from '@/services/services';
 import { AppStateProvider } from '@/state/app-state.provider';
 
-// One engine (and one simulation worker) for the page, created outside React so that
+// One set of services (and one simulation worker) for the page, created outside React so that
 // StrictMode's double rendering never starts a second worker.
-const engine = new Engine();
-const connect = engine.connect.bind(engine);
+const services = createServices();
 
 // Space toggles run ⇄ pause, unless the focus is in a control that uses the key.
 window.addEventListener('keydown', (event) => {
@@ -24,7 +23,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   event.preventDefault();
-  engine.togglePlay();
+  services.run.togglePlay();
 });
 
 const root = document.getElementById('root');
@@ -34,12 +33,12 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <EngineProvider engine={engine}>
-      <AppStateProvider connect={connect}>
+    <ServicesProvider services={services}>
+      <AppStateProvider connect={services.connect}>
         <TooltipProvider delay={300}>
           <Router />
         </TooltipProvider>
       </AppStateProvider>
-    </EngineProvider>
+    </ServicesProvider>
   </StrictMode>,
 );

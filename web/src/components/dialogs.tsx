@@ -15,7 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useEngine } from '@/engine/context';
+import { useServices } from '@/hooks/use-services';
 import { useDispatch, useSlice } from '@/state/app-state.context';
 
 import { ConfigurationDialog } from './configuration-dialog';
@@ -86,7 +86,7 @@ function YamlDialog({ yaml }: { yaml: string }) {
 
 function DeleteDialog({ id }: { id: string }) {
   const dispatch = useDispatch();
-  const engine = useEngine();
+  const services = useServices();
   const library = useSlice('library');
   const stored = library.projects.find((p) => p.id === id);
   if (!stored) {
@@ -112,7 +112,7 @@ function DeleteDialog({ id }: { id: string }) {
             id="btn-confirm-delete"
             variant="destructive"
             onClick={() => {
-              engine.deleteProject(id, library);
+              services.projects.deleteProject(id, library);
             }}
           >
             Delete project

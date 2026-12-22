@@ -3,11 +3,11 @@ import { ExpandIcon, MaximizeIcon, ZoomInIcon, ZoomOutIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
-import { useCanvas, useEngine, useSideCanvas, useVolumeCanvas } from '@/engine/context';
+import { useCanvas, useServices, useSideCanvas, useVolumeCanvas } from '@/hooks/use-services';
 import { useSlice } from '@/state/app-state.context';
 import { legend } from '@/visualization/palette';
 
-/** The lattice, drawn by the engine's renderer on a canvas React only mounts. */
+/** The lattice, drawn by the view service's renderer on a canvas React only mounts. */
 export function TissueView() {
   const attachCanvas = useCanvas();
   const { depth } = useSlice('lattice');
@@ -87,11 +87,11 @@ function ReplayBadge() {
 }
 
 function ZoomControls() {
-  const engine = useEngine();
+  const services = useServices();
   const buttons = [
-    { label: 'Zoom in', icon: <ZoomInIcon />, run: () => { engine.zoom(1.25); } },
-    { label: 'Zoom out', icon: <ZoomOutIcon />, run: () => { engine.zoom(0.8); } },
-    { label: 'Fit to view', icon: <MaximizeIcon />, run: () => { engine.fit(); } },
+    { label: 'Zoom in', icon: <ZoomInIcon />, run: () => { services.view.zoom(1.25); } },
+    { label: 'Zoom out', icon: <ZoomOutIcon />, run: () => { services.view.zoom(0.8); } },
+    { label: 'Fit to view', icon: <MaximizeIcon />, run: () => { services.view.fit(); } },
   ];
   return (
     <div className="absolute top-3 right-3 flex flex-col gap-0.5 rounded-lg border border-border bg-background/80 p-0.5 backdrop-blur">

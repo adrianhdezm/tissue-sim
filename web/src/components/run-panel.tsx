@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { formatDuration, formatInt, formatPercent, formatRate, formatTime } from '@/lib/format';
-import { useEngine } from '@/engine/context';
+import { useServices } from '@/hooks/use-services';
 import { useSlice } from '@/state/app-state.context';
 import { type VolumeView } from '@/state/run/run.reducer';
 import { activeProject } from '@/state/library/library.selectors';
@@ -36,7 +36,7 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 }
 
 function DisplaySection() {
-  const engine = useEngine();
+  const services = useServices();
   const { colorMode, outlines } = useSlice('view');
   const morphogenesis = activeProject(useSlice('library'))?.project.simulation.morphogenesis;
   const hasActivator = morphogenesis?.reaction_diffusion !== undefined;
@@ -50,7 +50,7 @@ function DisplaySection() {
         onValueChange={(value: string[]) => {
           const mode = value[0] as ColorMode | undefined;
           if (mode) {
-            engine.setColorMode(mode);
+            services.view.setColorMode(mode);
           }
         }}
       >
@@ -80,7 +80,7 @@ function DisplaySection() {
           id="outlines"
           checked={outlines}
           onCheckedChange={(on) => {
-            engine.setOutlines(on);
+            services.view.setOutlines(on);
           }}
         />
       </label>
@@ -90,7 +90,7 @@ function DisplaySection() {
 
 /** 3D lattices only: slices or the 3D view, slice positions, and the type filter. */
 function VolumeSection() {
-  const engine = useEngine();
+  const services = useServices();
   const { depth, width, height, slice, view, typeNames, hiddenTypes } = useSlice('lattice');
   if (depth <= 1) {
     return null;
@@ -109,7 +109,7 @@ function VolumeSection() {
         onValueChange={(value: string[]) => {
           const next = value[0] as VolumeView | undefined;
           if (next) {
-            engine.setVolumeView(next);
+            services.view.setVolumeView(next);
           }
         }}
       >
@@ -138,7 +138,7 @@ function VolumeSection() {
               value={slice[axis]}
               className="w-full accent-zinc-300"
               onChange={(e) => {
-                engine.setSlice({ ...slice, [axis]: Number(e.target.value) });
+                services.view.setSlice({ ...slice, [axis]: Number(e.target.value) });
               }}
             />
           </label>
@@ -155,7 +155,7 @@ function VolumeSection() {
                 id={`show-type-${name}`}
                 checked={shown}
                 onCheckedChange={(on) => {
-                  engine.setHiddenTypes(on ? hiddenTypes.filter((t) => t !== code) : [...hiddenTypes, code]);
+                  services.view.setHiddenTypes(on ? hiddenTypes.filter((t) => t !== code) : [...hiddenTypes, code]);
                 }}
               />
             </label>
@@ -210,7 +210,7 @@ function orDash(value: number | null, format: (v: number) => string): string {
 }
 
 function StatisticsSection() {
-  const engine = useEngine();
+  const services = useServices();
   const live = useSlice('live');
   const { annealedStatistics } = useSlice('playback');
   // Dark / light counts exist for the default types only; other projects show the total.
@@ -231,7 +231,7 @@ function StatisticsSection() {
             id="annealed"
             checked={annealedStatistics}
             onCheckedChange={(on) => {
-              engine.setPlayback({ annealedStatistics: on });
+              services.run.setPlayback({ annealedStatistics: on });
             }}
           />
         </label>

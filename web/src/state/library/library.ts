@@ -149,3 +149,8 @@ export function initials(name: string): string {
   const head = letters.slice(0, 2).join('');
   return (head + (digits.length > 1 ? digits.at(-1)! : '')).slice(0, 3) || name.slice(0, 2).toUpperCase();
 }
+
+/** Name for a new project adapted from `name`. */
+export function adaptedName(name: string, library: Library): string {
+  return uniqueName(/-\d+$/.test(name) ? name : `${name}-2`, library.projects);
+}

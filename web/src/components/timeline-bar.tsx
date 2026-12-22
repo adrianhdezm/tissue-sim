@@ -15,7 +15,7 @@ import { Menu, MenuContent, MenuGroup, MenuLabel, MenuRadioGroup, MenuRadioItem,
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useEngine } from '@/engine/context';
+import { useServices } from '@/hooks/use-services';
 import { useSlice } from '@/state/app-state.context';
 import { activeProject } from '@/state/library/library.selectors';
 import { canReplay, isEnded } from '@/state/run/run.selectors';
@@ -79,7 +79,7 @@ function useDuration(): { duration: number; snapshots: number[] } {
 }
 
 function TimeSlider() {
-  const engine = useEngine();
+  const services = useServices();
   const run = useSlice('run');
   const replay = useSlice('replay');
   const { axis } = useSlice('view');
@@ -98,7 +98,7 @@ function TimeSlider() {
       disabled={!scrubbable}
       thumbAlignment="edge"
       onValueChange={(value) => {
-        engine.seek(timelineTime(value / RESOLUTION, duration, axis));
+        services.replay.seek(timelineTime(value / RESOLUTION, duration, axis));
       }}
       className="group/slider w-full"
     >
@@ -163,7 +163,7 @@ function playLabel(status: SimulationStatus): string {
 }
 
 function Transport() {
-  const engine = useEngine();
+  const services = useServices();
   const { status, mcs } = useSlice('run');
   const replay = useSlice('replay');
   const { stepMcs } = useSlice('playback');
@@ -172,7 +172,7 @@ function Transport() {
   return (
     <div className="flex items-center gap-1">
       {status === 'running' ? (
-        <IconButton id="btn-pause" label="Pause" variant="default" onClick={() => { engine.pause(); }}>
+        <IconButton id="btn-pause" label="Pause" variant="default" onClick={() => { services.run.pause(); }}>
           <PauseIcon className="fill-current" />
         </IconButton>
       ) : (
@@ -181,22 +181,22 @@ function Transport() {
           label={playLabel(status)}
           variant="default"
           disabled={!idle}
-          onClick={() => { engine.play(); }}
+          onClick={() => { services.run.play(); }}
         >
           <PlayIcon className="fill-current" />
         </IconButton>
       )}
-      <IconButton id="btn-step" label={`Step ${String(stepMcs)} MCS`} disabled={!idle} onClick={() => { engine.step(stepMcs); }}>
+      <IconButton id="btn-step" label={`Step ${String(stepMcs)} MCS`} disabled={!idle} onClick={() => { services.run.step(stepMcs); }}>
         <StepForwardIcon />
       </IconButton>
-      <IconButton id="btn-stop" label="Stop (end the run)" disabled={status !== 'running' && status !== 'paused'} onClick={() => { engine.stop(); }}>
+      <IconButton id="btn-stop" label="Stop (end the run)" disabled={status !== 'running' && status !== 'paused'} onClick={() => { services.run.stop(); }}>
         <SquareIcon />
       </IconButton>
       <IconButton
         id="btn-reset"
         label="Reset to t = 0 (same seed)"
         disabled={status === 'loading' || status === 'initializing' || (status === 'ready' && mcs === 0)}
-        onClick={() => { engine.restart(); }}
+        onClick={() => { services.run.restart(); }}
       >
         <RotateCcwIcon />
       </IconButton>
@@ -205,7 +205,7 @@ function Transport() {
         id="btn-replay"
         label={replay.playing ? 'Pause replay' : 'Replay the recorded run'}
         disabled={!canReplay(status) || count < 2}
-        onClick={() => { engine.toggleReplay(); }}
+        onClick={() => { services.replay.toggleReplay(); }}
       >
         {replay.playing ? <PauseIcon /> : <TvMinimalPlayIcon />}
       </IconButton>
@@ -248,7 +248,7 @@ function RecordedLabel() {
 }
 
 function PlaybackMenu() {
-  const engine = useEngine();
+  const services = useServices();
   const { speedMcsPerSecond, stepMcs } = useSlice('playback');
   return (
     <Menu>
@@ -261,7 +261,7 @@ function PlaybackMenu() {
           <MenuRadioGroup
             value={String(speedMcsPerSecond)}
             onValueChange={(value: string) => {
-              engine.setPlayback({ speedMcsPerSecond: Number(value) });
+              services.run.setPlayback({ speedMcsPerSecond: Number(value) });
             }}
           >
             {SPEEDS.map((s) => (
@@ -277,7 +277,7 @@ function PlaybackMenu() {
           <MenuRadioGroup
             value={String(stepMcs)}
             onValueChange={(value: string) => {
-              engine.setPlayback({ stepMcs: Number(value) });
+              services.run.setPlayback({ stepMcs: Number(value) });
             }}
           >
             {STEPS.map((s) => (

@@ -9,9 +9,13 @@ import tseslint from 'typescript-eslint';
 // ---------------------------------------------------------------------------------------
 // Folder boundaries. Each folder of src/ may import only the folders below it:
 //
-//   main.tsx, App.tsx ─► features/ ─► engine/ ─► state/ ─► plain modules ─► simulation/
-//                          │                                (data, visualization,
-//                          └─► components/ui/ ─► lib/        project, reference, replay)
+//   main.tsx ─► router.tsx ─► layouts/, pages/ ─► components/ ─► hooks/ ─► services/ ─► simulation/
+//                                                     │            │           │
+//                                                     ▼            ▼           ▼
+//                                              components/ui/    state/ ─► plain modules (data,
+//                                                     │                     visualization, project,
+//                                                     ▼                     reference, replay)
+//                                                   lib/
 //
 // Imports across folders use the `@/` alias, so a boundary is one pattern on the path.
 // A later block replaces the whole `no-restricted-imports` rule for its files, so every
@@ -27,12 +31,12 @@ const parentImport = {
 /** Only the simulation folder talks to the worker and the WebAssembly build. */
 const workerInternals = {
   regex: '(^@/simulation/(runner|simulation\\.worker)$|/wasm/)',
-  message: 'The worker, its runner and the WebAssembly build are internal to simulation/: go through the engine.',
+  message: 'The worker, its runner and the WebAssembly build are internal to simulation/: go through the services.',
 };
 
 /**
  * @param {string[]} files
- * @param {{ regex: string; message: string }[]} patterns
+ * @param {{ regex: string; message: string; allowTypeImports?: boolean }[]} patterns
  * @param {{ regex: string; message: string }[]} shared
  */
 function boundary(files, patterns, shared = [parentImport, workerInternals]) {
@@ -44,10 +48,17 @@ function boundary(files, patterns, shared = [parentImport, workerInternals]) {
   };
 }
 
-const ui = { regex: '^@/(features|components)/', message: 'Only features/ and App.tsx draw the UI.' };
+const screens = { regex: '^@/(router$|layouts/|pages/)', message: 'Only the router imports pages and layouts.' };
+const services = {
+  regex: '^@/services/',
+  message: 'The screen reaches the services through `useServices()` (hooks/use-services.tsx).',
+  // Naming the type of what `useServices()` gives is fine.
+  allowTypeImports: true,
+};
+const react = { regex: '^(react|react-dom)(/|$)', message: 'Only the screen and its hooks use React.' };
 const plainModules = {
-  regex: '^(react|react-dom)(/|$)|^@/(state|engine|features|components|lib)/',
-  message: 'Plain modules know nothing of React, the state or the UI, so they can be tested on their own.',
+  regex: '^@/(state|services|hooks|components|lib)/|^@/(router|layouts|pages)',
+  message: 'Plain modules know nothing of React, the state, the services or the screen, so they can be tested on their own.',
 };
 
 export default defineConfig([
@@ -122,11 +133,20 @@ export default defineConfig([
     // The worker loads the WebAssembly build from web/wasm/, outside src/ and its alias.
     [{ regex: '^\\.\\./(?!\\.\\./wasm/)', message: parentImport.message }],
   ),
-  boundary(['src/{data,visualization,project,reference,replay}/**'], [plainModules]),
-  boundary(['src/state/**'], [{ regex: '^@/(engine|features|components)/', message: 'State knows nothing of the engine or the UI.' }]),
-  boundary(['src/engine/**'], [ui]),
+  boundary(['src/{data,visualization,project,reference,replay}/**'], [react, plainModules]),
+  boundary(['src/router.tsx'], [
+    { regex: '^@/(?!layouts/|pages/|state/)', message: 'The router imports only layouts, pages and the state that picks the page.' },
+  ]),
+  boundary(['src/{layouts,pages}/**'], [
+    { regex: '^@/(router$|layouts/)', message: 'A page is put in its layout by the router.' },
+    services,
+  ]),
+  boundary(['src/components/**'], [screens, services]),
+  boundary(['src/hooks/**'], [screens, { regex: '^@/components/', message: 'Hooks know nothing of the components.' }]),
+  boundary(['src/services/**'], [react, screens, { regex: '^@/(hooks|components)/', message: 'Services know nothing of the screen.' }]),
+  boundary(['src/state/**'], [screens, { regex: '^@/(services|hooks|components)/', message: 'State knows nothing of the services or the screen.' }]),
   boundary(['src/lib/**'], [{ regex: '^@/', message: 'lib/ knows nothing of this app.' }]),
-  boundary(['src/components/ui/**'], [{ regex: '^@/(?!lib/|components/ui/)', message: 'Primitives know only lib/ and each other.' }]),
+  boundary(['src/components/ui/**'], [{ regex: '^@/(?!lib/|components/ui/|hooks/)', message: 'Primitives know only lib/, hooks/ and each other.' }]),
 
   {
     // A describe holds every case of a module; fakes may be several small classes.
@@ -153,7 +173,7 @@ export default defineConfig([
   },
   {
     // The slice contexts live in one object keyed by slice name, read through `useSlice`.
-    files: ['src/state/context.tsx'],
+    files: ['src/state/app-state.context.ts'],
     rules: { '@eslint-react/naming-convention-context-name': 'off' },
   },
   {
