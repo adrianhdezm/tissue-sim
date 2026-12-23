@@ -76,3 +76,131 @@ of a lattice mask sprouts a spur at every rough edge and the junction count doub
 
 Tests: [`tests/vasculogenesis.rs`](../../../crates/tissue-sim-core/tests/vasculogenesis.rs)
 (15) and [`tests/hexagonal.rs`](../../../crates/tissue-sim-core/tests/hexagonal.rs) (9).
+
+## The plexus over time (Fig. 1)
+
+![The control over time, ours above and the article's Fig. 1 below](figures/fig1-plexus.png)
+
+The six panels of the article's Fig. 1 were cropped from the PDF, reduced to the model's
+300 × 300 lattice, classified by colour and scored with the same code as our snapshots,
+so the two columns below are the same measure of the same thing. At 0 MCS the seeding is
+625 separate cells, which is not a network, so the skeleton measures start at 500.
+
+| MCS | vessels % (ours) | vessels % (paper) | length mm (ours) | length mm (paper) | junctions (ours) | junctions (paper) | lacunarity (ours) | lacunarity (paper) |
+|---|---|---|---|---|---|---|---|---|
+| 500 | 37.9 | 38.8 | 4.08 | 6.55 | 40 | 68 | 0.486 | 0.502 |
+| 1000 | 43.1 | 44.6 | 5.14 | 6.74 | 60 | 70 | 0.435 | 0.456 |
+| 3000 | 50.8 | 50.6 | 6.18 | 6.99 | 75 | 70 | 0.382 | 0.411 |
+| 10000 | 54.9 | 51.9 | 5.73 | 6.79 | 82 | 63 | 0.367 | 0.406 |
+
+The plexus closes at the article's rate and settles where the article's settles: the
+cords coarsen, the lacunae open and then stop changing after about 3000 MCS. Ours is
+slightly denser at the end (54.9 % against 51.9 %) and the skeleton is shorter and has
+more junctions, which says our cords are a little thicker and a little more tangled than
+theirs at the same vessel area.
+
+## The seven signals (Fig. 2)
+
+The article's Fig. 2 prints a colour bar for each field. Ours, at about 5000 MCS:
+
+| Field | ours: highest | paper: highest |
+|---|---|---|
+| VEGF165 (`vegf_ext`) | 0.400 | 0.371 |
+| VEGF121 (`vegf_sol`) | 0.523 | 0.563 |
+| CCL2 | 0.305 | 0.350 |
+| CXCL10 | 0.198 | 0.225 |
+| sVEGFR1 (`sol_flt1`) | 0.108 | 0.113 |
+| Protease | 0.496 | 0.496 |
+| TIE2 | 0.205 | 0.210 |
+
+Every one is within 13 % of the published range, with no field fitted: the secretion
+rates, diffusion constants and decay constants are the article's Table 4 throughout.
+This is what settled the secretion reading of [§21.2](../../mathematical-model.md#212-secretion-once-per-monte-carlo-step):
+applying the sources on every solver step instead puts the same seven fields 1.6 to 4.0
+times over these colour bars.
+
+## 5HPP-33 (Fig. 8)
+
+![The three exposures, ours above and the article's Fig. 8A below](figures/fig8a-exposures.png)
+
+![Our 30 seeds per condition against the article's](figures/fig8-exposure.png)
+
+30 seeds per condition, scored at 10 000 MCS, beside the article's own AngioTool table
+(supplement S1–S4, 30 runs per condition):
+
+| Measure | control (ours) | control (paper) | low 4.44 µM (ours) | low (paper) | high 40 µM (ours) | high (paper) |
+|---|---|---|---|---|---|---|
+| Vessels percentage area | 55.1 ± 1.3 | 57.5 ± 1.8 | 53.4 ± 1.3 | 62.3 ± 1.4 | 25.5 ± 1.2 | 28.7 ± 2.1 |
+| Total number of junctions | 79.2 ± 6.9 | 51.4 ± 8.2 | 81.1 ± 7.9 | 64.4 ± 6.5 | 6.3 ± 2.6 | 65.8 ± 11 |
+| Total number of end points | 40.2 ± 5.2 | 21.7 ± 5.3 | 40.7 ± 5.8 | 14.0 ± 2.9 | 75.6 ± 11 | 160 ± 17 |
+| Number of vessel segments | 2.2 ± 1.1 | ≈ 2 | 4.1 ± 2.0 | ≈ 2 | 237 ± 14 | ≈ 58 |
+| Average lacunarity | 0.355 ± 0.021 | 0.0878 ± 0.0095 | 0.372 ± 0.022 | 0.0658 ± 0.0074 | 0.741 ± 0.072 | 0.251 ± 0.041 |
+
+The article's headline result reproduces. At the high concentration the plexus does not
+form: the vessel density falls to 25.5 % of the explant against the article's 28.7 %, the
+network breaks into hundreds of disconnected pieces where the control is one, the end
+points multiply and the lacunarity doubles. The explant itself is larger, as in the
+article, because the cells disperse instead of joining up. Nothing here was fitted: the
+only differences between the three projects are the parameter changes of the article's
+Table 5.
+
+Three things do not match, and the figures keep them visible rather than hiding them:
+
+* **The low concentration.** The article reports a denser, more branched plexus than the
+  control (62.3 % against 57.5 %, p < 0.001). Ours is flat to slightly thinner (53.4 %
+  against 55.1 %), though the junctions do rise. The low-dose file changes eleven
+  parameters at once, and one of them is a change of rule: both exposure steppables count
+  the shared surface against stalk cells only, where the control counts stalk, tip and
+  mural cells. We keep each file as published and report what it does.
+* **Junctions in the broken network.** The article's junction count *rises* at the high
+  concentration (65.8 against 51.4); ours collapses to 6.3. Both describe the same
+  picture. Hundreds of isolated cell-sized pieces have no junctions at all once the
+  segmentation drops features smaller than a cell, which is what our `cleaned` mask does;
+  AngioTool, thinning a rendered image, skeletonises each blob and counts the branch
+  points inside it. The disagreement is in the measure, not in the plexus.
+* **Absolute areas, lengths and lacunarity.** The article's AngioTool table is on another
+  scale than ours: its explant areas imply a pixel of about 5 µm rather than the model's
+  3 µm site, and its lacunarity runs four times lower than the gliding-box value here.
+  Scoring the article's own Fig. 1 panels with our code gives our numbers, not AngioTool's
+  (`data/fig1-digitised.csv`), so these are calibration and definition differences. Only
+  the dimensionless measures are compared above; `figures/fig8-exposure.png` marks the
+  two panels where the paper's scale is not comparable.
+
+## What the hexagonal lattice and the coupling are worth
+
+| Variant | vessels % area | junctions | end points | segments | average lacunarity |
+|---|---|---|---|---|---|
+| the model (hexagonal, coupled; n = 30) | 55.1 | 79 | 40 | 2.2 | 0.355 |
+| the same on a square lattice (n = 5) | 63.5 | 92 | 43 | 3.4 | 0.313 |
+| the same without the coupling terms (n = 30) | 57.4 | 92 | 37 | 2.0 | 0.326 |
+| the article (n = 30) | 57.5 | 51 | 22 | ≈ 2 | 0.088 |
+
+The lattice is not cosmetic here. A compact cell of V sites has ≈ 6.93·√V face bonds on a
+hexagonal lattice and ≈ 4·√V on a square one, so the article's quiescence threshold of 26
+shared bonds is two thirds of a 30-site cell's border on the first and more than its whole
+border on the second: on a square lattice the brake on growth never engages, and the
+plexus comes out denser (63.5 % against 55.1 %).
+
+![VEGF165 with the coupling terms, without them, and with the sources on every solver step](figures/coupling.png)
+
+The two `CouplingTerm`s on VEGF165 are a mild net sink: sVEGFR1 sequesters more than the
+proteases release, the mean field is about half the uncoupled one, and the plexus is
+within a couple of percent either way. They are also the sharpest check on the secretion
+reading. Applied on every solver step, the same two published terms take VEGF165 past
+10⁴⁸ within 1500 MCS:
+
+| Run | at 1500 MCS: mean | highest | at 10 000 MCS: mean | highest |
+|---|---|---|---|---|
+| the model (coupled, sources once per MCS) | 0.0493 | 0.351 | 0.0598 | 0.325 |
+| no coupling | 0.0913 | 0.469 | 0.117 | 0.544 |
+| coupled, sources on every solver step | 2.7e+45 | 2.2e+48 | — | — |
+
+## Still open
+
+* The low concentration does not thicken the plexus the way the article reports.
+* Our cords carry about 1.5 times the article's junctions and end points at the same
+  vessel area, on the article's own panels as well as on our runs, so part of this is our
+  skeleton and part is a slightly more tangled plexus.
+* AngioTool's settings are not recorded in the article, so the vessel-diameter filtering
+  here (an opening at one cell radius) is a reading, and the absolute scale of its table
+  cannot be reconciled with a 3 µm site.

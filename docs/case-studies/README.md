@@ -159,3 +159,25 @@ readings tested, only the preparation of the initial aggregate, which the paper 
 detail, moves this plateau much. And the action rates matter less than in the paper:
 with growth, all 60 random rate combinations sort to 0.91–0.96 in 8 h. The run set takes about 5 h on four cores.
 
+
+## Kleinstreuer et al. (2013), disruption of blood-vessel development
+
+[`projects/kleinstreuer-2013/`](../../projects/kleinstreuer-2013/) grows an embryonic
+capillary plexus from endothelial tip and stalk cells, macrophages and pericytes under
+seven diffusing signals on a 300 × 300 hexagonal lattice, and disrupts it with the
+thalidomide analog 5HPP-33 at two concentrations. The engine gained CompuCell3D's 2D
+hexagonal lattice with its surface factor, bilinear field coupling, sources applied once
+per MCS, secretion where two cell types touch, behaviour conditioned on the border a cell
+shares with given types, and the uniform box initializer. The [case study](kleinstreuer-2013/)
+scores 30 runs of each condition with AngioTool's measures and compares them with the
+article's own table and with its Fig. 1 panels, digitised and scored the same way. The
+control closes at the article's rate and settles at 54.9 % vessel area against its 51.9 %
+in Fig. 1 (55.1 ± 1.3 against 57.5 ± 1.8 over 30 runs), each of the seven fields peaks
+within 13 % of the published colour bars with nothing fitted, and at the high
+concentration the plexus fails to form, 25.5 % vessel area against the article's 28.7 %,
+breaking into hundreds of pieces. Three readings of the published CompuCell3D model
+decide the result, and the case study tests each one against the article's own figures:
+the secretion plugin fires once per MCS where the solver runs four times, `commonSurfaceArea`
+is a bond count rather than scaled surface, and `CouplingTerm` is bilinear. What does not
+match: the low concentration thickens the plexus in the article but not here, and our
+skeletons carry about 1.5 times its junctions and end points at the same vessel area.

@@ -1055,8 +1055,8 @@ every one. This is how CompuCell3D composes the two plugins the model uses **[I]
 MCS. Reading the XML the other way — a secretion on every solver step — puts every field
 about four times too high: with it the seven fields of the plexus model peak 1.6 to 4.0
 times above the ends of the article's Fig. 2 colour bars, and the published coupling
-terms of §21.1 diverge. Once per MCS, six of the seven peak within 10 % of those colour
-bars (the proteases 29 % over) and the coupling is stable (the case study tabulates both).
+terms of §21.1 diverge. Once per MCS, every one of the seven peaks within 13 % of those
+colour bars and the coupling is stable (the case study tabulates both).
 
 ### 21.3 Secretion on contact, and sites a field stays out of
 
@@ -1125,10 +1125,13 @@ the pair-correlation estimator uses the hexagonal half-neighbourhood and its own
 π√3/12 weight — and a snapshot records which lattice it came from, so the CLI draws the
 rows offset and √3/2 apart.
 
-What the lattice buys is isotropy of the medium interface, and with it the shape of the
-cells: on a square lattice the same model, with the same surface thresholds, builds cords
-about a third thicker and fills 45 % of the lattice by 10 000 MCS where the hexagonal one
-holds 22 %. The case study runs both.
+What the lattice buys, besides the isotropy, is that the published thresholds mean what
+they were written to mean. A compact cell of V sites has ≈ 6.93·√V face bonds on the
+hexagonal lattice but only ≈ 4·√V on the square one, so a shared-surface threshold of 26
+bonds (§21.4) is two thirds of a 30-site cell's border on the first and more than its
+whole border on the second: the model's brake on growth never engages there. The plexus
+of the case study is accordingly denser on a square lattice, 63.5 % of the explant
+against 55.1 % on the hexagonal one and the article's 57.5 %.
 
 ### 21.6 Seeding a box uniformly
 
