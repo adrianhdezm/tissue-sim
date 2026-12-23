@@ -63,6 +63,8 @@ export interface FramePayload {
   cellTypes: Uint8Array;
   width: number;
   height: number;
+  /** A hexagonal lattice (`simulation.lattice: hexagonal`), which is drawn offset. */
+  hex?: boolean;
   mcs: number;
   attempts: number;
   accepted: number;
@@ -88,6 +90,8 @@ export interface RecordPayload {
   cellTypes: Uint8Array;
   width: number;
   height: number;
+  /** A hexagonal lattice (`simulation.lattice: hexagonal`), which is drawn offset. */
+  hex?: boolean;
 }
 
 export interface SnapshotPayload {
@@ -98,6 +102,8 @@ export interface SnapshotPayload {
   cellTypes: Uint8Array;
   width: number;
   height: number;
+  /** A hexagonal lattice (`simulation.lattice: hexagonal`), which is drawn offset. */
+  hex?: boolean;
   mcs: number;
   seed: number;
   measurements: Measurements;

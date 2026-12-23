@@ -93,45 +93,69 @@ def render(path, scale=2):
     return np.repeat(wide, rows, 0)
 
 
+def _runs(v, floor, least):
+    """Spans of `v` above `floor` that are longer than `least`."""
+    spans, start = [], None
+    for i, x in enumerate(v):
+        if x > floor and start is None:
+            start = i
+        elif x <= floor and start is not None:
+            spans.append((start, i))
+            start = None
+    if start is not None:
+        spans.append((start, len(v)))
+    return [s for s in spans if s[1] - s[0] > least]
+
+
+def _page(pdf, number, tag, dpi=400):
+    """One page of the article, rendered once and kept in `data/`."""
+    out = os.path.join(DATA, tag)
+    os.makedirs(out, exist_ok=True)
+    if not glob.glob(os.path.join(out, "*.png")):
+        subprocess.run(["pdftoppm", "-r", str(dpi), "-png", "-f", str(number), "-l",
+                        str(number), pdf, os.path.join(out, "page")], check=True)
+    page = sorted(glob.glob(os.path.join(out, "page*.png")))[0]
+    return np.asarray(Image.open(page).convert("RGB"))
+
+
+def _red(panel):
+    """Where a rendered panel is red: an endothelial cell."""
+    p = np.asarray(panel).astype(int)
+    r, g, b = p[..., 0], p[..., 1], p[..., 2]
+    return (r > 90) & (r > g + 40) & (r > b + 40)
+
+
 def paper_panels(pdf):
     """The six panels of the article's Fig. 1 as 300 × 300 endothelial masks, by MCS.
 
-    The figure is on the page whose panels are the only large dark blocks; the panels
-    are found by looking for them rather than by fixed coordinates, so a different
-    rendering resolution still works.
+    The panels are the only large dark blocks of their page, and are found by looking
+    for them rather than by fixed coordinates, so another rendering resolution works.
     """
-    out = os.path.join(DATA, "paper-fig1")
-    os.makedirs(out, exist_ok=True)
-    if not glob.glob(os.path.join(out, "*.png")):
-        subprocess.run(["pdftoppm", "-r", "400", "-png", "-f", "9", "-l", "9", pdf,
-                        os.path.join(out, "page")], check=True)
-    page = sorted(glob.glob(os.path.join(out, "page*.png")))[0]
-    a = np.asarray(Image.open(page).convert("RGB"))
+    a = _page(pdf, 9, "paper-fig1")
     dark = a[: int(0.52 * a.shape[0])].sum(2) < 120
-
-    def runs(v, floor, least):
-        spans, start = [], None
-        for i, x in enumerate(v):
-            if x > floor and start is None:
-                start = i
-            elif x <= floor and start is not None:
-                spans.append((start, i))
-                start = None
-        if start is not None:
-            spans.append((start, len(v)))
-        return [s for s in spans if s[1] - s[0] > least]
-
-    rows = runs(dark.sum(1), 50, 300)
-    columns = runs(dark.sum(0), 50, 300)
+    rows = _runs(dark.sum(1), 50, 300)
+    columns = _runs(dark.sum(0), 50, 300)
     times = [0, 500, 1000, 3000, 6000, 10000]
     panels = {}
     for k, (y0, y1) in enumerate(rows[:2]):
         for j, (x0, x1) in enumerate(columns[:3]):
             small = Image.fromarray(a[y0:y1, x0:x1]).resize((300, 300), Image.BOX)
-            p = np.asarray(small).astype(int)
-            r, g, b = p[..., 0], p[..., 1], p[..., 2]
-            panels[times[k * 3 + j]] = ((r > 90) & (r > g + 40) & (r > b + 40), small)
+            panels[times[k * 3 + j]] = (_red(small), small)
     return panels
+
+
+def paper_fig8_panels(pdf):
+    """The three AngioTool overlays of the article's Fig. 8A (upper row): the simulated
+    control and the two 5HPP-33 concentrations at 10 000 MCS."""
+    a = _page(pdf, 16, "paper-fig8", dpi=300)
+    dark = a[: int(0.30 * a.shape[0])].sum(2) < 150
+    rows = _runs(dark.sum(1), 40, 200)
+    columns = _runs(dark.sum(0), 40, 200)
+    if not rows or len(columns) < 3:
+        return {}
+    y0, y1 = rows[0]
+    return {c: Image.fromarray(a[y0:y1, x0:x1])
+            for c, (x0, x1) in zip(P.CONDITIONS, columns[:3])}
 
 
 def measure_mask(mask):
@@ -227,11 +251,19 @@ def exposure_table():
     return rows
 
 
+#: Measures whose absolute value is comparable with the paper's AngioTool table. Its
+#: areas and lengths carry a pixel calibration of about 5 µm, not the model's 3 µm site,
+#: and its lacunarity is on another scale than the gliding-box value here (both are
+#: checked against the paper's own Fig. 1 panels in `fig1-digitised.csv`).
+COMPARABLE = {"vessel_percent_area", "segments", "end_points", "junctions"}
+
+
 def exposure_figure(rows):
     keys = ["vessel_percent_area", "segments", "average_lacunarity", "end_points",
             "junctions", "explant_area_mm2"]
-    titles = ["Vessels percentage area", "Number of vessel segments", "Average lacunarity",
-              "Total number of end points", "Total number of junctions", "Explant area (mm²)"]
+    titles = ["Vessels percentage area", "Number of vessel segments",
+              "Average lacunarity (ours only)", "Total number of end points",
+              "Total number of junctions", "Explant area, mm² (ours only)"]
     fig, axes = plt.subplots(2, 3, figsize=(10, 6))
     for ax, key, title in zip(axes.ravel(), keys, titles):
         data = [np.array([r[key] for r in rows if r["condition"] == c], dtype=float)
@@ -243,7 +275,7 @@ def exposure_figure(rows):
                            values, s=8, color=COLOUR[c], alpha=0.7, zorder=3)
                 ax.hlines(values.mean(), x - 0.25, x + 0.25, color=COLOUR[c], lw=2, zorder=4)
         label = {v: k for k, v in M.ANGIOTOOL_COLUMNS.items()}.get(key)
-        if label in P.ANGIOTOOL:
+        if key in COMPARABLE and label in P.ANGIOTOOL:
             means = [P.ANGIOTOOL[label][c][0] for c in P.CONDITIONS]
             sds = [P.ANGIOTOOL[label][c][1] for c in P.CONDITIONS]
             ax.errorbar(positions + 0.3, means, yerr=sds, fmt="s", ms=4, color="0.35",
@@ -321,6 +353,34 @@ def fig1_figure(pdf):
     say()
 
 
+def conditions_figure(pdf=None):
+    """The three exposures side by side at 10 000 MCS, over the article's Fig. 8A."""
+    panels = []
+    for condition in P.CONDITIONS:
+        shots = snapshots(os.path.join(RES, "exposure", condition, "s1", "snapshots",
+                                       "t*_raw.json"))
+        if shots:
+            panels.append((condition, shots[max(shots)]))
+    if len(panels) < 2:
+        return
+    theirs = paper_fig8_panels(pdf) if pdf else {}
+    n = len(panels)
+    fig, axes = plt.subplots(2 if theirs else 1, n,
+                             figsize=(3.1 * n, 6.4 if theirs else 3.4), squeeze=False)
+    for k, (condition, path) in enumerate(panels):
+        axes[0][k].imshow(render(path))
+        axes[0][k].set_title(LABEL[condition], fontsize=9)
+        axes[0][k].axis("off")
+        if theirs:
+            axes[1][k].imshow(theirs.get(condition, Image.new("RGB", (300, 300))))
+            axes[1][k].axis("off")
+    fig.suptitle("10 000 MCS, one seed: ours above, the article's Fig. 8A below"
+                 if theirs else "10 000 MCS, one seed", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG, "fig8a-exposures.png"), dpi=160)
+    plt.close(fig)
+
+
 # ---------------------------------------------------------------- the fields
 
 def field_table():
@@ -346,70 +406,90 @@ def field_table():
 # ---------------------------------------------------------------- the lattice
 
 def lattice_table():
-    """The control on both lattices: what the hexagonal lattice is worth."""
+    """The control on both lattices, and with the coupling taken out: what each is
+    worth, at 10 000 MCS."""
     rows = []
     for tag, pattern in (("hexagonal", os.path.join(RES, "exposure", "control", "s*")),
-                         ("square", os.path.join(RES, "lattice", "square", "s*"))):
+                         ("square", os.path.join(RES, "lattice", "square", "s*")),
+                         ("no coupling", os.path.join(RES, "uncoupled", "s*"))):
         for d in sorted(glob.glob(pattern)):
             last = snapshots(os.path.join(d, "snapshots", "t*_raw.json"))
             if not last:
                 continue
             m = M.measures(last[max(last)])
-            m["lattice"] = tag
+            m["variant"] = tag
             rows.append(m)
-    if not any(r["lattice"] == "square" for r in rows):
+    if len(set(r["variant"] for r in rows)) < 2:
         return
-    write_csv("lattice.csv", rows, ["lattice"] + TIME_COLUMNS[1:])
-    say("## The lattice: the control at 10 000 MCS")
+    write_csv("variants.csv", rows, ["variant"] + TIME_COLUMNS[1:])
+    say("## The lattice and the coupling: the control at 10 000 MCS")
     say()
-    say("| Lattice | vessels % area | junctions | segments | average lacunarity |")
-    say("|---|---|---|---|---|")
-    for tag in ("hexagonal", "square"):
-        sub = [r for r in rows if r["lattice"] == tag]
+    say("| Variant | vessels % area | junctions | end points | segments | average lacunarity |")
+    say("|---|---|---|---|---|---|")
+    for tag in ("hexagonal", "square", "no coupling"):
+        sub = [r for r in rows if r["variant"] == tag]
         if not sub:
             continue
         mean = lambda k: np.mean([r[k] for r in sub])  # noqa: E731
         say(f"| {tag} (n = {len(sub)}) | {mean('vessel_percent_area'):.1f} "
-            f"| {mean('junctions'):.0f} | {mean('segments'):.1f} "
-            f"| {mean('average_lacunarity'):.3f} |")
-    mean, sd = P.ANGIOTOOL["Vessels percentage area"]["control"]
-    say(f"| paper (n = 30) | {mean:.1f} | {P.ANGIOTOOL['Total number of junctions']['control'][0]:.0f} "
-        f"| {P.ANGIOTOOL['Average vessels length']['control'][0] and 2.1:.1f} "
-        f"| {P.ANGIOTOOL['Average lacunarity']['control'][0]:.3f} |")
+            f"| {mean('junctions'):.0f} | {mean('end_points'):.0f} "
+            f"| {mean('segments'):.1f} | {mean('average_lacunarity'):.3f} |")
+    paper = {k: P.ANGIOTOOL[k]["control"][0] for k in
+             ("Vessels percentage area", "Total number of junctions",
+              "Total number of end points", "Average lacunarity")}
+    say(f"| paper (n = 30) | {paper['Vessels percentage area']:.1f} "
+        f"| {paper['Total number of junctions']:.0f} "
+        f"| {paper['Total number of end points']:.0f} | ~2 "
+        f"| {paper['Average lacunarity']:.3f} |")
     say()
 
 
 # ---------------------------------------------------------------- the coupling
 
-def coupled_figure():
-    """VEGF165 with the published coupling terms switched on."""
-    path = os.path.join(RES, "coupled", "s1", "biology.csv")
-    if not os.path.exists(path):
+def coupling_figure():
+    """What the published `CouplingTerm`s do to VEGF165, and what they do when the
+    sources are applied on every solver step instead of once per MCS."""
+    series = []
+    for tag, path, colour in (
+            ("the model (coupled, sources once per MCS)",
+             os.path.join(RES, "exposure", "control", "s1", "biology.csv"), "#1f3fbf"),
+            ("no coupling", os.path.join(RES, "uncoupled", "s1", "biology.csv"), "#2a8a2a"),
+            ("coupled, sources on every solver step",
+             os.path.join(RES, "unstable", "s1", "biology.csv"), "#e02020")):
+        if not os.path.exists(path):
+            continue
+        with open(path) as f:
+            rows = list(csv.DictReader(f))
+        series.append((tag, colour,
+                       [float(r["mcs"]) for r in rows],
+                       [float(r["vegf_ext_mean"]) for r in rows],
+                       [float(r["vegf_ext_max"]) for r in rows]))
+    if not series:
         return
-    with open(path) as f:
-        rows = list(csv.DictReader(f))
-    t = [float(r["mcs"]) for r in rows]
-    v = [float(r["vegf_ext_mean"]) for r in rows]
-    fig, ax = plt.subplots(figsize=(4.2, 3))
-    ax.semilogy(t, np.maximum(v, 1e-12), color="#e02020")
-    control = os.path.join(RES, "exposure", "control", "s1", "biology.csv")
-    if os.path.exists(control):
-        with open(control) as f:
-            c = list(csv.DictReader(f))
-        ax.semilogy([float(r["mcs"]) for r in c if float(r["mcs"]) <= max(t)],
-                    [float(r["vegf_ext_mean"]) for r in c if float(r["mcs"]) <= max(t)],
-                    color="#1f3fbf", label="coupling off")
-        ax.plot([], [], color="#e02020", label="coupling on")
-        ax.legend(fontsize=8, frameon=False)
+    fig, ax = plt.subplots(figsize=(5.2, 3.4))
+    for tag, colour, t, mean, _ in series:
+        ax.semilogy(t, np.maximum(mean, 1e-12), color=colour, label=tag)
     ax.axhline(P.FIELD_RANGE["vegf_ext"][1], color="0.5", ls=":", lw=1)
     ax.set_xlabel("MCS")
     ax.set_ylabel("mean VEGF165")
-    ax.set_title("The published CouplingTerms make VEGF165 diverge", fontsize=9)
+    ax.set_title("The published coupling terms are stable only once per MCS", fontsize=9)
+    ax.legend(fontsize=7, frameon=False)
     fig.tight_layout()
     fig.savefig(os.path.join(FIG, "coupling.png"), dpi=160)
     plt.close(fig)
-    say(f"## The coupling terms: mean VEGF165 reaches {v[-1]:.3g} by {t[-1]:.0f} MCS, "
-        f"against a published colour-bar maximum of {P.FIELD_RANGE['vegf_ext'][1]}.")
+    say("## The coupling terms")
+    say()
+    say("Mean and highest VEGF165, against the 0.371 at the end of the article's Fig. 2"
+        " colour bar.")
+    say()
+    say("| Run | at 1500 MCS: mean | highest | at 10 000 MCS: mean | highest |")
+    say("|---|---|---|---|---|")
+    for tag, _, t, mean, high in series:
+        cells = []
+        for when in (1500, 10000):
+            k = min(range(len(t)), key=lambda i: abs(t[i] - when))
+            cells += ["—", "—"] if abs(t[k] - when) > 200 else [f"{mean[k]:.3g}", f"{high[k]:.3g}"]
+        say(f"| {tag} | " + " | ".join(cells) + " |")
     say()
 
 
@@ -418,11 +498,12 @@ def main():
     if course:
         field_table()
     fig1_figure(OPTS.get("--paper"))
+    conditions_figure(OPTS.get("--paper"))
     rows = exposure_table()
     if rows:
         exposure_figure(rows)
     lattice_table()
-    coupled_figure()
+    coupling_figure()
     with open(os.path.join(FIG, "summary.md"), "w") as f:
         f.write("\n".join(summary) + "\n")
 

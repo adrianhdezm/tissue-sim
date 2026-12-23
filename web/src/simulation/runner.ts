@@ -112,6 +112,8 @@ export class SimulationRunner {
 
   /** 3D: the slices frames carry. */
   private depth = 1;
+  /** Whether the lattice is hexagonal, which the renderers draw offset. */
+  private hex = false;
   private slice: SlicePosition = { x: 0, y: 0, z: 0 };
 
   constructor(
@@ -223,6 +225,7 @@ export class SimulationRunner {
     this.nextRecordMcs = 0;
     this.lastRecordedMcs = -1;
     this.depth = engine.depth?.() ?? 1;
+    this.hex = project.simulation.lattice === 'hexagonal';
     this.slice = {
       x: Math.floor(engine.width() / 2),
       y: Math.floor(engine.height() / 2),
@@ -425,6 +428,7 @@ export class SimulationRunner {
         cellTypes: state.cellTypes,
         width: engine.width(),
         height: engine.height(),
+        ...(this.hex ? { hex: true } : {}),
         mcs: engine.mcs(),
         seed: this.project!.simulation.seed,
         measurements: state.measurements,
@@ -643,7 +647,7 @@ export class SimulationRunner {
     const cellTypes = engine.getCellTypes();
     const mcs = engine.mcs();
     this.lastRecordedMcs = mcs;
-    this.post({ type: 'RECORD', mcs, lattice, cellTypes, width: engine.width(), height: engine.height() }, [
+    this.post({ type: 'RECORD', mcs, lattice, cellTypes, width: engine.width(), height: engine.height(), ...(this.hex ? { hex: true } : {}) }, [
       lattice.buffer,
       cellTypes.buffer,
     ]);
@@ -733,6 +737,7 @@ export class SimulationRunner {
         cellTypes,
         width: engine.width(),
         height: engine.height(),
+        ...(this.hex ? { hex: true } : {}),
         mcs: ready ? engine.mcs() : 0,
         attempts: ready ? engine.attempts() : 0,
         accepted: ready ? engine.accepted() : 0,

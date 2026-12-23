@@ -4,6 +4,9 @@ export type Neighborhood = 'moore' | 'von_neumann';
 
 export type BoundaryCondition = 'periodic' | 'non_periodic';
 
+/** The lattice: a square grid, or CompuCell3D's 2D hexagonal one (six neighbours). */
+export type LatticeKind = 'square' | 'hexagonal';
+
 /** Boundary conditions per axis (the engine writes one value when all three agree). */
 export interface AxisBoundaries {
   x: BoundaryCondition;
@@ -20,6 +23,8 @@ export interface SimulationConfig {
   /** Lattice layers; omitted or 1 is a 2D lattice, more makes it 3D. */
   depth?: number;
   boundary_condition: BoundaryCondition | AxisBoundaries;
+  /** The lattice; omitted or `square` is the square grid. 2D only. */
+  lattice?: LatticeKind;
   neighborhood: Neighborhood;
   /** Neighbour order of the bonds (1–4 in 2D, 1–5 in 3D); overrides `neighborhood`. */
   neighbor_order?: number;

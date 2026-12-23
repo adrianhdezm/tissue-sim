@@ -5,7 +5,7 @@ results/kleinstreuer-2013/ (about 5 h on four cores).
     python3 docs/case-studies/kleinstreuer-2013/run.py [EXPERIMENT ...] [--jobs 4]
                                                        [--seeds 30]
 
-EXPERIMENT is any of: exposure lattice coupled (default: all). Finished runs (with a
+EXPERIMENT is any of: exposure lattice uncoupled unstable (default: all). Finished runs (with a
 metadata.json) are skipped, so a rerun resumes. Each run's project, as run, is written
 next to its outputs. Then:
 
@@ -20,8 +20,11 @@ The experiments:
 * **lattice** — the same control on the square lattice, 5 seeds, to show what the
   hexagonal lattice is worth: the surface a cell of a given area has decides when the
   model's shared-surface rules fire.
-* **coupled** — the control with the two `CouplingTerm`s of the published XML switched
-  on, 1 seed of 2000 MCS, which is all it takes to see VEGF165 diverge.
+* **uncoupled** — the control with the two `CouplingTerm`s of the published XML taken
+  out, 5 seeds, to see what they are worth.
+* **unstable** — the control with the sources applied on every solver step instead of
+  once per MCS, 1 seed of 1500 MCS: with the published coupling terms VEGF165 diverges,
+  which is the sharpest check on that reading.
 """
 
 import copy
@@ -84,26 +87,31 @@ def lattice(seeds):
             for seed in range(1, min(seeds, 5) + 1)]
 
 
-#: The two coupling terms of the published XML for VEGF165 (eq. 8): sVEGFR1 sequesters
-#: it, proteases release it from the matrix.
-COUPLING = [
-    {"field": "sol_flt1", "coefficient": -0.02},
-    {"field": "protease", "coefficient": 0.02},
-]
-
-
-def coupled(_seeds):
-    """The control with the published coupling terms, which make VEGF165 diverge."""
+def uncoupled(seeds):
+    """The control without the two `CouplingTerm`s of the published XML, to see what
+    they are worth."""
     p = load("control")
     for f in p["simulation"]["fields"]:
-        if f["name"] == "vegf_ext":
-            f["coupling"] = COUPLING
-    p["name"] = "kleinstreuer-2013-coupled"
-    p["protocol"]["snapshot_mcs"] = [0, 500, 1000, 2000]
-    return [job("coupled/s1", p, 2000, "--seed", 1)]
+        f.pop("coupling", None)
+    p["name"] = "kleinstreuer-2013-uncoupled"
+    return [job(f"uncoupled/s{seed}", p, MCS, "--seed", seed)
+            for seed in range(1, min(seeds, 5) + 1)]
 
 
-EXPERIMENTS = {"exposure": exposure, "lattice": lattice, "coupled": coupled}
+def unstable(_seeds):
+    """The control with the same coupling terms but the sources applied on every solver
+    step, the other reading of `ExtraTimesPerMC 3`: VEGF165 diverges."""
+    p = load("control")
+    for f in p["simulation"]["fields"]:
+        f.pop("secretion_once_per_mcs", None)
+    p["name"] = "kleinstreuer-2013-unstable"
+    p["protocol"]["snapshot_mcs"] = [0, 500, 1000, 1500]
+    p["protocol"]["sample_interval_mcs"] = 25
+    return [job("unstable/s1", p, 1500, "--seed", 1)]
+
+
+EXPERIMENTS = {"exposure": exposure, "lattice": lattice, "uncoupled": uncoupled,
+               "unstable": unstable}
 
 
 def run(binary, j):

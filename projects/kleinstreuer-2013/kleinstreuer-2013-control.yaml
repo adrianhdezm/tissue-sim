@@ -115,16 +115,19 @@ simulation:
       decay: 0.001
       initial: 0.05                # [S] the steppable fills the ECM store at t = 0
       secretion: { mural: 0.005, macrophage: 0.006 }
+      coupling:                    # [S] <CouplingTerm> (see the note below)
+        - { field: sol_flt1, coefficient: -0.02 }
+        - { field: protease, coefficient: 0.02 }
       uptake:
         endothelial_s: { max: 1.0, relative: 0.002 }
         endothelial_t: { max: 1.0, relative: 0.002 }
-      # [S][P] eq. 8 and the XML give two coupling terms for this field, with sVEGFR1
-      # (-0.02) and proteases (+0.02). CompuCell3D's `CouplingTerm` is bilinear
-      # (coefficient·c·c_other, FlexibleDiffusionSolverFE.cpp), and with the published
-      # protease levels (c_p ≈ 0.25) it makes this field diverge exponentially within a
-      # few hundred MCS, which the published figures rule out. The terms are therefore
-      # inactive here; `kleinstreuer-2013-coupled.yaml` runs them and shows the
-      # divergence. See the case study.
+      # [S][P] eq. 8 and the XML: sVEGFR1 sequesters VEGF165, proteases release it from
+      # the matrix. CompuCell3D's `CouplingTerm` is bilinear, coefficient·c·c_other
+      # (FlexibleDiffusionSolverFE.cpp), not linear in the other field as eq. 8 reads
+      # [I]. Together with `secretion_once_per_mcs` the two terms are a mild net sink:
+      # they roughly halve the mean VEGF165 and leave the plexus as it is. Applied on
+      # every solver step instead, the same two terms make this field diverge past 1e48
+      # within 1500 MCS, which is the sharpest check on that reading. See the case study.
     - name: vegf_sol               # VEGF121, freely diffusible
       solver: { explicit: { steps_per_mcs: 4 } }
       secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS

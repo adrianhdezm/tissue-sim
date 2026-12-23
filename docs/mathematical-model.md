@@ -1036,11 +1036,14 @@ A field may be driven by the others (`fields: [{coupling: [{field: g, coefficien
 
 The term is **bilinear** in the two fields (`FlexibleDiffusionSolverFE.cpp`), not linear
 in the other one **[I]** — the article's eq. 8 reads as the linear form, and the two
-spellings differ by orders of magnitude once a field is above 1. A positive κ is
-therefore exponential growth at the rate κ·c_g, and with the published terms for VEGF165
-(κ = +0.02 with the proteases, −0.02 with sVEGFR1) the field diverges within a few
-hundred MCS, which the article's own colour bars rule out; the case study runs it and
-shows the divergence. Numerically the coupling is explicit, applied with the sources.
+spellings differ by orders of magnitude once a field is above 1. A positive κ is local
+exponential growth at the rate κ·c_g, so a coupled field is stable only while that rate
+stays under the decay. The plexus model's two terms for VEGF165 (κ = +0.02 with the
+proteases, −0.02 with sVEGFR1) sit just inside that bound with the sources applied once
+per MCS (§21.2): together they are a mild net sink, halving the mean VEGF165 and leaving
+the plexus as it is. With the sources applied on every solver step the same two terms
+diverge past 10⁴⁸ within 1500 MCS, which is the sharpest check there is on that reading.
+Numerically the coupling is explicit, applied with the sources.
 
 ### 21.2 Secretion once per Monte Carlo step
 
@@ -1051,8 +1054,9 @@ every one. This is how CompuCell3D composes the two plugins the model uses **[I]
 `PDESolverCaller` with `ExtraTimesPerMC 3` makes the diffusion solver run four times per
 MCS. Reading the XML the other way — a secretion on every solver step — puts every field
 about four times too high: with it the seven fields of the plexus model peak 1.6 to 4.0
-times above the ends of the article's Fig. 2 colour bars, and against it every one of
-them lands within 10 % (the case study tabulates both).
+times above the ends of the article's Fig. 2 colour bars, and the published coupling
+terms of §21.1 diverge. Once per MCS, six of the seven peak within 10 % of those colour
+bars (the proteases 29 % over) and the coupling is stable (the case study tabulates both).
 
 ### 21.3 Secretion on contact, and sites a field stays out of
 

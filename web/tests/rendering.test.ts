@@ -46,6 +46,20 @@ describe('rasterize', () => {
     expect(pixel(img, 5, 4)).not.toEqual([...typeColor('grayscale', 1)]);
   });
 
+  it('draws a hexagonal lattice with shorter rows, the even ones shifted', () => {
+    const hexFrame = { ...frame, hex: true };
+    const img = rasterize(hexFrame, 'grayscale', false, 4);
+    // Rows are round(4·√3/2) = 3 px high instead of 4.
+    expect([img.width, img.height]).toEqual([12, 6]);
+    // Row 0 is even, so it starts half a site (2 px) to the right: the medium of site
+    // (0,0) is drawn from x = 2, and its first two columns hold the wrapped last site.
+    expect(pixel(img, 2, 0)).toEqual([...typeColor('grayscale', 0)]);
+    expect(pixel(img, 0, 0)).toEqual([...typeColor('grayscale', 2)]);
+    // Row 1 is odd and starts where a square lattice would.
+    expect(pixel(img, 0, 3)).toEqual([...typeColor('grayscale', 0)]);
+    expect(pixel(img, 4, 3)).toEqual([...typeColor('grayscale', 1)]);
+  });
+
   it('gives distinct colours to distinct cells in individual mode', () => {
     const img = rasterize(frame, 'cell', false, 1);
     expect(pixel(img, 1, 1)).not.toEqual(pixel(img, 2, 1));
