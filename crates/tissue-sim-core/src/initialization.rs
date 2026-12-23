@@ -515,6 +515,80 @@ pub(crate) fn scatter_state(config: &SimulationConfig, rng: &mut SimRng) -> Resu
     })
 }
 
+/// The initial condition of `initialization.uniform`: the region filled with cells of
+/// `width` sites per axis on a pitch of `width + gap`, x fastest, their types cycling
+/// through the list (CompuCell3D's `UniformInitializer`). With `shuffle` the cycle is
+/// permuted over the cells, which keeps the count of each type and scatters them;
+/// otherwise no random numbers are used.
+pub(crate) fn uniform_state(config: &SimulationConfig) -> Result<State> {
+    let uniform = config
+        .initialization
+        .uniform
+        .as_ref()
+        .expect("a uniform block");
+    let types = config.types();
+    let region = uniform.region(config.width, config.height, config.depth);
+    let three_d = config.is_3d();
+    let corners = uniform.corners(region, three_d);
+    let (w, h) = (config.width as usize, config.height as usize);
+    let mut lattice = Lattice::new3(config.width, config.height, config.depth);
+    let mut cell_types: Vec<CellType> = Vec::with_capacity(corners.len());
+    let mut order: Vec<usize> = (0..corners.len()).collect();
+    if uniform.shuffle {
+        // Fisher-Yates over the cells, from the project's seed: the same cycle, scattered.
+        let mut rng = SimRng::seed_from_u64(config.seed);
+        for i in (1..order.len()).rev() {
+            let j = crate::monte_carlo::uniform_below(&mut rng, i as u32 + 1) as usize;
+            order.swap(i, j);
+        }
+    }
+    for (k, corner) in corners.iter().enumerate() {
+        let t = types
+            .id(&uniform.types[order[k] % uniform.types.len()])
+            .expect("validated type");
+        cell_types.push(t);
+        let id = CellId::new(cell_types.len() as u32);
+        let layers = if three_d { uniform.width } else { 1 };
+        for dz in 0..layers {
+            for dy in 0..uniform.width {
+                for dx in 0..uniform.width {
+                    let x = (region.x + corner[0] + dx) as usize;
+                    let y = (region.y + corner[1] + dy) as usize;
+                    let z = (region.z + corner[2] + dz) as usize;
+                    lattice.set((z * h + y) * w + x, id);
+                }
+            }
+        }
+    }
+    let mut cells = Cells::new(
+        cell_types.len() as u32,
+        cell_types[0],
+        config.target_area(cell_types[0]),
+    );
+    for (k, &t) in cell_types.iter().enumerate() {
+        let id = CellId::new(k as u32 + 1);
+        cells.set_type(id, t);
+        cells.set_target_area(id, config.target_area(t));
+    }
+    for &id in lattice.sites() {
+        cells.add_site(id);
+    }
+    let neighbors = Neighbors::new(
+        &config.geometry(),
+        config.bond_order(),
+        config.proposal_order(),
+        config.neighbor_lookup,
+    );
+    Ok(State {
+        lattice,
+        cells,
+        neighbors,
+        trackers: Default::default(),
+        occupancy: None,
+        sweep: None,
+    })
+}
+
 /// Incremental builder for the reference initial condition, so that the 400 MCS
 /// equilibration can be spread over many short calls (e.g. in a Web Worker).
 ///
@@ -537,6 +611,16 @@ impl Initializer {
             ));
         }
         let mut rng = SimRng::seed_from_u64(config.seed);
+        if config.initialization.uniform.is_some() {
+            let state = uniform_state(&config)?;
+            let mut simulation = Simulation::from_parts(config, state, rng);
+            simulation.begin_sorting();
+            return Ok(Self {
+                simulation,
+                total: 0,
+                remaining: 0,
+            });
+        }
         if config.initialization.scatter.is_some() {
             let state = scatter_state(&config, &mut rng)?;
             let mut simulation = Simulation::from_parts(config, state, rng);

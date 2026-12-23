@@ -129,6 +129,27 @@ own, with Boltzmann weights scaled by the ratio of action rates) and `proliferat
 (`{types, volume_rate, division_volume | division_volumes, targets_from_volume,
 continue_cycles, division_method}`: target volumes grow every MCS and a cell divides when
 its volume reaches a division volume drawn at birth).
+The vascular plexus model of Kleinstreuer et al. (2013) adds one lattice and a handful of
+field and behaviour keys
+([§21](mathematical-model.md#21-the-vascular-plexus-coupled-fields-contact-rules-and-the-hexagonal-lattice-kleinstreuer-et-al-2013)):
+`simulation.lattice: hexagonal` is CompuCell3D's 2D hexagonal lattice, where every site
+has six nearest neighbours and the surface of a bond is 0.620 (surface targets, the
+`from_volume` coefficient and surface λ are converted for you, so a project transfers
+between the lattices unchanged). A field gains `coupling` (`[{field, coefficient}]`, the
+bilinear `CouplingTerm`), `secretion_once_per_mcs` (the sources applied once per MCS
+rather than once per solver step, as CompuCell3D's `Secretion` plugin does),
+`secretion_on_contact` (`[{type, with, rate}]`), `no_diffuse_to` and `no_decay_in`.
+`cell_behaviour` gains `interval_mcs` (the steppable stride), `secretion` (boundary
+secretion, conditioned), and on every rule `conditions` (`[{field, plus, above, below}]`,
+a sum of fields at the cell's site) and `contacts` (`[{with, above, below, free}]`, the
+border a cell shares with the listed types, counted in face bonds as CompuCell3D's
+`commonSurfaceArea` is). Growth rules take a constant `volume_rate` and `jitter`,
+transitions and `random_changes` a `probability`, division a `daughter_instead`
+(`{to, probability, conditions}`), and `surface_constraint` a `from_volume` map
+(S̄ = k·√V̄ after every change of the volume target).
+`initialization.uniform` (`{region, width, gap, types, shuffle}`) is CompuCell3D's
+`UniformInitializer`: square cells on a grid, taking the listed types in turn, or, with
+`shuffle: true`, that cycle permuted over the cells from the project's seed.
 `tissue-sim new my.yaml` writes the defaults, and
 `tissue-sim validate my.yaml --resolved` prints a project with every default filled in.
 Optional `reference` and `description` fields document where the parameters come from.
@@ -152,3 +173,4 @@ The examples in [`projects/`](../projects):
 | [`niculescu-2015/`](../projects/niculescu-2015/) (4 projects) | 200² with 1 cell; 100 × 300 in a gradient; 500² with 625 cells; 500² with 1 T cell in 1680 skin cells | 5 000–30 000 MCS | Shape-driven migration with the Act model (Niculescu et al. 2015): amoeboid and keratocyte-like single cells, chemotaxis in a linear gradient, collective migration, a T cell crawling through skin. They run with the CLI or the web app; the case study's runner records tracks and shapes |
 | [`belousov-2024/`](../projects/belousov-2024/) (2 projects) | 84³, 1 → 26 cells; 26 → ≈ 45 EPI and PrE cells | 2 300 MCS; 1 920 MCS (8 h) | Sorting of epiblast and primitive endoderm cells in an inner cell mass with Poissonian kinetics (Belousov et al. 2024): the first grows the aggregate from one cell, the second sorts it, starting from a PIF file. Run with the case study's runner |
 | [`shirinifard-2009/`](../projects/shirinifard-2009/) (2 projects) | 180³, 1 tumour cell and 1674 endothelial cells → ≈ 900–1000 live tumour cells | 30 000–75 000 MCS | A vascular tumour without and with angiogenesis (CompuCell3D's Code S1 of Shirinifard et al. 2009): oxygen and VEGF-A fields, hypoxia, necrosis, division, elastic vessels, chemotaxis. Run them with the CLI, or import the YAML together with its PIF file in the web app (180³ ≤ 192³; about a second per MCS there) |
+| [`kleinstreuer-2013/`](../projects/kleinstreuer-2013/) (3 projects) | 300² hexagonal, 625 → ≈ 900 cells of five types | 10 000 MCS (≈ 3 h) | Embryonic vascular plexus formation and its disruption by a thalidomide analog (Kleinstreuer et al. 2013): endothelial tip and stalk cells, inflammatory and mural cells under seven diffusing signals, with the control and the two 5HPP-33 concentrations. Run them with the CLI or the case study's runner |

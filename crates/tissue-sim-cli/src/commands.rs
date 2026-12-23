@@ -429,8 +429,9 @@ fn write_morphogenesis_figure(
                     continue;
                 };
                 let &(_, lo, hi) = ranges.iter().find(|r| r.0 == *name).expect("range");
-                let (w, h, rgb) =
-                    export::render_field(values, raw.width, raw.height, crop, scale, lo, hi);
+                let (w, h, rgb) = export::render_field(
+                    values, raw.width, raw.height, crop, scale, lo, hi, raw.hex,
+                );
                 let png = export::encode_png(w, h, &rgb)?;
                 let path = dir.join(format!("snapshots/t{t:05}_{name}.png"));
                 fs::write(&path, &png).map_err(io_at(&path))?;
@@ -645,7 +646,7 @@ pub fn write_figures(
     let params = format!(
         "{}: {} cells, {} lattice, T = {}, lambda = {}, A = {}, {}, seed {}",
         project.name,
-        s.initialization.planned_cells(),
+        s.planned_cell_count(),
         s.size_label(),
         s.temperature,
         s.lambda_area,
@@ -718,7 +719,9 @@ pub fn write_figures(
     if !snapshots.is_empty() {
         let all: Vec<&SimulationSnapshot> = snapshots.iter().flat_map(|(_, r, a)| [r, a]).collect();
         let crop = Crop::union_bbox(&all, 4);
-        let scale = 3;
+        // An even scale on a hexagonal lattice, so that the half-site shift of an even
+        // row is a whole number of pixels.
+        let scale = if all[0].hex { 4 } else { 3 };
         for (tag, pick) in [("annealed", 1usize), ("raw", 0usize)] {
             let mut panels = Vec::new();
             for (i, (t, r, a)) in snapshots.iter().enumerate() {

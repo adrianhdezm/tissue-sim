@@ -321,6 +321,7 @@ mod tests {
             mcs: 0.0,
             attempts: 0,
             annealing_mcs: 0,
+            hex: false,
             lattice,
             cell_types: vec![0, 1, 2],
             type_names: tissue_sim_core::cell::default_type_names(),

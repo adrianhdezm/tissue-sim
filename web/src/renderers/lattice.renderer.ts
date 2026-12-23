@@ -12,6 +12,10 @@ const NONE_HIDDEN: ReadonlySet<number> = new Set();
  * Rasterises a frame into RGBA pixels. Each site becomes a `scale × scale` block; with
  * `outlines` (and `scale ≥ 2`) the last pixel column/row of a block is drawn in the outline
  * colour where the right/lower neighbour belongs to a different cell.
+ *
+ * On a hexagonal frame the lattice is drawn as it is laid out: a row is
+ * `round(scale · √3/2)` pixels high and an even row starts half a site to the right,
+ * wrapping at the edge, so that the six neighbours of a site really surround it.
  */
 export function rasterize(
   frame: LatticeFrame,
@@ -39,8 +43,11 @@ export function rasterize(
     }
   }
   const span = hi > lo ? hi - lo : 1;
+  // A hexagonal lattice: shorter rows, every other one shifted by half a site.
+  const rows = frame.hex ? Math.max(1, Math.round((scale * Math.sqrt(3)) / 2)) : scale;
+  const shift = frame.hex ? Math.floor(scale / 2) : 0;
   const pw = width * scale;
-  const ph = height * scale;
+  const ph = height * rows;
   const data = new Uint8ClampedArray(pw * ph * 4);
   const outline = mode === 'grayscale' ? OUTLINE_GRAYSCALE : OUTLINE;
   const drawOutlines = outlines && scale >= 2;
@@ -61,16 +68,18 @@ export function rasterize(
       const base = field ? fieldColor((field[y * width + x]! - lo) / span) : colorOf(id);
       const differsRight = drawOutlines && x + 1 < width && lattice[y * width + x + 1] !== id;
       const differsDown = drawOutlines && y + 1 < height && lattice[(y + 1) * width + x] !== id;
-      for (let dy = 0; dy < scale; dy++) {
-        let offset = ((y * scale + dy) * pw + x * scale) * 4;
+      const left = x * scale + (y % 2 === 0 ? shift : 0);
+      for (let dy = 0; dy < rows; dy++) {
+        const row = (y * rows + dy) * pw;
         for (let dx = 0; dx < scale; dx++) {
-          const edge = (differsRight && dx === scale - 1) || (differsDown && dy === scale - 1);
+          const edge = (differsRight && dx === scale - 1) || (differsDown && dy === rows - 1);
           const c = edge ? outline : base;
+          // The shifted half-site of the last column wraps round to the row's start.
+          const offset = (row + ((left + dx) % pw)) * 4;
           data[offset] = c[0];
           data[offset + 1] = c[1];
           data[offset + 2] = c[2];
           data[offset + 3] = 255;
-          offset += 4;
         }
       }
     }

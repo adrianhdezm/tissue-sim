@@ -13,6 +13,9 @@
 /web/playwright-report/
 /web/blob-report/
 
+# Pages cropped out of an article's PDF by a case study's analyze.py (not ours to keep)
+/docs/case-studies/*/data/paper-*/
+
 # Run outputs (curated results are copied into docs/case-studies/)
 /results/*
 !/results/README.md

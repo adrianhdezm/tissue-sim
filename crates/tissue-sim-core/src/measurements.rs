@@ -256,7 +256,7 @@ impl Measurements {
             (axial_half, axial_weight),
             (diagonal_half, diagonal_weight),
             (corner_half, corner_weight),
-        ] = estimator(lattice.dim());
+        ] = estimator(&geometry);
         let types = sim.types();
         let n = types.len();
 
@@ -327,7 +327,7 @@ impl Measurements {
             let (i, j) = (a.index().min(b.index()), a.index().max(b.index()));
             let planar =
                 axial_weight * axial[i][j] as f64 + diagonal_weight * diagonal[i][j] as f64;
-            if corner_half.is_empty() {
+            if corner_half.0.is_empty() {
                 planar
             } else {
                 planar + corner_weight * corner[i][j] as f64
@@ -608,6 +608,17 @@ const EDGE_HALF_3D: [(i64, i64, i64); 6] = [
 /// Half of the corner offsets of a 3D lattice.
 const CORNER_HALF_3D: [(i64, i64, i64); 4] = [(1, 1, 1), (1, 1, -1), (1, -1, 1), (1, -1, -1)];
 
+/// Half of the six nearest-neighbour offsets of a hexagonal lattice, from an even row.
+const HEX_HALF_EVEN: [(i64, i64, i64); 3] = [(1, 0, 0), (0, 1, 0), (1, 1, 0)];
+/// Half of the six nearest-neighbour offsets of a hexagonal lattice, from an odd row.
+const HEX_HALF_ODD: [(i64, i64, i64); 3] = [(1, 0, 0), (-1, 1, 0), (0, 1, 0)];
+
+/// Weight of an adjacent pair in the boundary-length estimator on a hexagonal lattice
+/// (π√3/12). The three bond families have `2/√3` bonds per unit area each and lie 60°
+/// apart, so a boundary of length `L` is crossed by `L·(2/√3)·3·⟨|cos|⟩ = 2.205 L` of
+/// them on average over its orientation; the weight is the reciprocal.
+pub const HEX_WEIGHT: f64 = std::f64::consts::PI * 1.732_050_807_568_877_2 / 12.0;
+
 /// Weights of the 3D Crofton estimator of interface area for face, edge and corner pairs
 /// of the 26-neighbour graph (see the module documentation). They solve: unbiased on
 /// average over orientations, and the same response for planes normal to (1,0,0),
@@ -615,34 +626,46 @@ const CORNER_HALF_3D: [(i64, i64, i64); 4] = [(1, 1, 1), (1, 1, -1), (1, -1, 1),
 pub const CROFTON_WEIGHTS_3D: [f64; 3] =
     [0.14524206575400167, 0.1218231303194644, 0.076581221198632];
 
-/// One class of pairs of the boundary estimator: half of its offsets and its weight.
-type PairClass = (&'static [(i64, i64, i64)], f64);
+/// Half of the offsets of one pair class: one list for an even row, one for an odd row.
+/// They differ only on a hexagonal lattice, where a site's neighbours depend on the
+/// parity of its row.
+type PairOffsets = (&'static [(i64, i64, i64)], &'static [(i64, i64, i64)]);
 
-/// Pair classes of the boundary estimator. The first class is the face (axial) pairs,
-/// which also give the contact graph.
-fn estimator(dim: u32) -> [PairClass; 3] {
-    if dim == 3 {
+/// One class of pairs of the boundary estimator: half of its offsets and its weight.
+type PairClass = (PairOffsets, f64);
+
+/// The same offsets whatever the row's parity.
+const fn both(o: &'static [(i64, i64, i64)]) -> PairOffsets {
+    (o, o)
+}
+
+/// Pair classes of the boundary estimator. The first class is the face (nearest
+/// neighbour) pairs, which also give the contact graph.
+fn estimator(geometry: &Geometry) -> [PairClass; 3] {
+    if geometry.is_hex() {
         [
-            (&FACE_HALF_3D, CROFTON_WEIGHTS_3D[0]),
-            (&EDGE_HALF_3D, CROFTON_WEIGHTS_3D[1]),
-            (&CORNER_HALF_3D, CROFTON_WEIGHTS_3D[2]),
+            ((&HEX_HALF_EVEN, &HEX_HALF_ODD), HEX_WEIGHT),
+            (both(&[]), 0.0),
+            (both(&[]), 0.0),
+        ]
+    } else if geometry.dim() == 3 {
+        [
+            (both(&FACE_HALF_3D), CROFTON_WEIGHTS_3D[0]),
+            (both(&EDGE_HALF_3D), CROFTON_WEIGHTS_3D[1]),
+            (both(&CORNER_HALF_3D), CROFTON_WEIGHTS_3D[2]),
         ]
     } else {
         [
-            (&AXIAL_HALF, AXIAL_WEIGHT),
-            (&DIAGONAL_HALF, DIAGONAL_WEIGHT),
-            (&[], 0.0),
+            (both(&AXIAL_HALF), AXIAL_WEIGHT),
+            (both(&DIAGONAL_HALF), DIAGONAL_WEIGHT),
+            (both(&[]), 0.0),
         ]
     }
 }
 
 /// Calls `f(a, b)` once for every unordered pair `{s, s + d}` with `d` in `offsets`,
 /// sites visited in index order.
-fn for_each_pair(
-    geometry: &Geometry,
-    offsets: &[(i64, i64, i64)],
-    mut f: impl FnMut(usize, usize),
-) {
+fn for_each_pair(geometry: &Geometry, offsets: PairOffsets, mut f: impl FnMut(usize, usize)) {
     let [w, h, d] = geometry.dims().map(|v| v as i64);
     let periodic = |axis: usize| geometry.boundaries.axis(axis) == BoundaryCondition::Periodic;
     let wrap = |v: i64, n: i64, axis: usize| -> Option<i64> {
@@ -657,9 +680,10 @@ fn for_each_pair(
     let periodic_x = periodic(0);
     // Start index of the neighbouring row of each offset, wrapped once per row.
     let mut rows = [None::<i64>; 8];
-    let rows = &mut rows[..offsets.len()];
     for z in 0..d {
         for y in 0..h {
+            let offsets = if y % 2 == 0 { offsets.0 } else { offsets.1 };
+            let rows = &mut rows[..offsets.len()];
             for (row, &(_, dy, dz)) in rows.iter_mut().zip(offsets) {
                 *row = match (wrap(y + dy, h, 1), wrap(z + dz, d, 2)) {
                     (Some(ny), Some(nz)) => Some((nz * h + ny) * w),
@@ -697,7 +721,7 @@ fn fragmented_cells(sim: &Simulation) -> u32 {
         }
         x
     }
-    let faces = estimator(lattice.dim())[0].0;
+    let faces = estimator(&sim.config().geometry())[0].0;
     for_each_pair(&sim.config().geometry(), faces, |a, b| {
         if lattice.get(a) == lattice.get(b) {
             let (ra, rb) = (find(&mut parent, a as u32), find(&mut parent, b as u32));
@@ -989,10 +1013,12 @@ mod tests {
     fn response_3d(n: [f64; 3]) -> f64 {
         let norm = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         let n = n.map(|v| v / norm);
-        estimator(3)
+        let geometry = Geometry::new(8, 8, 8, BoundaryCondition::Periodic.into());
+        estimator(&geometry)
             .iter()
             .map(|(offsets, w)| {
                 w * offsets
+                    .0
                     .iter()
                     .map(|&(x, y, z)| (n[0] * x as f64 + n[1] * y as f64 + n[2] * z as f64).abs())
                     .sum::<f64>()

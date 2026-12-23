@@ -51,6 +51,8 @@ use watchers::{CentreTracker, ContactTracker, LinkTracker, SurfaceTracker, Track
 pub(crate) struct World {
     pub axis: Axis,
     pub boundary: Boundaries,
+    /// Whether the lattice is hexagonal, so that face neighbours alternate by row.
+    pub hex: bool,
     pub target_areas: [u32; CellType::MAX],
     /// Lateral coordinate of every site (empty without morphogenesis).
     pub lateral: Vec<u32>,
@@ -90,6 +92,12 @@ pub(crate) struct World {
     pub transitions: u64,
     /// Target surface per type, for the per-cell surface targets.
     pub surface_base: [f64; CellType::MAX],
+    /// Factor k per type of `surface_constraint.from_volume` (0: not set): a cell's
+    /// target surface is k·√(target volume) whenever its target volume changes.
+    pub surface_from_volume: [f64; CellType::MAX],
+    /// How much surface one face bond is worth ([`Geometry::surface_factor`]): 1 on a
+    /// square lattice, 0.620 on a hexagonal one.
+    pub surface_factor: f64,
     /// Linked cells of every cell, by id, in ascending order (empty without `links`).
     pub links: Vec<Vec<u32>>,
     /// Links removed for being too long.
@@ -117,6 +125,20 @@ impl World {
         }
         if let Some(v) = self.surface_target.get_mut(id.index()) {
             *v = self.surface_base[t.index()];
+        }
+        self.surface_from_target(id, t);
+    }
+
+    /// Sets a cell's target surface from its target volume, for the types that have a
+    /// `from_volume` factor (nothing otherwise).
+    pub fn surface_from_target(&mut self, id: CellId, t: CellType) {
+        let k = self.surface_from_volume[t.index()];
+        if k <= 0.0 {
+            return;
+        }
+        let volume = self.volume_target.get(id.index()).copied().unwrap_or(0.0);
+        if let Some(v) = self.surface_target.get_mut(id.index()) {
+            *v = k * volume.max(0.0).sqrt();
         }
     }
 
@@ -191,6 +213,7 @@ impl Model {
         let mut world = World {
             axis,
             boundary: sim.boundary_condition,
+            hex: sim.geometry().is_hex(),
             target_areas: sim.target_areas(),
             lateral: Vec::new(),
             distal: Vec::new(),
@@ -213,6 +236,8 @@ impl Model {
             fields: Vec::new(),
             transitions: 0,
             surface_base: [0.0; CellType::MAX],
+            surface_from_volume: [0.0; CellType::MAX],
+            surface_factor: 1.0,
             links: Vec::new(),
             ruptured_links: 0,
             polarity: None,
@@ -334,28 +359,34 @@ impl Model {
                 });
             }
         }
+        // A surface is counted in bonds inside the engine, but a configured target or
+        // threshold is in units of surface: on a hexagonal lattice a bond is worth
+        // `surface_factor()` of those, so a target divided by it, and a λ multiplied by
+        // its square, give the same energy without touching the hot loop.
+        let smf = sim.geometry().surface_factor();
+        let scale_target = |t: [f64; CellType::MAX]| t.map(|v| v / smf);
         let mut surface_base = [0.0; CellType::MAX];
         let mut surface_select = Vec::new();
         if let Some(surface) = &sim.surface_constraint {
             if surface.is_flexible() {
-                surface_base = surface.target.by_type(&types);
+                surface_base = scale_target(surface.target.by_type(&types));
                 let by_type = crate::biology::listed(&surface.lambda_by_type, &types);
-                let lambda = std::array::from_fn(|t| by_type[t].unwrap_or(surface.lambda));
+                let lambda =
+                    std::array::from_fn(|t| by_type[t].unwrap_or(surface.lambda) * smf * smf);
                 if let Some(order) = surface.neighbor_order
                     && order != sim.bond_order()
                 {
-                    let dim = sim.geometry().dim();
-                    let bonds = crate::neighborhood::offsets(dim, sim.bond_order());
-                    surface_select = crate::neighborhood::offsets(dim, order)
-                        .iter()
-                        .map(|o| bonds.iter().position(|b| b == o).expect("subset") as u8)
-                        .collect();
+                    let g = sim.geometry();
+                    surface_select = crate::neighborhood::select(
+                        crate::neighborhood::offset_set(&g, sim.bond_order()).first(),
+                        crate::neighborhood::offset_set(&g, order).first(),
+                    );
                 }
                 terms.push(Term::SurfaceFlex { lambda });
             } else {
                 terms.push(Term::Surface {
-                    lambda: surface.lambda,
-                    target: surface.target.by_type(&types),
+                    lambda: surface.lambda * smf * smf,
+                    target: scale_target(surface.target.by_type(&types)),
                 });
             }
         }
@@ -372,7 +403,11 @@ impl Model {
                 .collect();
             steps.insert(0, Step::Fields);
         }
+        world.surface_factor = smf;
         world.surface_base = surface_base;
+        if let Some(surface) = &sim.surface_constraint {
+            world.surface_from_volume = scale_target(surface.from_volume.by_type(&types));
+        }
         let ty = |name: &str| types.id(name).expect("validated type");
         let mask = |names: &[String]| {
             let mut m = [false; CellType::MAX];
@@ -387,22 +422,61 @@ impl Model {
                 .position(|f| f.name == name)
                 .expect("validated field")
         };
+        let level = |l: &crate::biology::FieldLevel| steppables::Level {
+            fields: std::iter::once(&l.field)
+                .chain(&l.plus)
+                .map(|name| field(name))
+                .collect(),
+            above: l.above,
+            below: l.below,
+        };
+        let levels = |ls: &[crate::biology::FieldLevel]| ls.iter().map(&level).collect();
+        // A shared-surface threshold is in face bonds, not in the units a surface target
+        // is in: CompuCell3D's `NeighborTracker` counts `commonSurfaceArea` as a plain
+        // integer, where its `SurfaceTracker` scales a cell's own surface by `surfaceMF`.
+        // So these are not converted, and `free` (the surface that touches none of the
+        // listed types) mixes the two the way the published steppable does:
+        // `cell.surface - totalArea`.
+        let contact = |c: &crate::biology::ContactCondition| steppables::Contact {
+            with: mask(&c.with),
+            above: c.above,
+            below: c.below,
+            free: c.free,
+        };
+        let contacts = |cs: &[crate::biology::ContactCondition]| cs.iter().map(&contact).collect();
         if let Some(b) = &sim.cell_behaviour
-            && (!b.growth.is_empty() || !b.transitions.is_empty())
+            && (!b.growth.is_empty()
+                || !b.transitions.is_empty()
+                || !b.random_changes.is_empty()
+                || !b.secretion.is_empty())
         {
             steps.push(Step::Behaviour(Box::new(steppables::Behaviour {
                 growth: b
                     .growth
                     .iter()
-                    .map(|g| steppables::Growth {
-                        types: mask(&g.types),
-                        field: field(&g.field),
-                        volume_rate: g.volume_rate,
-                        surface_rate: g.surface_rate,
-                        k: g.k,
-                        above: g.above,
-                        after_mcs: g.after_mcs,
-                        contact: g.contact.as_ref().map(|c| (mask(&c.with), c.below)),
+                    .map(|g| {
+                        // The older `contact` limit is one more contact condition.
+                        let mut list: Vec<steppables::Contact> = contacts(&g.contacts);
+                        if let Some(c) = &g.contact {
+                            list.push(steppables::Contact {
+                                with: mask(&c.with),
+                                above: None,
+                                below: Some(c.below),
+                                free: false,
+                            });
+                        }
+                        steppables::Growth {
+                            types: mask(&g.types),
+                            field: (!g.field.is_empty()).then(|| field(&g.field)),
+                            volume_rate: g.volume_rate,
+                            surface_rate: g.surface_rate,
+                            k: g.k,
+                            above: g.above,
+                            after_mcs: g.after_mcs,
+                            conditions: levels(&g.conditions),
+                            contacts: list,
+                            jitter: g.jitter,
+                        }
                     })
                     .collect(),
                 transitions: b
@@ -411,14 +485,40 @@ impl Model {
                     .map(|r| steppables::FieldRule {
                         from: mask(&r.from),
                         to: ty(&r.to),
-                        field: field(&r.field),
+                        field: (!r.field.is_empty()).then(|| field(&r.field)),
                         above: r.above.is_some(),
-                        threshold: r.above.or(r.below).expect("validated threshold"),
+                        threshold: r.above.or(r.below).unwrap_or(0.0),
                         after_mcs: r.after_mcs,
+                        conditions: levels(&r.conditions),
+                        contacts: contacts(&r.contacts),
                         kills: sim.is_dying(&r.to),
                     })
                     .collect(),
+                random: b
+                    .random_changes
+                    .iter()
+                    .map(|r| steppables::RandomRule {
+                        from: mask(&r.from),
+                        to: ty(&r.to),
+                        probability: r.probability,
+                        conditions: levels(&r.conditions),
+                        contacts: contacts(&r.contacts),
+                        kills: sim.is_dying(&r.to),
+                    })
+                    .collect(),
+                secretion: b
+                    .secretion
+                    .iter()
+                    .map(|r| steppables::BoundarySecretion {
+                        types: mask(&r.types),
+                        field: field(&r.field),
+                        rate: r.rate,
+                        conditions: levels(&r.conditions),
+                        contacts: contacts(&r.contacts),
+                    })
+                    .collect(),
                 fields: sim.fields.len(),
+                interval: b.interval_mcs,
             })));
         }
         if !sim.apoptosis.is_empty() {
@@ -440,20 +540,31 @@ impl Model {
                 shrink: std::array::from_fn(|t| rules[t].map_or(0.0, |r| r.shrink_per_mcs)),
                 floor: std::array::from_fn(|t| rules[t].and_then(|r| r.floor)),
                 dying: std::array::from_fn(|t| rules[t].is_some()),
+                interval: std::array::from_fn(|t| rules[t].map_or(1, |r| r.interval_mcs.max(1))),
             })));
         }
         if let Some(b) = &sim.cell_behaviour
             && !b.division.is_empty()
         {
-            let mut rule = [None; CellType::MAX];
+            let mut rule: [Option<steppables::DivideRule>; CellType::MAX] =
+                std::array::from_fn(|_| None);
             for r in &b.division {
                 for name in &r.types {
-                    rule[ty(name).index()] = Some((r.above_volume, ty(&r.daughter)));
+                    rule[ty(name).index()] = Some(steppables::DivideRule {
+                        above_volume: r.above_volume,
+                        daughter: ty(&r.daughter),
+                        alternative: r
+                            .daughter_instead
+                            .as_ref()
+                            .map(|a| (ty(&a.to), a.probability, levels(&a.conditions))),
+                        halve: r.halve_targets,
+                    });
                 }
             }
             steps.push(Step::Division(Box::new(steppables::Divide {
                 rule,
                 method: b.division_method,
+                interval: b.interval_mcs,
             })));
         }
         let mut link_faces = None;
@@ -466,17 +577,10 @@ impl Model {
                 tracked,
             });
             if tracked {
-                let dim = sim.geometry().dim();
-                let bonds = crate::neighborhood::offsets(dim, sim.bond_order());
-                let faces = crate::neighborhood::offsets(dim, 1);
-                link_faces = Some(if sim.bond_order() == 1 {
-                    Vec::new()
-                } else {
-                    faces
-                        .iter()
-                        .map(|o| bonds.iter().position(|b| b == o).expect("subset") as u8)
-                        .collect()
-                });
+                link_faces = Some(crate::neighborhood::face_indices(
+                    &sim.geometry(),
+                    sim.bond_order(),
+                ));
             } else {
                 steps.push(Step::Ruptures {
                     max: links.max_length,
@@ -504,18 +608,7 @@ impl Model {
             ));
         }
         let grid = motility::Grid::new([sim.width, sim.height, sim.depth], sim.boundary_condition);
-        let faces = || {
-            let dim = sim.geometry().dim();
-            let bonds = crate::neighborhood::offsets(dim, sim.bond_order());
-            if sim.bond_order() == 1 {
-                Vec::new()
-            } else {
-                crate::neighborhood::offsets(dim, 1)
-                    .iter()
-                    .map(|o| bonds.iter().position(|b| b == o).expect("subset") as u8)
-                    .collect()
-            }
-        };
+        let faces = || crate::neighborhood::face_indices(&sim.geometry(), sim.bond_order());
         let mut stop_contacts = None;
         let mut centre_types: Option<[bool; CellType::MAX]> = None;
         let mut add_centres = |m: &[bool; CellType::MAX]| {
@@ -667,8 +760,9 @@ impl Model {
             steps.push(Step::Proliferation(Box::new(p.resolve(&types))));
         }
         if !sim.connectivity.is_empty() {
-            let bonds = crate::neighborhood::offsets(sim.geometry().dim(), sim.bond_order());
-            let mut c = act::Connectivity::new(mask(&sim.connectivity), sim.geometry(), &bonds);
+            let g = sim.geometry();
+            let bonds = crate::neighborhood::offset_set(&g, sim.bond_order());
+            let mut c = act::Connectivity::new(mask(&sim.connectivity), g, bonds.first());
             c.strict = sim.connectivity_strict;
             c.exact = sim.connectivity_exact;
             c.faces = sim.connectivity_faces;
@@ -950,7 +1044,7 @@ impl Model {
                 .collect();
         }
         if let Some(linked) = &self.linked {
-            let links = form_links(state, self.world.boundary, linked);
+            let links = form_links(state, self.world.boundary, self.world.hex, linked);
             match &mut state.trackers.links {
                 Some(t) => t.links = links,
                 None => self.world.links = links,
@@ -1035,11 +1129,34 @@ impl Model {
     }
 
     /// A field sampled at every lattice site (row-major), or `None` if absent.
+    /// A cell's real target volume (`None` without per-cell targets).
+    pub fn target_volume(&self, id: CellId) -> Option<f64> {
+        self.world.volume_target.get(id.index()).copied()
+    }
+
+    /// A cell's real target surface (`None` without per-cell targets).
+    pub fn target_surface(&self, id: CellId) -> Option<f64> {
+        self.world.surface_target.get(id.index()).copied()
+    }
+
     pub fn field(&self, name: &str) -> Option<Vec<f64>> {
         if let Some(f) = self.world.fields.iter().find(|f| f.name == name) {
             return Some(f.values.clone());
         }
         self.field_at(name, 0..self.world.distal.len())
+    }
+
+    /// Replaces a diffusing field's values, site by site in row-major order. Returns
+    /// `false` if no diffusing field has that name, or if `values` is the wrong length.
+    pub fn set_field(&mut self, name: &str, values: &[f64]) -> bool {
+        let Some(f) = self.world.fields.iter_mut().find(|f| f.name == name) else {
+            return false;
+        };
+        if values.len() != f.values.len() {
+            return false;
+        }
+        f.values.copy_from_slice(values);
+        true
     }
 
     /// A field sampled at the given sites, in order.
@@ -1416,6 +1533,7 @@ impl Model {
 fn form_links(
     state: &State,
     boundary: Boundaries,
+    hex: bool,
     linked: &[bool; CellType::MAX],
 ) -> Vec<Vec<u32>> {
     let (lattice, cells) = (&state.lattice, &state.cells);
@@ -1426,7 +1544,7 @@ fn form_links(
         if !is_linked(id) {
             continue;
         }
-        steppables::for_each_axial(boundary, lattice, s, |n| {
+        steppables::for_each_axial(boundary, hex, lattice, s, |n| {
             let other = sites[n];
             if other != id && is_linked(other) {
                 links[id.index()].insert(other.get());

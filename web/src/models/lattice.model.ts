@@ -13,6 +13,8 @@ export interface LatticeFrame {
   cellTypes: Uint8Array;
   width: number;
   height: number;
+  /** A hexagonal lattice: the rows are √3/2 apart and the even ones half a site right. */
+  hex?: boolean;
   /** Morphogenesis fields sampled at every site (live frames of such projects only). */
   fields?: Partial<Record<FieldName, Float32Array>>;
 }

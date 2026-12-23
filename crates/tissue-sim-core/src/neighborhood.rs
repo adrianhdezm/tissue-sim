@@ -40,7 +40,7 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::lattice::Geometry;
+use crate::lattice::{Geometry, LatticeKind};
 
 /// Named neighbourhoods of earlier versions (aliases for orders 1 and 2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -110,6 +110,139 @@ pub fn offsets(dim: u32, order: u32) -> Vec<[i32; 3]> {
     let limit = distances[order as usize - 1];
     all.retain(|o| norm(o) <= limit);
     all
+}
+
+/// Offsets of a neighbourhood: one list for every site of a square lattice, one per row
+/// parity (`y & 1`) for a hexagonal one. Both parities list the same directions in the
+/// same order, so an index into one list means the same direction in the other.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OffsetSet {
+    /// The same offsets at every site.
+    Uniform(Vec<[i32; 3]>),
+    /// One list per row parity: `[even rows, odd rows]`.
+    ByParity([Vec<[i32; 3]>; 2]),
+}
+
+impl OffsetSet {
+    /// Neighbours per site.
+    pub fn len(&self) -> usize {
+        self.first().len()
+    }
+
+    /// Whether the neighbourhood is empty (never for a validated order).
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The offsets of an even row, which name the same directions as any other row.
+    pub fn first(&self) -> &[[i32; 3]] {
+        match self {
+            OffsetSet::Uniform(o) => o,
+            OffsetSet::ByParity([even, _]) => even,
+        }
+    }
+
+    /// The offsets of row `y`.
+    pub fn row(&self, y: i64) -> &[[i32; 3]] {
+        match self {
+            OffsetSet::Uniform(o) => o,
+            OffsetSet::ByParity(by) => &by[y.rem_euclid(2) as usize],
+        }
+    }
+}
+
+/// Offsets of neighbour order `order` on a 2D hexagonal lattice, one list per row parity.
+///
+/// Site `(x, y)` sits at `(x + ½·[y even], y·√3/2)`, so the six nearest neighbours are
+/// all at distance 1 and the shells are at `1, √3, 2, √7, 3, …`: 6, 6, 6, 12, 6 sites for
+/// orders 1 to 5. Which `dx` reaches a neighbour one row away depends on the parity of
+/// `y`, so the two lists differ; within a shell both are ordered by the direction's
+/// angle, so entry `k` of one is the same direction as entry `k` of the other.
+pub fn hex_offsets(order: u32) -> [Vec<[i32; 3]>; 2] {
+    let reach = 2 * order as i32 + 1;
+    // Real displacement of (dx, dy) from a row of parity `parity` (0 = even).
+    let displacement = |parity: i32, dx: i32, dy: i32| -> (f64, f64) {
+        let shift = if dy.rem_euclid(2) == 1 {
+            if parity == 0 { -0.5 } else { 0.5 }
+        } else {
+            0.0
+        };
+        (dx as f64 + shift, dy as f64 * (3.0f64).sqrt() / 2.0)
+    };
+    let mut lists: [Vec<[i32; 3]>; 2] = [Vec::new(), Vec::new()];
+    // The shells are the same for both parities, so they are found once.
+    let mut shells: Vec<f64> = Vec::new();
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            if (dx, dy) == (0, 0) {
+                continue;
+            }
+            let (ex, ey) = displacement(0, dx, dy);
+            let d = (ex * ex + ey * ey).sqrt();
+            if !shells.iter().any(|s| (s - d).abs() < 1e-9) {
+                shells.push(d);
+            }
+        }
+    }
+    shells.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+    let limit = shells[order as usize - 1] + 1e-9;
+    for (parity, list) in lists.iter_mut().enumerate() {
+        let mut found: Vec<(f64, f64, [i32; 3])> = Vec::new();
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                if (dx, dy) == (0, 0) {
+                    continue;
+                }
+                let (ex, ey) = displacement(parity as i32, dx, dy);
+                let d = (ex * ex + ey * ey).sqrt();
+                if d <= limit {
+                    found.push((d, ey.atan2(ex), [dx, dy, 0]));
+                }
+            }
+        }
+        // By shell, then by angle, so that the two parities agree direction for direction.
+        found.sort_by(|a, b| {
+            let shell = |d: f64| {
+                shells
+                    .iter()
+                    .position(|s| (s - d).abs() < 1e-9)
+                    .expect("shell")
+            };
+            shell(a.0)
+                .cmp(&shell(b.0))
+                .then(a.1.partial_cmp(&b.1).expect("finite"))
+        });
+        *list = found.into_iter().map(|(_, _, o)| o).collect();
+    }
+    debug_assert_eq!(lists[0].len(), lists[1].len());
+    lists
+}
+
+/// The neighbourhood of order `order` on `geometry`.
+pub fn offset_set(geometry: &Geometry, order: u32) -> OffsetSet {
+    match geometry.lattice {
+        LatticeKind::Square => OffsetSet::Uniform(offsets(geometry.dim(), order)),
+        LatticeKind::Hexagonal => OffsetSet::ByParity(hex_offsets(order)),
+    }
+}
+
+/// Where the face (order 1) neighbours sit in the neighbour list of order `order`, as
+/// indices into it; empty when `order` is 1 and the lists are the same.
+pub fn face_indices(geometry: &Geometry, order: u32) -> Vec<u8> {
+    if order == 1 {
+        return Vec::new();
+    }
+    let bonds = offset_set(geometry, order);
+    let faces = offset_set(geometry, 1);
+    select(bonds.first(), faces.first())
+}
+
+/// The positions of `wanted` in `whole`, which must contain each of them.
+pub fn select(whole: &[[i32; 3]], wanted: &[[i32; 3]]) -> Vec<u8> {
+    wanted
+        .iter()
+        .map(|o| whole.iter().position(|b| b == o).expect("subset") as u8)
+        .collect()
 }
 
 /// Treatment of the lattice edges along one axis.
@@ -302,12 +435,17 @@ impl NeighborTable {
 
     /// Builds the table of `offsets` on `geometry`.
     pub fn build(geometry: &Geometry, offsets: &[[i32; 3]]) -> Self {
+        Self::build_set(geometry, &OffsetSet::Uniform(offsets.to_vec()))
+    }
+
+    /// Builds the table of a neighbourhood on `geometry`.
+    pub fn build_set(geometry: &Geometry, offsets: &OffsetSet) -> Self {
         let [w, h, d] = geometry.dims();
         let mut indices = Vec::with_capacity(geometry.len() * offsets.len());
         for z in 0..d as i64 {
             for y in 0..h as i64 {
                 for x in 0..w as i64 {
-                    for o in offsets {
+                    for o in offsets.row(y) {
                         indices.push(neighbor_of(geometry, [x, y, z], o));
                     }
                 }
@@ -486,27 +624,26 @@ impl Neighbors {
         lookup: NeighborLookup,
     ) -> Self {
         let dim = geometry.dim();
-        let bond_offsets = offsets(dim, order);
+        let bond_offsets = offset_set(geometry, order);
         let table_bytes = geometry.len() as u64 * bond_offsets.len() as u64 * 4;
         let use_table = match lookup {
             NeighborLookup::Table => true,
-            NeighborLookup::Offsets => false,
+            // A hexagonal lattice has no fixed linear offset: its neighbours depend on
+            // the row's parity, so only the full table can hold them.
+            NeighborLookup::Offsets => geometry.is_hex(),
             // Offsets are faster in 3D at every order measured (`docs/performance.md`).
-            NeighborLookup::Auto => dim == 2 && table_bytes <= TABLE_BUDGET,
+            NeighborLookup::Auto => geometry.is_hex() || (dim == 2 && table_bytes <= TABLE_BUDGET),
         };
         let bonds = if use_table {
-            Bonds::Table(NeighborTable::build(geometry, &bond_offsets))
+            Bonds::Table(NeighborTable::build_set(geometry, &bond_offsets))
         } else {
-            Bonds::Offsets(OffsetTable::build(geometry, &bond_offsets))
+            Bonds::Offsets(OffsetTable::build(geometry, bond_offsets.first()))
         };
         let (proposals, proposal_count) = if proposal_order == order {
             (Vec::new(), bond_offsets.len())
         } else {
-            let p = offsets(dim, proposal_order);
-            let map: Vec<u8> = p
-                .iter()
-                .map(|o| bond_offsets.iter().position(|b| b == o).expect("subset") as u8)
-                .collect();
+            let p = offset_set(geometry, proposal_order);
+            let map = select(bond_offsets.first(), p.first());
             (map, p.len())
         };
         Self {

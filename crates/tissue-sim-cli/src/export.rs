@@ -202,21 +202,26 @@ pub fn render_rgb(
     outlines: bool,
 ) -> (u32, u32, Vec<u8>) {
     let (cw, ch) = (crop.x1 - crop.x0, crop.y1 - crop.y0);
-    let (pw, ph) = (cw * scale, ch * scale);
+    // A hexagonal lattice is drawn as it is laid out: the rows are √3/2 apart and an
+    // even row sits half a site to the right of an odd one.
+    let rows = row_height(s.hex, scale);
+    let (pw, ph) = (cw * scale, ch * rows);
     let mut rgb = Vec::with_capacity((pw * ph * 3) as usize);
     let id_at = |x: u32, y: u32| s.lattice[(y * s.width + x) as usize];
     for py in 0..ph {
-        let y = crop.y0 + py / scale;
+        let y = crop.y0 + py / rows;
+        let shift = row_shift(s.hex, scale, y);
         for px in 0..pw {
-            let x = crop.x0 + px / scale;
+            let column = (px + pw - shift) % pw;
+            let x = crop.x0 + column / scale;
             let id = id_at(x, y);
             let mut colour = match s.cell_types[id as usize] {
                 0 => palette::MEDIUM,
                 code => palette::of_type(code),
             };
             if outlines && scale >= 2 {
-                let right_edge = px % scale == scale - 1 && x + 1 < s.width;
-                let bottom_edge = py % scale == scale - 1 && y + 1 < s.height;
+                let right_edge = column % scale == scale - 1 && x + 1 < s.width;
+                let bottom_edge = py % rows == rows - 1 && y + 1 < s.height;
                 if (right_edge && id_at(x + 1, y) != id) || (bottom_edge && id_at(x, y + 1) != id) {
                     colour = palette::OUTLINE;
                 }
@@ -227,8 +232,25 @@ pub fn render_rgb(
     (pw, ph, rgb)
 }
 
+/// Pixel height of one lattice row: `scale`, or `scale·√3/2` on a hexagonal lattice,
+/// where the rows are that much closer together than the sites of a row.
+pub fn row_height(hex: bool, scale: u32) -> u32 {
+    if hex {
+        (((scale as f64) * (3.0f64).sqrt() / 2.0).round() as u32).max(1)
+    } else {
+        scale
+    }
+}
+
+/// How far right row `y` is drawn, in pixels: half a site for the even rows of a
+/// hexagonal lattice, nothing otherwise.
+pub fn row_shift(hex: bool, scale: u32, y: u32) -> u32 {
+    if hex && y % 2 == 0 { scale / 2 } else { 0 }
+}
+
 /// Renders a field sampled at every lattice site (row-major) as grayscale: white at
 /// `lo`, black at `hi` (the convention of Izaguirre et al. 2004, Fig. 2).
+#[allow(clippy::too_many_arguments)]
 pub fn render_field(
     values: &[f64],
     width: u32,
@@ -237,16 +259,19 @@ pub fn render_field(
     scale: u32,
     lo: f64,
     hi: f64,
+    hex: bool,
 ) -> (u32, u32, Vec<u8>) {
     debug_assert_eq!(values.len(), (width * height) as usize);
     let (cw, ch) = (crop.x1 - crop.x0, crop.y1 - crop.y0);
-    let (pw, ph) = (cw * scale, ch * scale);
+    let rows = row_height(hex, scale);
+    let (pw, ph) = (cw * scale, ch * rows);
     let span = if hi > lo { hi - lo } else { 1.0 };
     let mut rgb = Vec::with_capacity((pw * ph * 3) as usize);
     for py in 0..ph {
-        let y = crop.y0 + py / scale;
+        let y = crop.y0 + py / rows;
+        let shift = row_shift(hex, scale, y);
         for px in 0..pw {
-            let x = crop.x0 + px / scale;
+            let x = crop.x0 + ((px + pw - shift) % pw) / scale;
             let v = ((values[(y * width + x) as usize] - lo) / span).clamp(0.0, 1.0);
             let g = (255.0 * (1.0 - v)).round() as u8;
             rgb.extend_from_slice(&[g, g, g]);
@@ -344,6 +369,7 @@ mod tests {
             mcs: 0.0,
             attempts: 0,
             annealing_mcs: 0,
+            hex: false,
             lattice: vec![0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0],
             cell_types: vec![0, 1, 2],
             type_names: tissue_sim_core::default_type_names(),
