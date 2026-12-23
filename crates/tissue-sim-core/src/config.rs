@@ -238,7 +238,8 @@ pub struct SurfaceConstraintConfig {
 impl SurfaceConstraintConfig {
     /// Whether the surface needs per-cell targets or its own neighbourhood.
     pub(crate) fn is_flexible(&self) -> bool {
-        !self.lambda_by_type.is_empty() || self.neighbor_order.is_some()
+        !self.lambda_by_type.is_empty()
+            || self.neighbor_order.is_some()
             || !self.from_volume.is_empty()
     }
 }
@@ -776,8 +777,7 @@ impl SimulationConfig {
 
     /// The lattice geometry.
     pub fn geometry(&self) -> Geometry {
-        Geometry::new(self.width, self.height, self.depth, self.boundary_condition)
-            .on(self.lattice)
+        Geometry::new(self.width, self.height, self.depth, self.boundary_condition).on(self.lattice)
     }
 
     /// Neighbour order of the bonds.

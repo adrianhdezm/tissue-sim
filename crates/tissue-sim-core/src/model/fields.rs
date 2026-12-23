@@ -390,7 +390,14 @@ fn for_each_face(
 /// the two neighbours in an adjacent row are at `x` and `x + 1` from an even row and at
 /// `x - 1` and `x` from an odd one.
 #[inline]
-fn hex_faces(w: usize, h: usize, periodic: [bool; 3], x: usize, y: usize, f: &mut impl FnMut(usize)) {
+fn hex_faces(
+    w: usize,
+    h: usize,
+    periodic: [bool; 3],
+    x: usize,
+    y: usize,
+    f: &mut impl FnMut(usize),
+) {
     let along = |c: usize, n: usize, up: bool, axis: usize| -> Option<usize> {
         if up {
             if c + 1 < n {
@@ -591,8 +598,7 @@ fn explicit_step(
                 // decays unless its type is exempt, as CompuCell3D's `DoNotDiffuseTo`
                 // does (it writes the value, decayed, and skips the rest).
                 if blocks(i) {
-                    next[i] = if decays && (!exempt || !no_decay[types[sites[i].index()].index()])
-                    {
+                    next[i] = if decays && (!exempt || !no_decay[types[sites[i].index()].index()]) {
                         c - decay * c
                     } else {
                         c

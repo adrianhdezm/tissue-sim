@@ -665,11 +665,7 @@ fn estimator(geometry: &Geometry) -> [PairClass; 3] {
 
 /// Calls `f(a, b)` once for every unordered pair `{s, s + d}` with `d` in `offsets`,
 /// sites visited in index order.
-fn for_each_pair(
-    geometry: &Geometry,
-    offsets: PairOffsets,
-    mut f: impl FnMut(usize, usize),
-) {
+fn for_each_pair(geometry: &Geometry, offsets: PairOffsets, mut f: impl FnMut(usize, usize)) {
     let [w, h, d] = geometry.dims().map(|v| v as i64);
     let periodic = |axis: usize| geometry.boundaries.axis(axis) == BoundaryCondition::Periodic;
     let wrap = |v: i64, n: i64, axis: usize| -> Option<i64> {

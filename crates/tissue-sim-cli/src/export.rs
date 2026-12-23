@@ -250,6 +250,7 @@ pub fn row_shift(hex: bool, scale: u32, y: u32) -> u32 {
 
 /// Renders a field sampled at every lattice site (row-major) as grayscale: white at
 /// `lo`, black at `hi` (the convention of Izaguirre et al. 2004, Fig. 2).
+#[allow(clippy::too_many_arguments)]
 pub fn render_field(
     values: &[f64],
     width: u32,

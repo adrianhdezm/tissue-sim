@@ -429,8 +429,9 @@ fn write_morphogenesis_figure(
                     continue;
                 };
                 let &(_, lo, hi) = ranges.iter().find(|r| r.0 == *name).expect("range");
-                let (w, h, rgb) =
-                    export::render_field(values, raw.width, raw.height, crop, scale, lo, hi, raw.hex);
+                let (w, h, rgb) = export::render_field(
+                    values, raw.width, raw.height, crop, scale, lo, hi, raw.hex,
+                );
                 let png = export::encode_png(w, h, &rgb)?;
                 let path = dir.join(format!("snapshots/t{t:05}_{name}.png"));
                 fs::write(&path, &png).map_err(io_at(&path))?;

@@ -391,29 +391,23 @@ impl Steppable for Step {
                     .unwrap_or(0);
                 let mut factors: Vec<Vec<f64>> = vec![Vec::new(); world.fields.len()];
                 for k in 0..sub_steps {
-                    for i in 0..world.fields.len() {
+                    for (i, factor) in factors.iter_mut().enumerate() {
                         if world.fields[i].coupling.is_empty() {
                             continue;
                         }
-                        let n = world.fields[i].values.len();
-                        factors[i].clear();
-                        factors[i].resize(n, 0.0);
+                        factor.clear();
+                        factor.resize(world.fields[i].values.len(), 0.0);
                         for (other, coefficient) in world.fields[i].coupling.clone() {
-                            for (v, c) in factors[i].iter_mut().zip(&world.fields[other].values) {
+                            for (v, c) in factor.iter_mut().zip(&world.fields[other].values) {
                                 *v += coefficient * c;
                             }
                         }
                     }
-                    for i in 0..world.fields.len() {
-                        if k < world.fields[i].sub_steps() {
-                            let factor = std::mem::take(&mut factors[i]);
-                            world.fields[i].step_once(
-                                editor.lattice(),
-                                editor.cells(),
-                                &factor,
-                                k == 0,
-                            );
-                            factors[i] = factor;
+                    for (field, slot) in world.fields.iter_mut().zip(factors.iter_mut()) {
+                        if k < field.sub_steps() {
+                            let factor = std::mem::take(slot);
+                            field.step_once(editor.lattice(), editor.cells(), &factor, k == 0);
+                            *slot = factor;
                         }
                     }
                 }
@@ -689,7 +683,10 @@ fn behave(b: &Behaviour, world: &mut World, editor: &mut CellEditor<'_>, rng: &m
             return true;
         };
         let counts = &profile[id.index()];
-        let common: u32 = (0..CellType::MAX).filter(|&t| c.with[t]).map(|t| counts[t]).sum();
+        let common: u32 = (0..CellType::MAX)
+            .filter(|&t| c.with[t])
+            .map(|t| counts[t])
+            .sum();
         let value = if c.free {
             // The cell's own surface, in the units a surface target is in, less what it
             // shares with the listed types, in bonds: the mixture CompuCell3D's two
@@ -805,11 +802,7 @@ fn behave(b: &Behaviour, world: &mut World, editor: &mut CellEditor<'_>, rng: &m
 
 /// Adds each cell's rate to every site outside it that shares a face with one of its
 /// sites (CompuCell3D's `secreteOutsideCellAtBoundary`: once per face pair).
-fn secrete_around(
-    secreting: &[(CellId, usize, f64)],
-    world: &mut World,
-    editor: &CellEditor<'_>,
-) {
+fn secrete_around(secreting: &[(CellId, usize, f64)], world: &mut World, editor: &CellEditor<'_>) {
     let mut rate_of: Vec<Vec<(usize, f64)>> = vec![Vec::new(); editor.cells().len()];
     for &(id, field, rate) in secreting {
         rate_of[id.index()].push((field, rate));
@@ -855,7 +848,6 @@ fn contact_profile(world: &World, editor: &CellEditor<'_>) -> Vec<[u32; CellType
     }
     profile
 }
-
 
 /// Divides every live cell whose volume exceeds its type's limit, in id order. The mother
 /// keeps its type and the daughter takes the rule's; both restart from their types'
@@ -913,7 +905,9 @@ fn divide(d: &Divide, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut 
             editor.set_target_area(child, world.target_areas[daughter.index()]);
         }
         editor.set_target_area(parent, world.target_areas[t.index()]);
-        let halved = rule.halve.then(|| world.volume_target[parent.index()] / 2.0);
+        let halved = rule
+            .halve
+            .then(|| world.volume_target[parent.index()] / 2.0);
         world.reset_targets_of(parent, t);
         world.volume_target.push(0.0);
         if !world.surface_target.is_empty() {

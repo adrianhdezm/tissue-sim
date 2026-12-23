@@ -553,9 +553,10 @@ impl Model {
                     rule[ty(name).index()] = Some(steppables::DivideRule {
                         above_volume: r.above_volume,
                         daughter: ty(&r.daughter),
-                        alternative: r.daughter_instead.as_ref().map(|a| {
-                            (ty(&a.to), a.probability, levels(&a.conditions))
-                        }),
+                        alternative: r
+                            .daughter_instead
+                            .as_ref()
+                            .map(|a| (ty(&a.to), a.probability, levels(&a.conditions))),
                         halve: r.halve_targets,
                     });
                 }

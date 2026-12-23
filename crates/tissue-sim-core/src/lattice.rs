@@ -88,7 +88,11 @@ impl Geometry {
     /// every nearest neighbour is at distance 1 (CompuCell3D's `HexCoord`).
     pub fn position(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
         if self.is_hex() {
-            let shift = if (y as i64).rem_euclid(2) == 0 { 0.5 } else { 0.0 };
+            let shift = if (y as i64).rem_euclid(2) == 0 {
+                0.5
+            } else {
+                0.0
+            };
             [x + shift, y * (3.0f64).sqrt() / 2.0, z]
         } else {
             [x, y, z]

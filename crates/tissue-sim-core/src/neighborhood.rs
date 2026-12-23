@@ -202,7 +202,12 @@ pub fn hex_offsets(order: u32) -> [Vec<[i32; 3]>; 2] {
         }
         // By shell, then by angle, so that the two parities agree direction for direction.
         found.sort_by(|a, b| {
-            let shell = |d: f64| shells.iter().position(|s| (s - d).abs() < 1e-9).expect("shell");
+            let shell = |d: f64| {
+                shells
+                    .iter()
+                    .position(|s| (s - d).abs() < 1e-9)
+                    .expect("shell")
+            };
             shell(a.0)
                 .cmp(&shell(b.0))
                 .then(a.1.partial_cmp(&b.1).expect("finite"))
@@ -627,9 +632,7 @@ impl Neighbors {
             // the row's parity, so only the full table can hold them.
             NeighborLookup::Offsets => geometry.is_hex(),
             // Offsets are faster in 3D at every order measured (`docs/performance.md`).
-            NeighborLookup::Auto => {
-                geometry.is_hex() || (dim == 2 && table_bytes <= TABLE_BUDGET)
-            }
+            NeighborLookup::Auto => geometry.is_hex() || (dim == 2 && table_bytes <= TABLE_BUDGET),
         };
         let bonds = if use_table {
             Bonds::Table(NeighborTable::build_set(geometry, &bond_offsets))

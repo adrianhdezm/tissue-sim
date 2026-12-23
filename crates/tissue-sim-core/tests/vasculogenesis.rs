@@ -532,7 +532,10 @@ fn a_shared_surface_threshold_counts_bonds_not_surface_units() {
     // Read as bonds, the most enclosed cell is past 0.8 × its own bond count; read as
     // surface units it would be short of it, because the threshold would first be
     // divided by 0.620.
-    assert!(grows(0.8 * most as f64), "a threshold below the bond count fires");
+    assert!(
+        grows(0.8 * most as f64),
+        "a threshold below the bond count fires"
+    );
     assert!(!grows(1.3 * most as f64), "a threshold above it does not");
 }
 
@@ -546,7 +549,14 @@ fn shuffling_the_seeding_keeps_the_types_and_scatters_them() {
         config.height = 40;
         config.seed = seed;
         config.initialization.uniform = Some(UniformInitializerConfig {
-            region: Some(Region { x: 4, y: 4, width: 32, height: 32, z: 0, depth: 0 }),
+            region: Some(Region {
+                x: 4,
+                y: 4,
+                width: 32,
+                height: 32,
+                z: 0,
+                depth: 0,
+            }),
             width: 6,
             gap: 2,
             types: vec!["dark".into(), "light".into(), "light".into()],
@@ -561,8 +571,20 @@ fn shuffling_the_seeding_keeps_the_types_and_scatters_them() {
     let cycled = seeded(false, 1);
     let shuffled = seeded(true, 1);
     let count = |v: &[usize]| v.iter().filter(|&&t| t == 1).count();
-    assert_eq!(count(&cycled), count(&shuffled), "the same types, in another order");
+    assert_eq!(
+        count(&cycled),
+        count(&shuffled),
+        "the same types, in another order"
+    );
     assert_ne!(cycled, shuffled, "the order changes");
-    assert_eq!(shuffled, seeded(true, 1), "the same seed gives the same seeding");
-    assert_ne!(shuffled, seeded(true, 2), "another seed gives another seeding");
+    assert_eq!(
+        shuffled,
+        seeded(true, 1),
+        "the same seed gives the same seeding"
+    );
+    assert_ne!(
+        shuffled,
+        seeded(true, 2),
+        "another seed gives another seeding"
+    );
 }

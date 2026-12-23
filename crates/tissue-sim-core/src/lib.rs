@@ -53,10 +53,10 @@ pub mod type_map;
 pub mod vtk;
 
 pub use biology::{
-    AlternativeDaughter, ApoptosisRule, BiologyMeasurements, BoundarySecretion, CellBehaviourConfig,
-    ContactCondition, ContactLimit, ContactSecretion, CouplingTerm, DeathRule, DivisionRule,
-    FieldConfig, FieldLevel, FieldSolverConfig, FieldTransition, GrowthRule, RandomChange,
-    UptakeConfig, VolumeConstraintConfig,
+    AlternativeDaughter, ApoptosisRule, BiologyMeasurements, BoundarySecretion,
+    CellBehaviourConfig, ContactCondition, ContactLimit, ContactSecretion, CouplingTerm, DeathRule,
+    DivisionRule, FieldConfig, FieldLevel, FieldSolverConfig, FieldTransition, GrowthRule,
+    RandomChange, UptakeConfig, VolumeConstraintConfig,
 };
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{

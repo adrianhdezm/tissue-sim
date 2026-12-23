@@ -12,7 +12,7 @@ mod common;
 
 use common::small_config;
 use tissue_sim_core::{
-    BoundaryCondition, CellId, Geometry, LatticeKind, Lattice, Neighbors, Simulation,
+    BoundaryCondition, CellId, Geometry, Lattice, LatticeKind, Neighbors, Simulation,
     SimulationConfig, SurfaceConstraintConfig, TypeValues, VolumeConstraintConfig, hex_offsets,
 };
 
@@ -50,7 +50,11 @@ fn hex_surface(lattice: &Lattice, cell: CellId) -> u32 {
 
 /// Real position of site `(x, y)` on a hexagonal lattice, in units of the site spacing.
 fn position(x: f64, y: f64) -> (f64, f64) {
-    let shift = if (y as i64).rem_euclid(2) == 0 { 0.5 } else { 0.0 };
+    let shift = if (y as i64).rem_euclid(2) == 0 {
+        0.5
+    } else {
+        0.0
+    };
     (x + shift, y * (3.0f64).sqrt() / 2.0)
 }
 
@@ -113,8 +117,8 @@ fn the_two_parities_name_the_same_six_directions() {
 
 #[test]
 fn neighbours_are_mutual_on_a_periodic_lattice() {
-    let geometry = Geometry::new(12, 12, 1, BoundaryCondition::Periodic.into())
-        .on(LatticeKind::Hexagonal);
+    let geometry =
+        Geometry::new(12, 12, 1, BoundaryCondition::Periodic.into()).on(LatticeKind::Hexagonal);
     let n = Neighbors::new(&geometry, 1, 1, Default::default());
     assert_eq!(n.size(), 6);
     let mut buf = [0u32; 56];
@@ -171,7 +175,10 @@ fn diffusion_conserves_mass_and_spreads_the_same_way_along_both_axes() {
         ..Default::default()
     }];
     let mut sim = Simulation::new(config).expect("hexagonal simulation");
-    let (w, h) = (sim.lattice().width() as usize, sim.lattice().height() as usize);
+    let (w, h) = (
+        sim.lattice().width() as usize,
+        sim.lattice().height() as usize,
+    );
     let centre = (h / 2) * w + w / 2;
     let mut seed = vec![0.0; w * h];
     seed[centre] = 1.0;
