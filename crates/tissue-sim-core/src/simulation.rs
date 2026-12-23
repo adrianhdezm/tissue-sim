@@ -374,6 +374,25 @@ impl Simulation {
         self.model.as_ref()?.field(name)
     }
 
+    /// Replaces a diffusing field's values, site by site in row-major order; `false` if
+    /// the model has no such field or `values` is the wrong length. Use it to seed a
+    /// field before a run.
+    pub fn set_field(&mut self, name: &str, values: &[f64]) -> bool {
+        self.model
+            .as_mut()
+            .is_some_and(|m| m.set_field(name, values))
+    }
+
+    /// A cell's real target volume (`None` without `volume_constraint`).
+    pub fn target_volume(&self, id: CellId) -> Option<f64> {
+        self.model.as_ref()?.target_volume(id)
+    }
+
+    /// A cell's real target surface (`None` unless the surface has per-cell targets).
+    pub fn target_surface(&self, id: CellId) -> Option<f64> {
+        self.model.as_ref()?.target_surface(id)
+    }
+
     /// A field sampled at the given sites, in order (`None` if it does not exist); with
     /// [`Lattice::slice_indices`] this samples one slice of a 3D lattice.
     pub fn field_at(&self, name: &str, sites: &[usize]) -> Option<Vec<f64>> {

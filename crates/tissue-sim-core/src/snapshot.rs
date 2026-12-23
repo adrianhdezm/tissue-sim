@@ -27,6 +27,11 @@ pub struct SimulationSnapshot {
     pub attempts: u64,
     /// Zero-temperature annealing MCS applied before capture (0 = raw).
     pub annealing_mcs: u32,
+    /// Whether the lattice is hexagonal: the sites of an even row sit half a site to the
+    /// right of those of an odd one, and every site has six nearest neighbours (omitted
+    /// from the JSON of a square lattice).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hex: bool,
     /// Row-major cell ids (0 = medium).
     pub lattice: Vec<u32>,
     /// Cell type code per id: 0 = medium, then the declared types in order (1 = dark,
@@ -87,6 +92,7 @@ impl SimulationSnapshot {
             mcs: sim.mcs(),
             attempts: sim.attempts(),
             annealing_mcs: sim.annealing_mcs(),
+            hex: sim.config().geometry().is_hex(),
             lattice,
             cell_types: sim.cell_type_codes(),
             type_names: sim.config().types().names().to_vec(),
@@ -304,6 +310,7 @@ mod tests {
             mcs: 0.0,
             attempts: 0,
             annealing_mcs: 0,
+            hex: false,
             lattice,
             cell_types,
             type_names: crate::cell::default_type_names(),

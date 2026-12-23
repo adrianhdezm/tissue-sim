@@ -1,7 +1,31 @@
-//! Square (2D) or cubic (3D) lattice stored as a contiguous array of cell identifiers.
+//! Square (2D), hexagonal (2D) or cubic (3D) lattice stored as a contiguous array of
+//! cell identifiers.
+
+use serde::{Deserialize, Serialize};
 
 use crate::cell::CellId;
 use crate::neighborhood::Boundaries;
+
+/// How the sites of a 2D lattice are arranged.
+///
+/// Both kinds are stored as the same `width × height` array; only the neighbourhood
+/// differs. On a hexagonal lattice site `(x, y)` sits at `(x + ½·[y even], y·√3/2)`, as
+/// in CompuCell3D's `<LatticeType>Hexagonal</LatticeType>`, so every site has six
+/// nearest neighbours at distance 1 and the offsets to them depend on the parity of `y`.
+///
+/// The arrangement changes how much boundary a cell of a given area has: the smallest
+/// surface of a compact cell of `V` sites is `4√V` square bonds but `4√3·√V` hexagonal
+/// ones, so a surface target or a shared-surface threshold taken from a model on one
+/// lattice does not carry over to the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LatticeKind {
+    /// Square in 2D, cubic in 3D: four (six) nearest neighbours.
+    #[default]
+    Square,
+    /// Hexagonal, 2D only: six nearest neighbours, all at distance 1.
+    Hexagonal,
+}
 
 /// Dimensions and boundary conditions of a lattice, shared by every module that needs
 /// coordinates. Site `(x, y, z)` lives at index `(z · height + y) · width + x`; with
@@ -16,16 +40,58 @@ pub struct Geometry {
     pub depth: u32,
     /// Boundary condition per axis.
     pub boundaries: Boundaries,
+    /// How the sites are arranged (2D only).
+    pub lattice: LatticeKind,
 }
 
 impl Geometry {
-    /// A geometry (callers keep every dimension ≥ 1).
+    /// A square (cubic) geometry (callers keep every dimension ≥ 1).
     pub const fn new(width: u32, height: u32, depth: u32, boundaries: Boundaries) -> Self {
         Self {
             width,
             height,
             depth,
             boundaries,
+            lattice: LatticeKind::Square,
+        }
+    }
+
+    /// The same geometry on `lattice`.
+    pub const fn on(self, lattice: LatticeKind) -> Self {
+        Self { lattice, ..self }
+    }
+
+    /// Whether the sites are arranged hexagonally.
+    #[inline]
+    pub const fn is_hex(&self) -> bool {
+        matches!(self.lattice, LatticeKind::Hexagonal)
+    }
+
+    /// How much surface one bond between nearest-neighbour sites is worth.
+    ///
+    /// A site of a square lattice is a unit square, so a bond is one unit of surface. A
+    /// site of a 2D hexagonal lattice is a hexagon of unit width, whose area is `√3/2`
+    /// and whose six edges are each `1/√3` long, so a bond is worth `√(2/(3√3)) = 0.620`
+    /// once the site area is normalised to 1 — CompuCell3D's `surfaceMF`. With it a
+    /// compact cell of `V` sites has about `4.30√V` surface on either lattice, so a
+    /// surface target or a shared-surface threshold means the same thing on both.
+    pub fn surface_factor(&self) -> f64 {
+        if self.is_hex() {
+            (2.0 / (3.0 * (3.0f64).sqrt())).sqrt()
+        } else {
+            1.0
+        }
+    }
+
+    /// Position of site `(x, y, z)` in units of the site spacing. On a hexagonal lattice
+    /// the even rows are shifted by half a site and the rows are `√3/2` apart, so that
+    /// every nearest neighbour is at distance 1 (CompuCell3D's `HexCoord`).
+    pub fn position(&self, x: f64, y: f64, z: f64) -> [f64; 3] {
+        if self.is_hex() {
+            let shift = if (y as i64).rem_euclid(2) == 0 { 0.5 } else { 0.0 };
+            [x + shift, y * (3.0f64).sqrt() / 2.0, z]
+        } else {
+            [x, y, z]
         }
     }
 

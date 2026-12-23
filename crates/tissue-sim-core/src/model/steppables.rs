@@ -156,22 +156,46 @@ pub(crate) enum Step {
 pub(crate) struct Behaviour {
     pub growth: Vec<Growth>,
     pub transitions: Vec<FieldRule>,
+    pub random: Vec<RandomRule>,
+    pub secretion: Vec<BoundarySecretion>,
     /// Number of diffusing fields (size of the per-cell sample cache).
     pub fields: usize,
+    /// The behaviour runs when the MCS index is a multiple of this.
+    pub interval: u64,
+}
+
+/// A condition on the sum of one or more fields at the cell's centre.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Level {
+    pub fields: Vec<usize>,
+    pub above: Option<f64>,
+    pub below: Option<f64>,
+}
+
+/// A condition on a cell's common surface with some types (or on the surface free of
+/// them).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Contact {
+    pub with: [bool; CellType::MAX],
+    pub above: Option<f64>,
+    pub below: Option<f64>,
+    pub free: bool,
 }
 
 /// One growth rule.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Growth {
     pub types: [bool; CellType::MAX],
-    pub field: usize,
+    /// The field of the Michaelis–Menten factor (`None`: constant rates).
+    pub field: Option<usize>,
     pub volume_rate: f64,
     pub surface_rate: f64,
     pub k: f64,
     pub above: Option<f64>,
     pub after_mcs: Option<u64>,
-    /// Neighbour types that count and the limit on the common surface.
-    pub contact: Option<([bool; CellType::MAX], f64)>,
+    pub conditions: Vec<Level>,
+    pub contacts: Vec<Contact>,
+    pub jitter: Option<[f64; 2]>,
 }
 
 /// One field-driven type change.
@@ -179,26 +203,68 @@ pub(crate) struct Growth {
 pub(crate) struct FieldRule {
     pub from: [bool; CellType::MAX],
     pub to: CellType,
-    pub field: usize,
+    /// The field of the threshold (`None`: conditions and contacts only).
+    pub field: Option<usize>,
     pub above: bool,
     pub threshold: f64,
     pub after_mcs: Option<u64>,
+    pub conditions: Vec<Level>,
+    pub contacts: Vec<Contact>,
     /// Whether `to` is a dying type (counted as a death).
     pub kills: bool,
 }
 
-/// Division at a volume: per type, the volume to exceed and the daughter's type.
+/// One conditional random type change of the behaviour.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RandomRule {
+    pub from: [bool; CellType::MAX],
+    pub to: CellType,
+    pub probability: f64,
+    pub conditions: Vec<Level>,
+    pub contacts: Vec<Contact>,
+    pub kills: bool,
+}
+
+/// Secretion into the sites around the cells that meet the conditions.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BoundarySecretion {
+    pub types: [bool; CellType::MAX],
+    pub field: usize,
+    pub rate: f64,
+    pub conditions: Vec<Level>,
+    pub contacts: Vec<Contact>,
+}
+
+/// Division at a volume: one rule per dividing type.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Divide {
-    pub rule: [Option<(u32, CellType)>; CellType::MAX],
+    pub rule: [Option<DivideRule>; CellType::MAX],
     pub method: Division,
+    /// Division runs when the MCS index is a multiple of this.
+    pub interval: u64,
+}
+
+/// What happens when a cell of one type divides.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DivideRule {
+    /// Volume to exceed.
+    pub above_volume: u32,
+    /// The daughter's type.
+    pub daughter: CellType,
+    /// A type the daughter takes instead: `(type, probability, conditions read at the
+    /// daughter's centre)`.
+    pub alternative: Option<(CellType, f64, Vec<Level>)>,
+    /// Both cells keep half the mother's target volume.
+    pub halve: bool,
 }
 
 /// Cells of a dying type lose `shrink` of target volume per MCS, down to `floor`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Death {
-    /// Target volume lost per MCS, by type (only dying types are used).
+    /// Target volume lost per step, by type (only dying types are used).
     pub shrink: [f64; CellType::MAX],
+    /// Steppable interval by type (1: every MCS).
+    pub interval: [u64; CellType::MAX],
     /// Lowest target, by type (`None`: no floor).
     pub floor: [Option<f64>; CellType::MAX],
     /// Whether a type is dying.
@@ -285,7 +351,11 @@ impl Steppable for Step {
                     }
                 }
             }
-            Step::Behaviour(b) => behave(b, world, editor),
+            Step::Behaviour(b) => {
+                if (world.steps - 1) % b.interval == 0 {
+                    behave(b, world, editor, rng);
+                }
+            }
             Step::Division(d) => divide(d, world, editor, rng),
             Step::Ruptures { max } => rupture(*max, world, editor),
             Step::Persistence => {
@@ -309,8 +379,43 @@ impl Steppable for Step {
             Step::Proliferation(p) => proliferate(p, world, editor, rng),
             Step::ActDecay => editor.decay_activity(),
             Step::Fields => {
-                for field in &mut world.fields {
-                    field.step(editor.lattice(), editor.cells());
+                // CompuCell3D's `PDESolverCaller` runs the solver several times per MCS,
+                // and within one run every field reads the others' values from the start
+                // of that run. The sub-steps are therefore interleaved: all fields take
+                // their k-th sub-step from the same values.
+                let sub_steps = world
+                    .fields
+                    .iter()
+                    .map(|f| f.sub_steps())
+                    .max()
+                    .unwrap_or(0);
+                let mut factors: Vec<Vec<f64>> = vec![Vec::new(); world.fields.len()];
+                for k in 0..sub_steps {
+                    for i in 0..world.fields.len() {
+                        if world.fields[i].coupling.is_empty() {
+                            continue;
+                        }
+                        let n = world.fields[i].values.len();
+                        factors[i].clear();
+                        factors[i].resize(n, 0.0);
+                        for (other, coefficient) in world.fields[i].coupling.clone() {
+                            for (v, c) in factors[i].iter_mut().zip(&world.fields[other].values) {
+                                *v += coefficient * c;
+                            }
+                        }
+                    }
+                    for i in 0..world.fields.len() {
+                        if k < world.fields[i].sub_steps() {
+                            let factor = std::mem::take(&mut factors[i]);
+                            world.fields[i].step_once(
+                                editor.lattice(),
+                                editor.cells(),
+                                &factor,
+                                k == 0,
+                            );
+                            factors[i] = factor;
+                        }
+                    }
                 }
             }
             Step::Death(death) => {
@@ -318,18 +423,27 @@ impl Steppable for Step {
                     shrink,
                     floor,
                     dying,
+                    interval,
                 } = &**death;
-                let cells = editor.cells();
-                for id in cells.ids() {
-                    let t = cells.cell_type(id).index();
-                    if !dying[t] || cells.area(id) == 0 {
-                        continue;
-                    }
+                let mcs = world.steps - 1;
+                let shrinking: Vec<(CellId, CellType)> = editor
+                    .cells()
+                    .ids()
+                    .filter(|&id| {
+                        let cells = editor.cells();
+                        let t = cells.cell_type(id).index();
+                        dying[t] && cells.area(id) > 0 && mcs % interval[t] == 0
+                    })
+                    .map(|id| (id, editor.cells().cell_type(id)))
+                    .collect();
+                for (id, cell_type) in shrinking {
+                    let t = cell_type.index();
                     let target = &mut world.volume_target[id.index()];
                     *target -= shrink[t];
                     if let Some(f) = floor[t] {
                         *target = target.max(f);
                     }
+                    world.surface_from_target(id, cell_type);
                 }
             }
         }
@@ -497,6 +611,7 @@ fn grow_and_divide(
         let half = cut(
             division,
             world.boundary,
+            world.hex,
             editor.lattice(),
             parent,
             &sites[k],
@@ -537,13 +652,14 @@ fn sites_of(lattice: &Lattice, n: usize, cells: &[CellId]) -> Vec<Vec<usize>> {
 fn cut(
     division: Division,
     boundary: Boundaries,
+    hex: bool,
     lattice: &Lattice,
     parent: CellId,
     sites: &[usize],
     rng: &mut SimRng,
 ) -> Option<Vec<usize>> {
     match division {
-        Division::BreadthFirst => split(boundary, lattice, parent, sites, rng),
+        Division::BreadthFirst => split(boundary, hex, lattice, parent, sites, rng),
         Division::LongAxis => split_by_plane(boundary, lattice, sites, None),
         Division::RandomPlane => split_by_plane(boundary, lattice, sites, Some(rng)),
     }
@@ -551,20 +667,45 @@ fn cut(
 
 /// Growth, then type changes, cell by cell in id order, each reading the fields at the
 /// cell's centre (sampled once per cell, before any change).
-fn behave(b: &Behaviour, world: &mut World, editor: &mut CellEditor<'_>) {
+fn behave(b: &Behaviour, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut SimRng) {
     let mcs = world.steps - 1;
     let active = |after: Option<u64>| after.is_none_or(|a| mcs > a);
     let n = editor.cells().len();
     let mut sample = vec![0.0; b.fields];
-    // Common surfaces, per growth rule with a contact limit, computed only when needed.
-    let mut contacts: Vec<Option<Vec<u32>>> = vec![None; b.growth.len()];
-    for (r, rule) in b.growth.iter().enumerate() {
-        if let Some((with, _)) = rule.contact
-            && active(rule.after_mcs)
-        {
-            contacts[r] = Some(common_surfaces(world, editor, &rule.types, &with));
-        }
-    }
+    // Face bonds of every cell to the sites of other cells, by the type of the other
+    // cell (the medium included): one pass, from which every contact condition reads.
+    let needs_contacts = b
+        .growth
+        .iter()
+        .map(|r| r.contacts.len())
+        .chain(b.transitions.iter().map(|r| r.contacts.len()))
+        .chain(b.random.iter().map(|r| r.contacts.len()))
+        .chain(b.secretion.iter().map(|r| r.contacts.len()))
+        .any(|k| k > 0);
+    let profile = needs_contacts.then(|| contact_profile(world, editor));
+    let surface_factor = world.surface_factor;
+    let holds = |c: &Contact, id: CellId| -> bool {
+        let Some(profile) = &profile else {
+            return true;
+        };
+        let counts = &profile[id.index()];
+        let common: u32 = (0..CellType::MAX).filter(|&t| c.with[t]).map(|t| counts[t]).sum();
+        let value = if c.free {
+            // The cell's own surface, in the units a surface target is in, less what it
+            // shares with the listed types, in bonds: the mixture CompuCell3D's two
+            // trackers give a steppable that writes `cell.surface - totalArea`.
+            counts.iter().sum::<u32>() as f64 * surface_factor - common as f64
+        } else {
+            common as f64
+        };
+        c.above.is_none_or(|a| value > a) && c.below.is_none_or(|v| value < v)
+    };
+    let level = |l: &Level, sample: &[f64]| -> bool {
+        let c: f64 = l.fields.iter().map(|&f| sample[f]).sum();
+        l.above.is_none_or(|a| c > a) && l.below.is_none_or(|v| c < v)
+    };
+    // Cells that secrete around themselves this step: (cell, field, rate).
+    let mut secreting: Vec<(CellId, usize, f64)> = Vec::new();
     for id in (1..n as u32).map(CellId::new) {
         let Some(site) = editor.nearest_site(id) else {
             continue;
@@ -573,33 +714,82 @@ fn behave(b: &Behaviour, world: &mut World, editor: &mut CellEditor<'_>) {
             *v = f.values[site];
         }
         let t = editor.cells().cell_type(id);
-        for (r, rule) in b.growth.iter().enumerate() {
-            if !rule.types[t.index()] || !active(rule.after_mcs) {
-                continue;
+        for rule in &b.secretion {
+            if rule.types[t.index()]
+                && rule.conditions.iter().all(|l| level(l, &sample))
+                && rule.contacts.iter().all(|c| holds(c, id))
+            {
+                secreting.push((id, rule.field, rule.rate));
             }
-            let c = sample[rule.field];
-            if rule.above.is_some_and(|a| c <= a) {
-                continue;
-            }
-            if let (Some((_, below)), Some(area)) = (rule.contact, &contacts[r])
-                && area[id.index()] as f64 >= below
+        }
+        // A random change, in rule order, one uniform each; the first that fires ends
+        // the cell's step.
+        let mut changed = false;
+        for rule in &b.random {
+            if !rule.from[t.index()]
+                || !rule.conditions.iter().all(|l| level(l, &sample))
+                || !rule.contacts.iter().all(|c| holds(c, id))
             {
                 continue;
             }
-            let f = c / (rule.k + c);
+            if uniform_unit(rng) < rule.probability {
+                editor.set_type(id, rule.to);
+                world.transitions += 1;
+                if rule.kills {
+                    world.deaths += 1;
+                }
+                changed = true;
+                break;
+            }
+        }
+        if changed {
+            continue;
+        }
+        for rule in &b.growth {
+            if !rule.types[t.index()] || !active(rule.after_mcs) {
+                continue;
+            }
+            if let Some(field) = rule.field
+                && rule.above.is_some_and(|a| sample[field] <= a)
+            {
+                continue;
+            }
+            if !rule.conditions.iter().all(|l| level(l, &sample))
+                || !rule.contacts.iter().all(|c| holds(c, id))
+            {
+                continue;
+            }
+            let mut f = match rule.field {
+                Some(field) => {
+                    let c = sample[field];
+                    c / (rule.k + c)
+                }
+                None => 1.0,
+            };
+            if let Some([low, high]) = rule.jitter {
+                f *= low + (high - low) * uniform_unit(rng);
+            }
             world.volume_target[id.index()] += rule.volume_rate * f;
             if !world.surface_target.is_empty() {
                 world.surface_target[id.index()] += rule.surface_rate * f;
             }
+            world.surface_from_target(id, t);
         }
         if let Some(rule) = b.transitions.iter().find(|r| {
             r.from[t.index()]
                 && active(r.after_mcs)
-                && if r.above {
-                    sample[r.field] > r.threshold
-                } else {
-                    sample[r.field] < r.threshold
+                && match r.field {
+                    Some(field) => {
+                        if r.above {
+                            sample[field] > r.threshold
+                        } else {
+                            sample[field] < r.threshold
+                        }
+                    }
+                    None => true,
                 }
+                && r.conditions.iter().all(|l| level(l, &sample))
+                && r.contacts.iter().all(|c| holds(c, id))
         }) {
             editor.set_type(id, rule.to);
             world.transitions += 1;
@@ -608,43 +798,80 @@ fn behave(b: &Behaviour, world: &mut World, editor: &mut CellEditor<'_>) {
             }
         }
     }
+    if !secreting.is_empty() {
+        secrete_around(&secreting, world, editor);
+    }
 }
 
-/// For every live cell of the `cells` types, its number of face bonds to sites of other
-/// cells of the `with` types (CompuCell3D's summed `commonSurfaceArea`); 0 for others.
-fn common_surfaces(
-    world: &World,
+/// Adds each cell's rate to every site outside it that shares a face with one of its
+/// sites (CompuCell3D's `secreteOutsideCellAtBoundary`: once per face pair).
+fn secrete_around(
+    secreting: &[(CellId, usize, f64)],
+    world: &mut World,
     editor: &CellEditor<'_>,
-    cells: &[bool; CellType::MAX],
-    with: &[bool; CellType::MAX],
-) -> Vec<u32> {
-    let (lattice, list) = (editor.lattice(), editor.cells());
-    let mut area = vec![0u32; list.len()];
+) {
+    let mut rate_of: Vec<Vec<(usize, f64)>> = vec![Vec::new(); editor.cells().len()];
+    for &(id, field, rate) in secreting {
+        rate_of[id.index()].push((field, rate));
+    }
+    let lattice = editor.lattice();
     let sites = lattice.sites();
+    let (boundary, hex) = (world.boundary, world.hex);
+    let mut writes: Vec<(usize, usize, f64)> = Vec::new();
     for (s, &id) in sites.iter().enumerate() {
-        if id.is_medium() || !cells[list.cell_type(id).index()] {
+        if id.is_medium() || rate_of[id.index()].is_empty() {
             continue;
         }
-        for_each_axial(world.boundary, lattice, s, |n| {
-            let other = sites[n];
-            if other != id && !other.is_medium() && with[list.cell_type(other).index()] {
-                area[id.index()] += 1;
+        for_each_axial(boundary, hex, lattice, s, |n| {
+            if sites[n] != id {
+                for &(field, rate) in &rate_of[id.index()] {
+                    writes.push((field, n, rate));
+                }
             }
         });
     }
-    area
+    for (field, site, rate) in writes {
+        world.fields[field].values[site] += rate;
+    }
 }
+
+/// Face bonds of every cell to sites held by *other* cells, counted by the type of the
+/// other cell; index 0 counts the medium, so the sum over types is the cell's surface as
+/// `SurfaceTracker` counts it.
+fn contact_profile(world: &World, editor: &CellEditor<'_>) -> Vec<[u32; CellType::MAX]> {
+    let (lattice, list) = (editor.lattice(), editor.cells());
+    let mut profile = vec![[0u32; CellType::MAX]; list.len()];
+    let sites = lattice.sites();
+    for (s, &id) in sites.iter().enumerate() {
+        if id.is_medium() {
+            continue;
+        }
+        for_each_axial(world.boundary, world.hex, lattice, s, |n| {
+            let other = sites[n];
+            if other != id {
+                profile[id.index()][list.cell_type(other).index()] += 1;
+            }
+        });
+    }
+    profile
+}
+
 
 /// Divides every live cell whose volume exceeds its type's limit, in id order. The mother
 /// keeps its type and the daughter takes the rule's; both restart from their types'
 /// base targets.
 fn divide(d: &Divide, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut SimRng) {
+    if (world.steps - 1) % d.interval != 0 {
+        return;
+    }
     let n = editor.cells().len();
     let dividing: Vec<CellId> = (1..n as u32)
         .map(CellId::new)
         .filter(|&id| {
             let cells = editor.cells();
-            d.rule[cells.cell_type(id).index()].is_some_and(|(v, _)| cells.area(id) > v)
+            d.rule[cells.cell_type(id).index()]
+                .as_ref()
+                .is_some_and(|r| cells.area(id) > r.above_volume)
         })
         .collect();
     if dividing.is_empty() {
@@ -655,6 +882,7 @@ fn divide(d: &Divide, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut 
         let Some(half) = cut(
             d.method,
             world.boundary,
+            world.hex,
             editor.lattice(),
             parent,
             &sites[k],
@@ -663,18 +891,41 @@ fn divide(d: &Divide, world: &mut World, editor: &mut CellEditor<'_>, rng: &mut 
             continue;
         };
         let t = editor.cells().cell_type(parent);
-        let daughter = d.rule[t.index()].expect("dividing type").1;
+        let rule = d.rule[t.index()].as_ref().expect("dividing type");
+        // The alternative daughter type: one uniform per division, as the steppable
+        // draws it, then the conditions at the daughter's centre.
+        let draw = rule.alternative.as_ref().map(|_| uniform_unit(rng));
+        let mut daughter = rule.daughter;
         let child = editor.add_cell(daughter, world.target_areas[daughter.index()]);
         for &s in &half {
             editor.move_site(s, child);
         }
+        if let (Some((to, probability, conditions)), Some(draw)) = (&rule.alternative, draw)
+            && draw < *probability
+            && let Some(site) = editor.nearest_site(child)
+            && conditions.iter().all(|l| {
+                let c: f64 = l.fields.iter().map(|&f| world.fields[f].values[site]).sum();
+                l.above.is_none_or(|a| c > a) && l.below.is_none_or(|v| c < v)
+            })
+        {
+            daughter = *to;
+            editor.set_type(child, daughter);
+            editor.set_target_area(child, world.target_areas[daughter.index()]);
+        }
         editor.set_target_area(parent, world.target_areas[t.index()]);
+        let halved = rule.halve.then(|| world.volume_target[parent.index()] / 2.0);
         world.reset_targets_of(parent, t);
         world.volume_target.push(0.0);
         if !world.surface_target.is_empty() {
             world.surface_target.push(0.0);
         }
         world.reset_targets_of(child, daughter);
+        if let Some(target) = halved {
+            world.volume_target[parent.index()] = target;
+            world.volume_target[child.index()] = target;
+            world.surface_from_target(parent, t);
+            world.surface_from_target(child, daughter);
+        }
         if !world.links.is_empty() {
             world.links.push(Vec::new());
         }
@@ -715,6 +966,7 @@ fn rupture(max: f64, world: &mut World, editor: &CellEditor<'_>) {
 /// many sites.
 fn split(
     boundary: Boundaries,
+    hex: bool,
     lattice: &Lattice,
     cell: CellId,
     sites: &[usize],
@@ -726,7 +978,7 @@ fn split(
         .filter(|&s| {
             let mut edge = false;
             let mut count = 0;
-            for_each_axial(boundary, lattice, s, |n| {
+            for_each_axial(boundary, hex, lattice, s, |n| {
                 edge |= lattice.get(n) != cell;
                 count += 1;
             });
@@ -748,7 +1000,7 @@ fn split(
         if order.len() == half {
             return Some(order);
         }
-        for_each_axial(boundary, lattice, s, |n| {
+        for_each_axial(boundary, hex, lattice, s, |n| {
             if lattice.get(n) == cell && visited.insert(n) {
                 queue.push_back(n);
             }
@@ -761,6 +1013,7 @@ fn split(
 /// and back.
 pub(crate) fn for_each_axial(
     boundary: Boundaries,
+    hex: bool,
     lattice: &Lattice,
     site: usize,
     mut f: impl FnMut(usize),
@@ -788,7 +1041,25 @@ pub(crate) fn for_each_axial(
         (0, 0, -1),
         (0, 0, 1),
     ];
-    let faces = if d > 1 { &FACES[..] } else { &FACES[..4] };
+    // A hexagonal lattice has six nearest neighbours: two along the row, and two in
+    // each adjacent row, at columns `x + dl` and `x + dr` for the row's parity.
+    let hex_faces;
+    let faces = if hex {
+        let (dl, dr) = crate::model::fields::hex_row_shift(y as usize);
+        hex_faces = [
+            (-1, 0, 0),
+            (1, 0, 0),
+            (dl as i64, -1, 0),
+            (dr as i64, -1, 0),
+            (dl as i64, 1, 0),
+            (dr as i64, 1, 0),
+        ];
+        &hex_faces[..]
+    } else if d > 1 {
+        &FACES[..]
+    } else {
+        &FACES[..4]
+    };
     for &(dx, dy, dz) in faces {
         if let (Some(nx), Some(ny), Some(nz)) = (
             wrap(x as i64 + dx, w, 0),
@@ -1000,6 +1271,7 @@ fn proliferate(
         let Some(half) = cut(
             p.method,
             world.boundary,
+            world.hex,
             editor.lattice(),
             parent,
             &sites[k],

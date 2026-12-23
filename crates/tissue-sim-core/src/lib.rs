@@ -53,20 +53,21 @@ pub mod type_map;
 pub mod vtk;
 
 pub use biology::{
-    ApoptosisRule, BiologyMeasurements, CellBehaviourConfig, ContactLimit, DeathRule, DivisionRule,
-    FieldConfig, FieldSolverConfig, FieldTransition, GrowthRule, UptakeConfig,
-    VolumeConstraintConfig,
+    AlternativeDaughter, ApoptosisRule, BiologyMeasurements, BoundarySecretion, CellBehaviourConfig,
+    ContactCondition, ContactLimit, ContactSecretion, CouplingTerm, DeathRule, DivisionRule,
+    FieldConfig, FieldLevel, FieldSolverConfig, FieldTransition, GrowthRule, RandomChange,
+    UptakeConfig, VolumeConstraintConfig,
 };
 pub use cell::{CellId, CellType, CellTypes, Cells, default_type_names};
 pub use config::{
     CellTyping, InitializationConfig, ProtocolConfig, Region, Side, SimulationConfig,
-    SurfaceConstraintConfig, Sweep,
+    SurfaceConstraintConfig, Sweep, UniformInitializerConfig,
 };
 pub use error::SimulationError;
 pub use hamiltonian::{AdhesionMatrix, ContactTable, EnergyBreakdown};
 pub use initialization::Initializer;
 pub use kinetics::{CellShape, KineticsConfig, ProliferationConfig, cell_shapes, sorting_score};
-pub use lattice::{Geometry, Lattice};
+pub use lattice::{Geometry, Lattice, LatticeKind};
 pub use measurements::{Measurements, NeighborStatistics};
 pub use monte_carlo::AttemptOutcome;
 pub use morphogenesis::{
@@ -80,7 +81,9 @@ pub use motility::{
     LatticeAxis, OnStop, PersistenceConfig, Placement, RodsConfig, ScatterCellsConfig,
     ScatterConfig, SlabConfig, StopSignalConfig, TurnoverConfig,
 };
-pub use neighborhood::{Boundaries, BoundaryCondition, NeighborLookup, Neighborhood};
+pub use neighborhood::{
+    Boundaries, BoundaryCondition, NeighborLookup, Neighborhood, Neighbors, OffsetSet, hex_offsets,
+};
 pub use project::{AnalysisConfig, LogFitConfig, PROJECT_FORMAT_VERSION, Project};
 pub use simulation::Simulation;
 pub use snapshot::{SimulationSnapshot, TypeComponents};

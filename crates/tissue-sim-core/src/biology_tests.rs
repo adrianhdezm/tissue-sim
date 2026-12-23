@@ -27,6 +27,7 @@ fn flexible(mut config: SimulationConfig) -> SimulationConfig {
         target: per_type(20.0, 26.0),
         lambda_by_type: TypeValues::from_pairs([("light", 0.45)]),
         neighbor_order: Some(1),
+        from_volume: TypeValues::default(),
     });
     config.temperature_by_type = TypeValues::from_pairs([("dark", 4.0)]);
     config
@@ -140,6 +141,7 @@ fn dying_cells_shrink_and_disappear_for_good() {
         let rule = DeathRule {
             shrink_per_mcs: 2.0,
             floor: None,
+            ..Default::default()
         };
         let config = dying(config, rule);
         config.validate().unwrap();
@@ -178,6 +180,7 @@ fn a_floor_keeps_dying_cells() {
     let rule = DeathRule {
         shrink_per_mcs: 2.0,
         floor: Some(10.0),
+        ..Default::default()
     };
     let mut sim = Simulation::new(dying(small_config(631), rule)).unwrap();
     sim.run(60);
@@ -199,6 +202,7 @@ fn apoptosis_matches_its_rate_and_counts_deaths() {
         DeathRule {
             shrink_per_mcs: 0.0,
             floor: None,
+            ..Default::default()
         },
     );
     config.apoptosis = vec![ApoptosisRule {
@@ -238,6 +242,7 @@ fn biology_validation() {
         DeathRule {
             shrink_per_mcs: 1.0,
             floor: None,
+            ..Default::default()
         },
     )]);
     assert!(
@@ -273,6 +278,7 @@ fn biology_round_trips_through_yaml() {
         DeathRule {
             shrink_per_mcs: 0.5,
             floor: None,
+            ..Default::default()
         },
     );
     config.apoptosis = vec![ApoptosisRule {
@@ -520,6 +526,7 @@ fn transitions_take_the_first_matching_rule_and_keep_targets() {
         below,
         above,
         after_mcs: Some(2),
+        ..Default::default()
     };
     let behaviour = CellBehaviourConfig {
         transitions: vec![
@@ -567,6 +574,7 @@ fn a_transition_into_a_dying_type_is_a_death() {
         DeathRule {
             shrink_per_mcs: 1.0,
             floor: None,
+            ..Default::default()
         },
     )]);
     let mut sim = Simulation::new(config).unwrap();
@@ -600,6 +608,7 @@ fn division_splits_cells_above_the_volume_and_resets_targets() {
                     types: vec!["dark".into()],
                     above_volume: threshold,
                     daughter: "light".into(),
+                    ..Default::default()
                 }],
                 division_method: method,
                 ..Default::default()
@@ -659,6 +668,7 @@ fn behaviour_validation_and_yaml() {
             types: vec!["dark".into(), "light".into()],
             above_volume: 54,
             daughter: "dark".into(),
+            ..Default::default()
         }],
         ..Default::default()
     };
@@ -797,7 +807,7 @@ fn compucell3d_links_follow_the_plasticity_tracker() {
             if id != old {
                 continue;
             }
-            crate::model::steppables::for_each_axial(boundary, sim.lattice(), s, |n| {
+            crate::model::steppables::for_each_axial(boundary, false, sim.lattice(), s, |n| {
                 let other = sites[n];
                 if other != old && linked_type(&sim, other) {
                     touching.insert(other.get());

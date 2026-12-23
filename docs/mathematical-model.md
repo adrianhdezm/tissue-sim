@@ -1014,3 +1014,125 @@ centroid from the mean of the centroids **[P, I]** (the paper says "their common
 geometric center"). `kinetics::cell_shapes` gives every cell's centroid and the
 eigenvalues λ₁ ≥ λ₂ ≥ λ₃ of its gyration tensor; the aspect ratio of Fig. 3(d) is read as
 √(λ₃/λ₁) **[I]**.
+
+## 21. The vascular plexus: coupled fields, contact rules and the hexagonal lattice (Kleinstreuer et al. 2013)
+
+N. Kleinstreuer, D. Dix, M. Rountree, N. Baker, N. Sipes, D. Reif, R. Spencer &
+T. Knudsen, "A Computational Model Predicting Disruption of Blood Vessel Development",
+*PLoS Comput. Biol.* **9**(4), e1002996 (2013) grow a capillary plexus from endothelial
+tip and stalk cells, inflammatory cells and mural cells under seven diffusing signals,
+and then perturb it with a thalidomide analog. Code: `crates/tissue-sim-core/src/lattice.rs`,
+`neighborhood.rs`, `model/fields.rs`, `model/steppables.rs`; case study:
+[kleinstreuer-2013](case-studies/kleinstreuer-2013/).
+
+### 21.1 Coupled fields
+
+A field may be driven by the others (`fields: [{coupling: [{field: g, coefficient: κ}]}]`)
+**[E]**, which is CompuCell3D's `CouplingTerm`:
+
+```
+∂c/∂t = D ∇²c − γ c + Σ_g κ_g · c · c_g + (sources).
+```
+
+The term is **bilinear** in the two fields (`FlexibleDiffusionSolverFE.cpp`), not linear
+in the other one **[I]** — the article's eq. 8 reads as the linear form, and the two
+spellings differ by orders of magnitude once a field is above 1. A positive κ is
+therefore exponential growth at the rate κ·c_g, and with the published terms for VEGF165
+(κ = +0.02 with the proteases, −0.02 with sVEGFR1) the field diverges within a few
+hundred MCS, which the article's own colour bars rule out; the case study runs it and
+shows the divergence. Numerically the coupling is explicit, applied with the sources.
+
+### 21.2 Secretion once per Monte Carlo step
+
+`fields: [{secretion_once_per_mcs: true}]` **[E]** applies a field's sources — secretion,
+secretion on contact and uptake — on the first solver step of an MCS only, instead of on
+every one. This is how CompuCell3D composes the two plugins the model uses **[I]**: its
+`Secretion` plugin is a fixed stepper that `Potts3D` calls once per MCS, while
+`PDESolverCaller` with `ExtraTimesPerMC 3` makes the diffusion solver run four times per
+MCS. Reading the XML the other way — a secretion on every solver step — puts every field
+about four times too high: with it the seven fields of the plexus model peak 1.6 to 4.0
+times above the ends of the article's Fig. 2 colour bars, and against it every one of
+them lands within 10 % (the case study tabulates both).
+
+### 21.3 Secretion on contact, and sites a field stays out of
+
+`fields: [{secretion_on_contact: [{type: τ, with: [...], rate: r}]}]` **[E]** adds `r` at
+each site of a cell of type τ that has a face neighbour held by one of the listed types,
+which is the article's contact-amplified signalling (mural–inflammatory CCL2,
+tip-cell proteases where a macrophage touches). `no_diffuse_to: [...]` **[E]** is
+`DoNotDiffuseTo`: no flux enters or leaves a site held by one of those types, so the
+value there is frozen — but it still decays, as in CompuCell3D **[I]**. `no_decay_in:
+[...]` **[E]** (`DoNotDecayIn`) suspends the decay instead.
+
+### 21.4 Shared surface in bonds, own surface in surface units
+
+`cell_behaviour` rules may be conditioned on how much of a cell's border it shares with
+given types (`contacts: [{with: [...], above: a, below: b}]`), or on the border it shares
+with none of them (`free: true`) **[E]**. The threshold counts **face bonds**, which is
+what CompuCell3D's `commonSurfaceArea` holds: `NeighborTracker` increments a plain
+integer per bond, where `SurfaceTracker` multiplies a cell's own surface by the
+lattice's surface factor **[I]** (§21.5). The two readings of the same number differ by
+1.61 on a hexagonal lattice, and the difference decides the model: the article stops a
+stalk cell growing, and lets it apoptose, once this shared border passes 26 and 45. Read
+as bonds, a 30-site cell (≈ 38 bonds) goes quiescent at about two thirds enclosure, which
+is the brake that holds the plexus at the published density; read as surface units the
+same cell would have to be enclosed outright, and the plexus thickens past every
+published figure. A `free` threshold mixes the two — `surface_factor · bonds − shared` —
+because that is what the published steppable's `cell.surface - totalArea` computes **[I]**.
+
+Rules also take field conditions (`conditions: [{field: f, plus: [g, ...], above: a,
+below: b}]`, a sum of fields at the cell's own site) and run on a stride
+(`cell_behaviour: {interval_mcs: n}`, CompuCell3D's steppable frequency) **[E]**. A
+surface target may follow the volume target as the model's steppables make it do
+(`surface_constraint: {from_volume: {τ: k}}`: S̄ = k·√V̄ after every change to V̄) **[E]**.
+
+### 21.5 The two-dimensional hexagonal lattice
+
+`simulation: {lattice: hexagonal}` **[E]** is CompuCell3D's
+`<LatticeType>Hexagonal</LatticeType>` in 2D: site (x, y) sits at
+
+```
+(x + ½·[y even],  y·√3/2),
+```
+
+so the rows are √3/2 apart and the even ones half a site to the right, and every site has
+six nearest neighbours at distance 1 **[P]**. The neighbour shells are 6, 12, 18 and 30
+sites at distances 1, √3, 2 and √7; which x reaches the two neighbours in an adjacent row
+depends on the parity of y, so the offsets are held per parity and ordered so that the
+same index is the same direction in both rows (`neighborhood::hex_offsets`). The lattice
+must be two-dimensional, and its height even when y is periodic, or the two parities do
+not meet.
+
+Lengths, surfaces and volumes carry CompuCell3D's multiplicative factors **[P]**
+(`BoundaryStrategy::generateLatticeMultiplicativeFactors`): a site still has volume 1,
+and one bond is worth
+
+```
+surface_factor = √(2/(3√3)) = 0.6204
+```
+
+of surface, so that a compact cell of V sites has ≈ 4.30·√V of surface on the hexagonal
+lattice as on the square one. The factor is folded into the model when it is built, not
+into the energy: a surface target and the `from_volume` coefficient are divided by it and
+a surface λ multiplied by its square, so that a project written for one lattice transfers
+to the other unchanged. A `contacts` threshold is not converted, because it is in bonds
+already (§21.4). Measurements fold it in too —
+the pair-correlation estimator uses the hexagonal half-neighbourhood and its own
+π√3/12 weight — and a snapshot records which lattice it came from, so the CLI draws the
+rows offset and √3/2 apart.
+
+What the lattice buys is isotropy of the medium interface, and with it the shape of the
+cells: on a square lattice the same model, with the same surface thresholds, builds cords
+about a third thicker and fills 45 % of the lattice by 10 000 MCS where the hexagonal one
+holds 22 %. The case study runs both.
+
+### 21.6 Seeding a box uniformly
+
+`initialization: {uniform: {region, width, gap, types, shuffle}}` **[E]** is CompuCell3D's
+`UniformInitializer`: square cells of side `width` on a grid of pitch `width + gap`
+inside `region`, taking the listed types in turn, so a repeated type is a fraction of the
+seeding (the plexus model seeds 625 cells on a 200 × 200 box, 62.5 % of them stalk
+cells). `shuffle: true` permutes that cycle over the cells from the project's seed,
+which keeps the count of each type exactly and scatters them **[E]**: the article's
+Fig. 1 at 0 MCS shows the types scattered, where a plain cycle over 25 cells a row lays
+them in diagonal stripes that are still visible in the plexus at 1000 MCS **[I]**.

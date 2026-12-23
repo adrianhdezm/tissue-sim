@@ -15,7 +15,7 @@ use crate::biology::{
 use crate::cell::{CellType, CellTypes, default_type_names};
 use crate::error::{Result, SimulationError};
 use crate::hamiltonian::AdhesionMatrix;
-use crate::lattice::Geometry;
+use crate::lattice::{Geometry, LatticeKind};
 use crate::morphogenesis::{MorphogenesisConfig, TypeValues};
 use crate::motility::{
     ActRule, DendritesConfig, DesensitizationConfig, PersistenceConfig, ScatterConfig,
@@ -53,6 +53,11 @@ pub struct SimulationConfig {
     /// Edge treatment of the lattice: one condition for every axis, or one per axis
     /// (`{x, y, z}`).
     pub boundary_condition: Boundaries,
+    /// How the sites are arranged: `square` (the default) or `hexagonal`, 2D only. On a
+    /// hexagonal lattice every site has six nearest neighbours at distance 1, so a cell
+    /// of `V` sites has `4√3·√V` surface where a square lattice gives it `4√V`.
+    #[serde(default, skip_serializing_if = "is_square_lattice")]
+    pub lattice: LatticeKind,
     /// Neighbourhood used both for bonds of the Hamiltonian and for copy proposals, unless
     /// `neighbor_order` is given (`moore` is order 2, `von_neumann` order 1).
     pub neighborhood: Neighborhood,
@@ -223,12 +228,18 @@ pub struct SurfaceConstraintConfig {
     /// neighbours); `None`: the bond order of the Hamiltonian.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub neighbor_order: Option<u32>,
+    /// Factor k per cell type: whenever a cell's target volume changes, its target
+    /// surface becomes k·√(target volume), as the steppables of CompuCell3D models set
+    /// `targetSurface = k*sqrt(targetVolume)`. Unlisted types keep their target.
+    #[serde(skip_serializing_if = "TypeMap::is_empty")]
+    pub from_volume: TypeValues,
 }
 
 impl SurfaceConstraintConfig {
     /// Whether the surface needs per-cell targets or its own neighbourhood.
     pub(crate) fn is_flexible(&self) -> bool {
         !self.lambda_by_type.is_empty() || self.neighbor_order.is_some()
+            || !self.from_volume.is_empty()
     }
 }
 
@@ -261,6 +272,10 @@ impl Region {
 
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
+}
+
+fn is_square_lattice(v: &LatticeKind) -> bool {
+    matches!(v, LatticeKind::Square)
 }
 
 fn is_one(v: &u32) -> bool {
@@ -388,13 +403,40 @@ pub struct InitializationConfig {
     /// the equilibration and the typing are skipped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scatter: Option<ScatterConfig>,
+    /// A box filled with equal square (cubic) cells on a regular pitch, their types
+    /// cycling through a list (CompuCell3D's `UniformInitializer`). Like `pif`, it gives
+    /// the cells and their types.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uniform: Option<UniformInitializerConfig>,
+}
+
+/// A box filled with cells of `width` sites per axis, `gap` sites apart, whose types
+/// cycle through `types` (CompuCell3D's `UniformInitializer`). Cells are laid out from
+/// the lower corner of the region, x fastest, and one is placed only where it fits
+/// inside the region.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UniformInitializerConfig {
+    /// The box filled; `None` fills the lattice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<Region>,
+    /// Side of each cell (sites).
+    pub width: u32,
+    /// Sites left to the medium between two cells.
+    pub gap: u32,
+    /// Cell types, cycling in list order.
+    pub types: Vec<String>,
+    /// Whether the cycled types are shuffled over the cells (seeded), keeping the count
+    /// of each exactly as the cycle gives it but scattering them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shuffle: bool,
 }
 
 impl InitializationConfig {
     /// Whether the initial cells and their types are given (by a PIF file or a scatter
     /// block) rather than tiled, equilibrated and typed.
     pub fn is_given(&self) -> bool {
-        self.pif.is_some() || self.scatter.is_some()
+        self.pif.is_some() || self.scatter.is_some() || self.uniform.is_some()
     }
 
     /// How the initial condition is made: `pif`, `scatter` or `tiling`.
@@ -403,6 +445,8 @@ impl InitializationConfig {
             "pif"
         } else if self.scatter.is_some() {
             "scatter"
+        } else if self.uniform.is_some() {
+            "uniform"
         } else {
             "tiling"
         }
@@ -411,6 +455,10 @@ impl InitializationConfig {
     /// The number of cells asked for: the scattered cells and rods, or `cell_count`
     /// (a PIF file gives its own cells).
     pub fn planned_cells(&self) -> usize {
+        if self.uniform.is_some() {
+            // Set by the initializer from the lattice: `UniformInitializerConfig`.
+            return 0;
+        }
         match &self.scatter {
             Some(s) => {
                 // Grid boxes left out by `only`/`except` get no cell.
@@ -452,6 +500,7 @@ impl Default for SimulationConfig {
             height: 200,
             depth: 1,
             boundary_condition: Boundaries::uniform(BoundaryCondition::Periodic),
+            lattice: LatticeKind::default(),
             neighborhood: Neighborhood::Moore,
             neighbor_order: None,
             proposal_neighbor_order: None,
@@ -496,6 +545,49 @@ impl Default for SimulationConfig {
     }
 }
 
+impl UniformInitializerConfig {
+    /// The region filled, given the lattice (`region` or the whole lattice).
+    pub fn region(&self, width: u32, height: u32, depth: u32) -> Region {
+        self.region.unwrap_or(Region {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            z: 0,
+            depth,
+        })
+    }
+
+    /// Lower corners of the cells in the region, x fastest, as offsets from its corner.
+    pub fn corners(&self, region: Region, three_d: bool) -> Vec<[u32; 3]> {
+        let pitch = self.width + self.gap;
+        let count = |extent: u32| -> u32 {
+            if extent < self.width {
+                0
+            } else {
+                (extent - self.width) / pitch + 1
+            }
+        };
+        let (nx, ny) = (count(region.width), count(region.height));
+        let nz = if three_d { count(region.layers()) } else { 1 };
+        let mut out = Vec::with_capacity((nx * ny * nz) as usize);
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    out.push([x * pitch, y * pitch, z * pitch]);
+                }
+            }
+        }
+        out
+    }
+
+    /// Number of cells it places on a lattice of these dimensions.
+    pub fn cell_count(&self, width: u32, height: u32, depth: u32) -> usize {
+        let region = self.region(width, height, depth);
+        self.corners(region, depth > 1).len()
+    }
+}
+
 impl Default for InitializationConfig {
     fn default() -> Self {
         Self {
@@ -513,6 +605,7 @@ impl Default for InitializationConfig {
             region: None,
             pif: None,
             scatter: None,
+            uniform: None,
         }
     }
 }
@@ -620,6 +713,7 @@ impl SimulationConfig {
         }
         if let Some(s) = &mut self.surface_constraint {
             s.target.normalize(&types);
+            s.from_volume.normalize(&types);
         }
         if let Some(v) = &mut self.volume_constraint {
             v.lambda.normalize(&types);
@@ -683,6 +777,7 @@ impl SimulationConfig {
     /// The lattice geometry.
     pub fn geometry(&self) -> Geometry {
         Geometry::new(self.width, self.height, self.depth, self.boundary_condition)
+            .on(self.lattice)
     }
 
     /// Neighbour order of the bonds.
@@ -702,6 +797,21 @@ impl SimulationConfig {
                 "width/height",
                 "lattice must be at least 3×3",
             ));
+        }
+        if self.lattice == LatticeKind::Hexagonal {
+            if self.depth > 1 {
+                return Err(SimulationError::invalid(
+                    "lattice",
+                    "the hexagonal lattice is 2D only (depth must be 1)",
+                ));
+            }
+            if self.boundary_condition.y == BoundaryCondition::Periodic && self.height % 2 != 0 {
+                return Err(SimulationError::invalid(
+                    "height",
+                    "a hexagonal lattice that wraps in y needs an even height, so that the \
+                     rows keep alternating across the seam",
+                ));
+            }
         }
         if self.depth == 0 || self.depth == 2 {
             return Err(SimulationError::invalid(
@@ -787,6 +897,9 @@ impl SimulationConfig {
                 true,
                 &self.types(),
             )?;
+            surface
+                .from_volume
+                .validate("surface_constraint.from_volume", true, &self.types())?;
             if let Some(order) = surface.neighbor_order
                 && !(1..=self.bond_order()).contains(&order)
             {
@@ -797,6 +910,14 @@ impl SimulationConfig {
             }
         }
         self.validate_biology()
+    }
+
+    /// The number of cells the initial condition places (a PIF file gives its own).
+    pub fn planned_cell_count(&self) -> usize {
+        match &self.initialization.uniform {
+            Some(u) => u.cell_count(self.width, self.height, self.depth),
+            None => self.initialization.planned_cells(),
+        }
     }
 
     /// Whether a biology block (other than morphogenesis and the surface constraint) is
@@ -1064,6 +1185,48 @@ impl SimulationConfig {
         }
         if init.scatter.is_some() {
             // Checked with the other immune-cell blocks (`motility::validate`).
+            return Ok(());
+        }
+        if let Some(u) = &init.uniform {
+            let region = u.region.unwrap_or(Region {
+                x: 0,
+                y: 0,
+                width: self.width,
+                height: self.height,
+                z: 0,
+                depth: self.depth,
+            });
+            if self.is_3d() {
+                self.validate_region_3d(region, "initialization.uniform.region")?;
+            } else {
+                self.validate_region(region)?;
+            }
+            if u.width == 0 {
+                return Err(SimulationError::invalid(
+                    "initialization.uniform.width",
+                    "must be at least 1",
+                ));
+            }
+            if u.types.is_empty() {
+                return Err(SimulationError::invalid(
+                    "initialization.uniform.types",
+                    "must list at least one type",
+                ));
+            }
+            for name in &u.types {
+                if types.id(name).is_none() {
+                    return Err(SimulationError::invalid(
+                        "initialization.uniform.types",
+                        format!("`{name}` is not one of ({})", types.names().join(", ")),
+                    ));
+                }
+            }
+            if u.cell_count(self.width, self.height, self.depth) == 0 {
+                return Err(SimulationError::invalid(
+                    "initialization.uniform",
+                    "the region holds no cell of this width",
+                ));
+            }
             return Ok(());
         }
         if let Some(region) = init.region {

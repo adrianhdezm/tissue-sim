@@ -1,0 +1,288 @@
+# TissueSim project
+#
+# Embryonic vascular plexus formation, after N. Kleinstreuer, D. Dix, M. Rountree,
+# N. Baker, N. Sipes, D. Reif, R. Spencer & T. Knudsen, "A Computational Model Predicting
+# Disruption of Blood Vessel Development", PLoS Comput. Biol. 9(4), e1002996 (2013), and
+# its CompuCell3D files (Supplement S5, `Vasculo_Code_2012`, CC0): simulated exposure to
+# the thalidomide analog 5HPP-33 at the high test concentration (40 µM), i.e. the control
+# model with the parameters that the ToxCast assays altered at or below that
+# concentration (Table 5 of the article; `2D_vasculogenesis_5HPP33_HD.xml` and
+# `steppableBasedMitosisSteppables_5HPP33_HD.py`). Only the marked values differ from
+# kleinstreuer-2013-control.yaml.
+#
+# Provenance of every value:  [P] published in the article   [S] Supplement S5
+# (the XML and the Python steppables)   [I] our reading of a detail the code leaves open
+# [C] chosen here.  See docs/plans/vascular-plexus.md and
+# docs/case-studies/kleinstreuer-2013/.
+# Lattice units: 1 site ≈ 3 µm, 1 MCS ≈ 1 s, 10 000 MCS ≈ 3 h [P].
+version: 1
+name: kleinstreuer-2013-5hpp33-high
+description: >-
+  Vascular plexus formation under simulated exposure to 40 µM 5HPP-33: VEGFR2, VCAM1,
+  uPAR, PAI-1, CCL2 and CXCL10 all down, proliferation of every cell type inhibited and
+  endothelial apoptosis doubled.
+reference: N. Kleinstreuer et al., PLoS Comput. Biol. 9, e1002996 (2013)
+simulation:
+  width: 300                       # [S] Dimensions 300 × 300
+  height: 300
+  boundary_condition: periodic     # [S]
+  lattice: hexagonal               # [S] <LatticeType>Hexagonal</LatticeType>
+  neighbor_order: 4                # [S] Potts and Contact NeighborOrder 4
+  seed: 1
+  cell_types:                      # [S] CellType ids 1-4 and 6 (5, Wall, is unused)
+    - endothelial_s
+    - macrophage
+    - mural
+    - endothelial_t
+    - apoptotic
+  temperature: 10.0                # only used for unlisted types (none)
+  temperature_by_type:             # [S] CellMotility
+    endothelial_s: 8.0            # [S] 5HPP-33: uPAR down (control 10)
+    macrophage: 30.0
+    mural: 10.0                   # [S] 5HPP-33: PAI-1 down (control 20)
+    endothelial_t: 16.0           # [S] 5HPP-33: uPAR and VCAM1 down (control 20)
+    apoptotic: 20.0
+  lambda_area: 0.0                 # replaced by volume_constraint
+  target_cell_area: 30
+  target_cell_areas:               # [S][P] Table 1: target volumes
+    endothelial_s: 30
+    macrophage: 40
+    mural: 50
+    endothelial_t: 30
+    apoptotic: 30
+  volume_constraint:
+    lambda:                        # [S][P] lambdaVolume 6 for every type
+      endothelial_s: 6.0
+      macrophage: 6.0
+      mural: 6.0
+      endothelial_t: 6.0
+      apoptotic: 6.0
+  surface_constraint:
+    lambda: 4.0                    # [S] lambdaSurface 4
+    lambda_by_type:
+      endothelial_s: 4.0
+      macrophage: 4.0
+      mural: 4.0
+      endothelial_t: 8.0           # [S][P] filopodia: 8
+      apoptotic: 4.0
+    target:                        # [S][P] 4·√V, tip cells 5·√V
+      endothelial_s: 21.9089       # 4·√30
+      macrophage: 25.2982          # 4·√40
+      mural: 28.2843               # 4·√50
+      endothelial_t: 27.3861       # 5·√30
+      apoptotic: 21.9089
+    from_volume:                   # [S] targetSurface = 4·sqrt(targetVolume) after growth
+      endothelial_s: 4.0
+      macrophage: 4.0
+      mural: 4.0
+      endothelial_t: 4.0           # [S] the steppable uses 4 for tip cells too
+      apoptotic: 4.0
+    neighbor_order: 1              # [I] SurfaceTracker: face neighbours
+  # [S][P] Table 2. Rows/columns: medium, endothelial_s, macrophage, mural,
+  # endothelial_t, apoptotic. A more negative value is a stronger adhesion.
+  # [S] 5HPP-33: VEGFR2 and VCAM1 down, so stalk:stalk and stalk:tip -8 → -7,
+  # tip:tip -7 → -6, stalk:mural -6 → -5, stalk:macrophage -2 → -1, macrophage:tip -5 → -4.
+  adhesion_matrix:
+    - [ 0.0, -4.0, -4.0, -4.0, -4.0, -2.0]
+    - [-4.0, -7.0, -1.0, -5.0, -7.0, -2.0]
+    - [-4.0, -1.0, -2.0, -2.0, -4.0, -3.0]
+    - [-4.0, -5.0, -2.0, -4.0, -4.0, -2.0]
+    - [-4.0, -7.0, -4.0, -4.0, -6.0, -2.0]
+    - [-2.0, -2.0, -3.0, -2.0, -2.0,  0.0]
+  attempts_per_site_per_mcs: 1     # [S] Flip2DimRatio 1
+  initialization:
+    uniform:                       # [S] UniformInitializer: 25 × 25 = 625 cells
+      region: { x: 50, y: 50, width: 200, height: 200 }
+      width: 6
+      gap: 2
+      shuffle: true                # [I] the Types list is drawn from, not cycled: the
+                                   # paper's Fig. 1 at 0 MCS shows the types scattered,
+                                   # where a cycle over 25 cells a row lays them in
+                                   # diagonal stripes. Shuffling keeps the proportions.
+      types:                       # [S][P] 62.5 % stalk, 12.5 % each of the rest
+        - endothelial_s
+        - endothelial_s
+        - endothelial_s
+        - endothelial_s
+        - endothelial_s
+        - endothelial_t
+        - macrophage
+        - mural
+  death:
+    apoptotic:                     # [S] targetVolume -= 0.5 every 10 MCS, floor 0
+      shrink_per_mcs: 0.5
+      floor: 0.0
+      interval_mcs: 10
+  fields:                          # [S][P] Table 4; every field uses ExtraTimesPerMC 3
+    - name: vegf_ext               # VEGF165, bound to the matrix
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.04
+      decay: 0.001
+      initial: 0.05                # [S] the steppable fills the ECM store at t = 0
+      secretion: { mural: 0.005, macrophage: 0.006 }
+      uptake:
+        endothelial_s: { max: 1.0, relative: 0.002 }
+        endothelial_t: { max: 1.0, relative: 0.002 }
+      # [S][P] eq. 8 and the XML give two coupling terms for this field, with sVEGFR1
+      # (-0.02) and proteases (+0.02). CompuCell3D's `CouplingTerm` is bilinear
+      # (coefficient·c·c_other, FlexibleDiffusionSolverFE.cpp), and with the published
+      # protease levels (c_p ≈ 0.25) it makes this field diverge exponentially within a
+      # few hundred MCS, which the published figures rule out. The terms are therefore
+      # inactive here; `kleinstreuer-2013-coupled.yaml` runs them and shows the
+      # divergence. See the case study.
+    - name: vegf_sol               # VEGF121, freely diffusible
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.18
+      decay: 0.001
+      # [S] 5HPP-33: VEGFR2 inhibition, a tenfold drop in stalk-cell secretion (0.002)
+      secretion: { endothelial_s: 0.0002, macrophage: 0.005, mural: 0.005 }
+      secretion_on_contact:
+        - { type: endothelial_s, with: [mural], rate: 0.004 }
+      uptake:
+        endothelial_s: { max: 1.0, relative: 0.002 }
+        endothelial_t: { max: 1.0, relative: 0.002 }
+    - name: ccl2
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.08
+      decay: 0.002
+      # [S] 5HPP-33: CCL2 down, a fivefold drop (0.002, 0.004, 0.006 and 0.001)
+      secretion: { endothelial_s: 0.0004, endothelial_t: 0.0008, macrophage: 0.0006 }
+      secretion_on_contact:        # [S][P] IC-MC contact amplifies CCL2
+        - { type: mural, with: [macrophage], rate: 0.0002 }
+        - { type: macrophage, with: [mural], rate: 0.0002 }
+    - name: cxcl10
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.08
+      decay: 0.002
+      # [S] 5HPP-33: CXCL10 down, a sevenfold drop in inflammatory cells (0.005)
+      secretion: { mural: 0.003, macrophage: 0.0007 }
+    - name: sol_flt1               # sVEGFR1, the decoy receptor
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.14
+      decay: 0.004
+      no_decay_in: [medium]        # [S] DoNotDecayIn Medium
+      secretion: { endothelial_s: 0.002 }
+    - name: protease
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.2
+      decay: 0.005
+      no_diffuse_to: [endothelial_s, endothelial_t]   # [S] DoNotDiffuseTo
+      # [S] 5HPP-33: the plasminogen activating system down (0.01, 0.001 and 0.01)
+      secretion: { endothelial_t: 0.003, endothelial_s: 0.0003 }
+      secretion_on_contact:
+        - { type: endothelial_t, with: [macrophage], rate: 0.001 }
+    - name: tie2
+      solver: { explicit: { steps_per_mcs: 4 } }
+      secretion_once_per_mcs: true  # [I] CompuCell3D's Secretion plugin runs once per MCS
+      diffusion: 0.1
+      decay: 0.005
+      no_diffuse_to: [endothelial_t]                  # [S] DoNotDiffuseTo
+      secretion: { endothelial_s: 0.005, endothelial_t: 0.001 }
+  chemotaxis:                      # [S][P] Table 4; SaturationCoef 1
+    - { field: vegf_ext, type: endothelial_t, lambda: 600.0, saturation: 1.0, towards: [medium] }
+    - { field: vegf_ext, type: endothelial_s, lambda: 300.0, saturation: 1.0, towards: [medium] }
+    - { field: vegf_sol, type: endothelial_t, lambda: 400.0, saturation: 1.0, towards: [medium] }
+    - { field: vegf_sol, type: endothelial_s, lambda: 200.0, saturation: 1.0, towards: [medium] }
+    - { field: ccl2, type: endothelial_t, lambda: 400.0, saturation: 1.0, towards: [medium] }
+    - { field: ccl2, type: endothelial_s, lambda: 200.0, saturation: 1.0, towards: [medium] }
+    - { field: ccl2, type: macrophage, lambda: 400.0, saturation: 1.0, towards: [medium] }
+    - { field: sol_flt1, type: endothelial_t, lambda: -200.0, saturation: 1.0, towards: [endothelial_s] }
+    - { field: protease, type: macrophage, lambda: -200.0, saturation: 1.0, towards: [endothelial_t] }
+    - { field: tie2, type: mural, lambda: 100.0, saturation: 1.0, towards: [endothelial_s] }
+  # A `contacts` threshold counts face bonds with the listed types, which is what
+  # CompuCell3D's `commonSurfaceArea` is: its NeighborTracker keeps a plain integer where
+  # its SurfaceTracker scales a cell's own surface by the lattice's surface factor (0.620
+  # on a hexagonal lattice) [I]. So 26 bonds is about 62 % of a 30-site cell's border,
+  # and a `free` threshold mixes the two the way the steppable's `cell.surface -
+  # totalArea` does. See docs/mathematical-model.md §21.4.
+  cell_behaviour:
+    interval_mcs: 10               # [S] the steppables run every 10 MCS
+    secretion:                     # [S] sVEGFR1 where a stalk cell touches a tip cell
+      - types: [endothelial_s]
+        field: sol_flt1
+        rate: 0.01
+        contacts: [{ with: [endothelial_t], above: 5.0 }]
+    random_changes:                # [S] apoptosis draws, in the steppable's order
+      - from: [endothelial_s]      # [S] 5HPP-33: SRB down, randint(1, 10000) == 1
+        to: apoptotic
+        probability: 0.0001
+      - from: [endothelial_s]      # CXCL10 above 0.6 with VEGF above the growth threshold
+        to: apoptotic
+        probability: 0.005
+        conditions:
+          - { field: vegf_ext, plus: [vegf_sol], above: 0.8 }   # [S] control 0.4
+          - { field: cxcl10, above: 0.6 }
+        contacts: [{ with: [endothelial_s], below: 26.0 }]
+      - from: [endothelial_s]      # crowded cells
+        to: apoptotic
+        probability: 0.0005
+        contacts: [{ with: [endothelial_s], above: 45.0 }]
+      - from: [macrophage]         # randint(1, 100000) == 1
+        to: apoptotic
+        probability: 0.00001
+      - from: [mural]
+        to: apoptotic
+        probability: 0.00001
+    growth:
+      - types: [endothelial_s]     # [S] 5HPP-33: proliferation down (control 0.8)
+        volume_rate: 0.1
+        conditions:
+          # [S] VEGFR2 inhibition: twice as much VEGF is needed (control 0.4)
+          - { field: vegf_ext, plus: [vegf_sol], above: 0.8, below: 1.0 }
+          - { field: cxcl10, below: 0.3 }
+        contacts: [{ with: [endothelial_s], below: 26.0 }]
+      - types: [endothelial_s]     # [S] growth arrested by CXCL10
+        volume_rate: -0.001
+        conditions:
+          - { field: vegf_ext, plus: [vegf_sol], above: 0.8 }   # [S] control 0.4
+          - { field: cxcl10, above: 0.3, below: 0.6 }
+        contacts: [{ with: [endothelial_s], below: 26.0 }]
+      - types: [macrophage]        # [S] 5HPP-33: proliferation down (control 0.01)
+        volume_rate: 0.001
+        jitter: [0.8, 1.2]
+      - types: [mural]             # [S] 5HPP-33: proliferation down (control 0.01)
+        volume_rate: 0.005
+        jitter: [0.8, 1.2]
+      - types: [mural]             # [S] 5HPP-33: contact growth down (control 0.02)
+        volume_rate: 0.01
+        jitter: [0.8, 1.2]
+        contacts: [{ with: [endothelial_s], above: 5.0 }]
+    transitions:
+      - from: [endothelial_s]      # [S] the angiogenic switch: stalk cell becomes a tip cell
+        to: endothelial_t
+        conditions:
+          - { field: vegf_ext, plus: [vegf_sol], above: 1.0 }
+          - { field: cxcl10, below: 0.3 }
+        contacts: [{ with: [endothelial_s], below: 26.0 }]
+      - from: [endothelial_t]      # [S] a tip cell with no free surface becomes a stalk cell
+        to: endothelial_s
+        contacts: [{ with: [endothelial_s, endothelial_t], free: true, below: 0.001 }]
+    division:                      # [S] MitosisSteppable, every 10 MCS
+      - types: [endothelial_s]
+        above_volume: 55
+        daughter: endothelial_s
+        halve_targets: true
+        daughter_instead:          # [S] randint(1, 5) == 1 and VEGF > 0.4
+          to: endothelial_t
+          probability: 0.2
+          conditions: [{ field: vegf_ext, plus: [vegf_sol], above: 0.4 }]
+      - types: [macrophage]
+        above_volume: 75
+        daughter: macrophage
+        halve_targets: true
+      - types: [mural]
+        above_volume: 90
+        daughter: mural
+        halve_targets: true
+protocol:
+  simulation_mcs: 10000            # [P] ≈ 3 h
+  annealing_mcs: 0
+  snapshot_mcs: [0, 500, 1000, 2000, 3000, 5000, 7500, 10000]   # [P] Fig. 1
+  samples_per_decade: 0
+  sample_interval_mcs: 100

@@ -199,6 +199,7 @@ mod tests {
             height: h,
             depth: d,
             boundaries: Boundaries::uniform(BoundaryCondition::Periodic),
+            lattice: Default::default(),
         }
     }
 

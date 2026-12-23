@@ -55,6 +55,10 @@ file extend it, and each extension is checked against a published article in a
 * **Physical time and kinetics**: Poissonian dynamics with action rates per cell type,
   active fluctuations that break detailed balance, and growth and division at measured
   volumes, for cell sorting in the mouse inner cell mass (Belousov et al. 2024).
+* **Vascular plexus formation**: a hexagonal lattice, seven coupled diffusing signals,
+  secretion where two cell types touch, and growth, apoptosis and differentiation
+  conditioned on how much of its border a cell shares, for blood-vessel development and
+  its disruption by a thalidomide analog (Kleinstreuer et al. 2013).
 
 ## Quick start
 
@@ -76,7 +80,7 @@ cd web && pnpm install && pnpm run wasm && pnpm run dev   # http://localhost:517
 * [Project files](docs/project-format.md): the YAML format, its options and the example projects
 * [Command-line usage](docs/cli.md): commands, overrides and the files a run writes
 * [Web application](docs/web-app.md): building and using the browser environment
-* [Case studies](docs/case-studies/): reproductions of eight published articles
+* [Case studies](docs/case-studies/): reproductions of nine published articles
 * [Mathematical model](docs/mathematical-model.md)
 * [Numerical methods, RNG contract, boundary estimator](docs/numerical-methods.md)
 * [Architecture, project format, WASM interface, worker protocol](docs/architecture.md)
