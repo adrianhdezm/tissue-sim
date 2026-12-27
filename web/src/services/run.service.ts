@@ -36,6 +36,7 @@ function liveFigures(frame: FramePayload, acceptance: number | null, previous: L
  */
 export class RunService {
   private runStatus: SimulationStatus = 'loading';
+  private runMcs = 0;
   private open: StoredProject | null = null;
   private settings: RunSettings = { speedMcsPerSecond: 0, annealedStatistics: true };
   private version = '';
@@ -114,7 +115,13 @@ export class RunService {
   /** No project is open any more: the run stops and the canvas empties. */
   close(): void {
     this.open = null;
-    this.controller.stop();
+    // Unload rather than stop: a run still building its initial condition cannot be stopped,
+    // and would otherwise come back as `ready` for a project that is gone.
+    this.controller.unload();
+    this.replay.clear();
+    this.lastLive = null;
+    this.lastFigures = null;
+    this.lastCounts = null;
     this.view.clearLattice();
     this.sink.dispatch({ type: 'run/load', projectId: null });
   }
@@ -189,6 +196,7 @@ export class RunService {
     });
     c.on('status', (status, mcs) => {
       this.runStatus = status;
+      this.runMcs = mcs;
       if (!canReplay(status)) {
         this.replay.exitReplay();
       }
@@ -211,15 +219,19 @@ export class RunService {
     c.on('measurement', (sample, annealed) => {
       this.sink.dispatch({ type: 'run/sample', sample, annealed });
     });
+    c.on('samplesReset', (annealed) => {
+      this.sink.dispatch({ type: 'run/samplesReset', annealed });
+    });
     c.on('completed', (mcs) => {
       this.runStatus = 'completed';
       this.sink.dispatch({ type: 'run/status', status: 'completed', mcs });
     });
     c.on('error', (message, command) => {
       this.sink.dispatch({ type: 'notice/error', message: command === 'LOAD' ? `Invalid project — ${message}` : message });
-      if (command === null) {
+      // A failed tick has already sent its `error` status, with the time it reached.
+      if (command === null && this.runStatus !== 'error') {
         this.runStatus = 'error';
-        this.sink.dispatch(this.version ? { type: 'run/status', status: 'error', mcs: 0 } : { type: 'engine/failed', message });
+        this.sink.dispatch(this.version ? { type: 'run/status', status: 'error', mcs: this.runMcs } : { type: 'engine/failed', message });
       }
     });
   }

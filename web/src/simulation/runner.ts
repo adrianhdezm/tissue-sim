@@ -157,6 +157,9 @@ export class SimulationRunner {
       case 'STOP':
         this.stop();
         return;
+      case 'UNLOAD':
+        this.unload();
+        return;
       case 'UPDATE_PARAMETERS':
         this.updateParameters(command);
         return;
@@ -309,6 +312,21 @@ export class SimulationRunner {
     this.setStatus('stopped');
   }
 
+  /** Drops the engine, whatever its state: no project is open any more. */
+  private unload(): void {
+    this.generation++;
+    this.engine?.free();
+    this.engine = null;
+    this.project = null;
+    this.autoplay = false;
+    this.stopAtMcs = null;
+    this.history = [];
+    this.sampleTimes = [];
+    this.nextSample = 0;
+    this.awaitingAck = false;
+    this.setStatus('loading');
+  }
+
   private requireOpen(): void {
     if (this.status === 'stopped' || this.status === 'completed') {
       throw new Error('This run has ended. Start a new run to simulate again.');
@@ -346,10 +364,28 @@ export class SimulationRunner {
         this.setStatus('paused');
       }
     }
-    if (command.settings && this.settings) {
-      const next = { ...this.settings, ...command.settings };
+    if (command.settings) {
+      this.updateSettings(command.settings);
+    }
+  }
+
+  private updateSettings(update: Partial<RunSettings>): void {
+    const engine = this.engine;
+    if (this.settings) {
+      const next = { ...this.settings, ...update };
       validateSettings(next);
+      const statisticsChanged = next.annealedStatistics !== this.settings.annealedStatistics;
+      // One run measures one way: the history must never mix raw and annealed samples.
+      if (statisticsChanged && engine?.isReady() && engine.attempts() > 0) {
+        throw new Error('Annealed statistics are fixed once the run has advanced; start the run again to change them.');
+      }
       this.settings = next;
+      if (statisticsChanged && engine?.isReady() && this.history.length > 0) {
+        this.history = [];
+        this.post({ type: 'SAMPLES_RESET', annealed: next.annealedStatistics });
+        this.computeSampleTimes();
+        this.takeDueSamples();
+      }
       // Restart the speed throttle window.
       if (engine?.isReady()) {
         this.runStartClock = this.clock();
@@ -485,10 +521,22 @@ export class SimulationRunner {
       try {
         this.tick();
       } catch (error) {
-        this.status = 'error';
-        this.post({ type: 'ERROR', message: errorMessage(error), command: null });
+        this.fail(error);
       }
     }, delayMs);
+  }
+
+  /** A tick failed: the UI is told the status (at the last time it can read), then why. */
+  private fail(error: unknown): void {
+    let mcs = 0;
+    try {
+      mcs = this.engine?.isReady() ? this.engine.mcs() : 0;
+    } catch {
+      // The engine itself is broken; report t = 0.
+    }
+    this.status = 'error';
+    this.post({ type: 'STATUS', status: 'error', mcs });
+    this.post({ type: 'ERROR', message: errorMessage(error), command: null });
   }
 
   private tick(): void {

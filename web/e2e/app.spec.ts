@@ -190,6 +190,24 @@ test('charts and CSV export contain measured observations', async ({ page }) => 
   expect(Number(lines.at(-1)!.split(',')[col('mcs')])).toBe(20);
 });
 
+test('annealed statistics are chosen before the run advances and stay fixed for it', async ({ page }) => {
+  await createSmall(page);
+  await expect(page.locator('#sample-count')).toHaveText('1 samples · annealed');
+  await page.getByRole('switch', { name: 'Annealed' }).click();
+  // The t = 0 sample is taken again, raw.
+  await expect(page.locator('#sample-count')).toHaveText('1 samples · raw');
+  await setStep(page, 10);
+  await page.locator('#btn-step').click();
+  await waitStatus(page, 'Paused', 10);
+  await expect(page.getByRole('switch', { name: 'Annealed' })).toBeDisabled();
+
+  const [download] = await Promise.all([page.waitForEvent('download'), projectMenu(page, /Measurements/, 'Export')]);
+  expect(download.suggestedFilename()).toBe('small-seed7-measurements-raw.csv');
+  const lines = (await downloadBytes(download)).toString('utf8').trim().split('\n');
+  const col = lines[0]!.split(',').indexOf('annealing_mcs');
+  expect(lines.slice(1).every((line) => line.split(',')[col] === '0')).toBe(true);
+});
+
 test('invalid parameters are reported clearly', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: 'New project' }).click();
