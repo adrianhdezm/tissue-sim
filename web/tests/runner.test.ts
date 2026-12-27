@@ -232,6 +232,59 @@ describe('SimulationRunner', () => {
     expect(runner.samples().every((s) => s.annealing_mcs === 0)).toBe(true);
   });
 
+  it('switching annealed statistics before the run advances measures t = 0 again', () => {
+    const { h, runner } = setup();
+    expect(runner.samples().map((s) => s.annealing_mcs)).toEqual([2]);
+    runner.handle({ type: 'UPDATE_PARAMETERS', settings: { annealedStatistics: false } });
+    expect(h.of('SAMPLES_RESET').at(-1)?.annealed).toBe(false);
+    expect(runner.samples().map((s) => [s.mcs, s.annealing_mcs])).toEqual([[0, 0]]);
+    expect(h.messages.map((m) => m.type === 'MEASUREMENTS').lastIndexOf(true)).toBeGreaterThan(h.messages.map((m) => m.type === 'SAMPLES_RESET').lastIndexOf(true));
+  });
+
+  it('refuses to switch annealed statistics once the run has advanced', () => {
+    const { h, runner, ackAll } = setup();
+    runner.handle({ type: 'STEP', mcs: 2 });
+    ackAll();
+    runner.handle({ type: 'UPDATE_PARAMETERS', settings: { annealedStatistics: false } });
+    expect(h.of('ERROR').at(-1)?.message).toMatch(/fixed once the run has advanced/);
+    expect(h.of('SETTINGS').at(-1)?.settings.annealedStatistics).toBe(true);
+    expect(h.of('SAMPLES_RESET')).toHaveLength(0);
+    runner.handle({ type: 'STEP', mcs: 1 });
+    ackAll();
+    expect(runner.samples().every((s) => s.annealing_mcs === 2)).toBe(true);
+  });
+
+  it('unload drops a simulation that is still initialising', () => {
+    const h = new Harness();
+    const factory = makeFactory();
+    const runner = new SimulationRunner(factory, h.post, h.clock, h.schedule);
+    runner.handle({ type: 'LOAD', project: project(50), settings: settings() });
+    runner.handle({ type: 'UNLOAD' });
+    h.run();
+    expect(factory.engines.at(-1)!.freed).toBe(true);
+    expect(h.of('READY')).toHaveLength(0);
+    expect(h.of('ERROR')).toHaveLength(0);
+    expect(h.of('STATUS').at(-1)?.status).toBe('loading');
+    expect(runner.currentStatus()).toBe('loading');
+  });
+
+  it('a failing tick reports the error status, at the time reached, before the error', () => {
+    const { h, runner, engine, ackAll } = setup();
+    runner.handle({ type: 'STEP', mcs: 3 });
+    ackAll();
+    engine().runAttempts = () => {
+      throw new Error('engine exploded');
+    };
+    runner.handle({ type: 'PLAY' });
+    h.run(5);
+    const status = h.messages.map((m) => m.type === 'STATUS' && m.status === 'error').lastIndexOf(true);
+    const error = h.messages.map((m) => m.type === 'ERROR').lastIndexOf(true);
+    expect(status).toBeGreaterThanOrEqual(0);
+    expect(error).toBeGreaterThan(status);
+    expect(h.of('STATUS').at(-1)?.mcs).toBe(3);
+    expect(runner.currentStatus()).toBe('error');
+  });
+
   it('throttles to the requested speed', () => {
     const { h, runner, engine } = setup({ speedMcsPerSecond: 10 });
     runner.handle({ type: 'PLAY' });

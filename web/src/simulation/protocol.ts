@@ -15,6 +15,8 @@ export type WorkerCommand =
   | { type: 'PAUSE' }
   | { type: 'STEP'; mcs: number }
   | { type: 'STOP' }
+  /** Drops the current simulation, even one still initialising (no project is open). */
+  | { type: 'UNLOAD' }
   | {
       type: 'UPDATE_PARAMETERS';
       temperature?: number;
@@ -58,6 +60,10 @@ export type WorkerResponse =
   | ({ type: 'FRAME' } & FramePayload)
   | ({ type: 'RECORD' } & RecordPayload)
   | { type: 'MEASUREMENTS'; sample: Measurements; annealed: boolean }
+  /** The samples so far were dropped: the run measures `annealed` from now on (sent before t > 0 only). */
+  | { type: 'SAMPLES_RESET'; annealed: boolean }
+  /** The settings in effect, sent when a change of them was refused (just before its ERROR). */
+  | { type: 'SETTINGS'; settings: RunSettings }
   | { type: 'COMPLETED'; mcs: number }
   | ({ type: 'SNAPSHOT' } & SnapshotPayload)
   | ({ type: 'EXPORT' } & ExportPayload)

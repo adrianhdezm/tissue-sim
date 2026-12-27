@@ -215,6 +215,9 @@ function StatisticsSection() {
   const runService = useRunService();
   const live = useSlice('live');
   const { annealedStatistics } = useSlice('playback');
+  const { status, mcs } = useSlice('run');
+  // One run measures one way; the choice opens again when the run starts over.
+  const statisticsFixed = status === 'running' || mcs > 0;
   // Dark / light counts exist for the default types only; other projects show the total.
   const split = live.darkCells !== null || live.lightCells !== null;
   let cells = '—';
@@ -227,11 +230,19 @@ function StatisticsSection() {
     <Section
       title="Statistics"
       aside={
-        <label className="flex items-center gap-2 text-xs text-muted-foreground" title="Measure on a copy annealed at T = 0 (the published protocol)">
+        <label
+          className="flex items-center gap-2 text-xs text-muted-foreground"
+          title={
+            statisticsFixed
+              ? 'Fixed for this run: restart it to measure the other way'
+              : 'Measure on a copy annealed at T = 0 (the published protocol)'
+          }
+        >
           Annealed
           <Switch
             id="annealed"
             checked={annealedStatistics}
+            disabled={statisticsFixed}
             onCheckedChange={(on) => {
               runService.setPlayback({ annealedStatistics: on });
             }}

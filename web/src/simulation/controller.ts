@@ -23,6 +23,8 @@ export interface ControllerEvents {
   frame: (frame: FramePayload) => void;
   record: (record: RecordPayload) => void;
   measurement: (sample: Measurements, annealed: boolean) => void;
+  samplesReset: (annealed: boolean) => void;
+  settings: (settings: RunSettings) => void;
   completed: (mcs: number) => void;
   error: (message: string, command: string | null) => void;
 }
@@ -47,6 +49,8 @@ export class SimulationController {
     frame: [],
     record: [],
     measurement: [],
+    samplesReset: [],
+    settings: [],
     completed: [],
     error: [],
   };
@@ -87,6 +91,11 @@ export class SimulationController {
 
   stop(): void {
     this.send({ type: 'STOP' });
+  }
+
+  /** Drops the current simulation, even one still initialising. */
+  unload(): void {
+    this.send({ type: 'UNLOAD' });
   }
 
   updateParameters(update: Omit<Extract<WorkerCommand, { type: 'UPDATE_PARAMETERS' }>, 'type'>): void {
@@ -211,6 +220,12 @@ export class SimulationController {
       }
       case 'MEASUREMENTS':
         this.emit('measurement', message.sample, message.annealed);
+        break;
+      case 'SAMPLES_RESET':
+        this.emit('samplesReset', message.annealed);
+        break;
+      case 'SETTINGS':
+        this.emit('settings', message.settings);
         break;
       case 'COMPLETED':
         this.emit('completed', message.mcs);

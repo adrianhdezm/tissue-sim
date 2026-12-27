@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, describe, expect, it } from 'vitest';
 import { cellColor, legend, typeColor } from '../src/helpers/palette.helper';
-import { rasterize } from '../src/renderers/lattice.renderer';
+import { MAX_BUFFER_PIXELS, bufferScale, rasterize } from '../src/renderers/lattice.renderer';
 
 beforeAll(() => {
   // jsdom lacks ImageData; a minimal stand-in is enough for pixel assertions.
@@ -26,7 +26,31 @@ function pixel(img: ImageData, x: number, y: number): number[] {
   return Array.from(img.data.slice(i, i + 3));
 }
 
+describe('bufferScale', () => {
+  it('scales up for outlines when zoomed in, up to 6 px per site', () => {
+    expect(bufferScale(200, 200, 1, true)).toBe(1);
+    expect(bufferScale(200, 200, 8, true)).toBe(4);
+    expect(bufferScale(200, 200, 40, true)).toBe(6);
+    expect(bufferScale(200, 200, 40, false)).toBe(1);
+  });
+
+  it('keeps the buffer of a large lattice within the pixel cap', () => {
+    const scale = bufferScale(1000, 1000, 40, true);
+    expect(scale).toBe(2);
+    expect(1000 * scale * 1000 * scale).toBeLessThanOrEqual(MAX_BUFFER_PIXELS);
+    expect(bufferScale(4000, 4000, 40, true)).toBe(1);
+  });
+});
+
 describe('rasterize', () => {
+  it('reuses pixels of the right size and allocates new ones otherwise', () => {
+    const first = rasterize(frame, 'grayscale', true, 2);
+    const again = rasterize(frame, 'cell', true, 2, undefined, first.data);
+    expect(again.data).toBe(first.data);
+    expect(pixel(again, 0, 0)).toEqual(pixel(rasterize(frame, 'cell', true, 2), 0, 0));
+    expect(rasterize(frame, 'cell', true, 3, undefined, first.data).data).not.toBe(first.data);
+  });
+
   it('colours each site by its actual cell type', () => {
     const img = rasterize(frame, 'grayscale', false, 1);
     expect([img.width, img.height]).toEqual([3, 2]);

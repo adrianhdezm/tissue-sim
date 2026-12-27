@@ -71,6 +71,7 @@ export type RunAction =
   | { type: 'run/progress'; fraction: number }
   | { type: 'run/frame'; mcs: number; initializing: boolean; live: LiveSlice }
   | { type: 'run/sample'; sample: Measurements; annealed: boolean }
+  | { type: 'run/samplesReset'; annealed: boolean }
   | { type: 'run/recorded'; count: number; lastMcs: number; interval: number }
   | { type: 'replay/show'; index: number; mcs: number }
   | { type: 'replay/playing'; playing: boolean }
@@ -155,6 +156,8 @@ export function measurementsReducer(state: MeasurementsSlice, action: Action, ro
       return { samples: [], annealed: root.playback.annealedStatistics };
     case 'run/sample':
       return { samples: [...state.samples, action.sample], annealed: action.annealed };
+    case 'run/samplesReset':
+      return { samples: [], annealed: action.annealed };
     default:
       return state;
   }
