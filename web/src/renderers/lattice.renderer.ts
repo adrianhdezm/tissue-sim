@@ -9,9 +9,26 @@ import type { ColorMode, LatticeFrame } from '@/models/lattice.model';
 const NONE_HIDDEN: ReadonlySet<number> = new Set();
 
 /**
+ * Most pixels the on-screen buffer may hold (32 MB of RGBA). Without a cap, outlines on a
+ * large lattice zoomed in on a high-density screen would ask for buffers of hundreds of MB.
+ */
+export const MAX_BUFFER_PIXELS = 8 * 1024 * 1024;
+
+/** Pixels per site of the on-screen buffer: enough for outlines when zoomed in, within the cap. */
+export function bufferScale(width: number, height: number, pxPerSite: number, outlines: boolean): number {
+  if (!outlines) {
+    return 1;
+  }
+  const wanted = Math.max(1, Math.min(6, Math.floor(pxPerSite / 2)));
+  const affordable = Math.max(1, Math.floor(Math.sqrt(MAX_BUFFER_PIXELS / Math.max(1, width * height))));
+  return Math.min(wanted, affordable);
+}
+
+/**
  * Rasterises a frame into RGBA pixels. Each site becomes a `scale × scale` block; with
  * `outlines` (and `scale ≥ 2`) the last pixel column/row of a block is drawn in the outline
- * colour where the right/lower neighbour belongs to a different cell.
+ * colour where the right/lower neighbour belongs to a different cell. Every pixel is written,
+ * so `target` (pixels of the right size from an earlier call) is reused rather than reallocated.
  */
 export function rasterize(
   frame: LatticeFrame,
@@ -19,6 +36,7 @@ export function rasterize(
   outlines: boolean,
   scale: number,
   hidden: ReadonlySet<number> = NONE_HIDDEN,
+  target?: Uint8ClampedArray<ArrayBuffer>,
 ): ImageData {
   const { cellTypes, width, height } = frame;
   // Hidden types are the medium, outlines included.
@@ -41,17 +59,17 @@ export function rasterize(
   const span = hi > lo ? hi - lo : 1;
   const pw = width * scale;
   const ph = height * scale;
-  const data = new Uint8ClampedArray(pw * ph * 4);
+  const data = target?.length === pw * ph * 4 ? target : new Uint8ClampedArray(pw * ph * 4);
   const outline = mode === 'grayscale' ? OUTLINE_GRAYSCALE : OUTLINE;
   const drawOutlines = outlines && scale >= 2;
-  // Per-id colour cache (ids are dense).
-  const cache = new Map<number, readonly [number, number, number]>();
+  // Per-id colour cache (ids are dense: `cellTypes` is indexed by id).
+  const cache: (readonly [number, number, number] | undefined)[] = new Array<undefined>(cellTypes.length);
   const colorOf = (id: number): readonly [number, number, number] => {
-    let c = cache.get(id);
+    let c = cache[id];
     if (!c) {
       const t = cellTypes[id] ?? 0;
       c = mode === 'cell' ? cellColor(id, t) : typeColor(mode, t);
-      cache.set(id, c);
+      cache[id] = c;
     }
     return c;
   };
@@ -107,6 +125,8 @@ export class LatticeRenderer {
   private panY = 0;
   private readonly buffer: HTMLCanvasElement;
   private bufferDirty = true;
+  /** The buffer's pixels, reused while the frame size and scale stay the same. */
+  private pixels: Uint8ClampedArray<ArrayBuffer> | undefined;
   private drag: { x: number; y: number; panX: number; panY: number } | null = null;
   private readonly resizeObserver: ResizeObserver;
   private readonly controller = new AbortController();
@@ -244,11 +264,14 @@ export class LatticeRenderer {
     // Outlines need sub-site resolution; scale the buffer when zoomed in enough.
     const fit = Math.min(cssW / width, cssH / height) * 0.96;
     const pxPerSite = fit * this.zoom * dpr;
-    const scale = this.outlines ? Math.max(1, Math.min(6, Math.floor(pxPerSite / 2))) : 1;
-    if (this.bufferDirty || this.buffer.width !== width * scale) {
-      const image = rasterize(this.frame, this.mode, this.outlines, scale, this.hidden);
-      this.buffer.width = image.width;
-      this.buffer.height = image.height;
+    const scale = bufferScale(width, height, pxPerSite, this.outlines);
+    if (this.bufferDirty || this.buffer.width !== width * scale || this.buffer.height !== height * scale) {
+      const image = rasterize(this.frame, this.mode, this.outlines, scale, this.hidden, this.pixels);
+      this.pixels = image.data;
+      if (this.buffer.width !== image.width || this.buffer.height !== image.height) {
+        this.buffer.width = image.width;
+        this.buffer.height = image.height;
+      }
       this.buffer.getContext('2d')!.putImageData(image, 0, 0);
       this.bufferDirty = false;
     }
