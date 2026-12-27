@@ -195,6 +195,10 @@ export class RunService {
       }
     });
     c.on('status', (status, mcs) => {
+      // `loading` comes only from UNLOAD; when a project was opened right after, it is stale.
+      if (status === 'loading' && this.open !== null) {
+        return;
+      }
       this.runStatus = status;
       this.runMcs = mcs;
       if (!canReplay(status)) {
@@ -210,17 +214,31 @@ export class RunService {
         this.sink.dispatch({ type: 'run/progress', fraction });
       }
     });
+    // With no project open, messages the worker sent before UNLOAD must not bring the closed run back.
     c.on('frame', (frame) => {
-      this.onFrame(frame);
+      if (this.open !== null) {
+        this.onFrame(frame);
+      }
     });
     c.on('record', (record) => {
-      this.replay.record(record);
+      if (this.open !== null) {
+        this.replay.record(record);
+      }
     });
     c.on('measurement', (sample, annealed) => {
-      this.sink.dispatch({ type: 'run/sample', sample, annealed });
+      if (this.open !== null) {
+        this.sink.dispatch({ type: 'run/sample', sample, annealed });
+      }
     });
     c.on('samplesReset', (annealed) => {
-      this.sink.dispatch({ type: 'run/samplesReset', annealed });
+      if (this.open !== null) {
+        this.sink.dispatch({ type: 'run/samplesReset', annealed });
+      }
+    });
+    c.on('settings', (settings) => {
+      // The worker refused a change: show the settings it runs with.
+      this.settings = settings;
+      this.sink.dispatch({ type: 'playback/set', settings });
     });
     c.on('completed', (mcs) => {
       this.runStatus = 'completed';

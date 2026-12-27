@@ -247,6 +247,7 @@ describe('SimulationRunner', () => {
     ackAll();
     runner.handle({ type: 'UPDATE_PARAMETERS', settings: { annealedStatistics: false } });
     expect(h.of('ERROR').at(-1)?.message).toMatch(/fixed once the run has advanced/);
+    expect(h.of('SETTINGS').at(-1)?.settings.annealedStatistics).toBe(true);
     expect(h.of('SAMPLES_RESET')).toHaveLength(0);
     runner.handle({ type: 'STEP', mcs: 1 });
     ackAll();

@@ -62,6 +62,8 @@ export type WorkerResponse =
   | { type: 'MEASUREMENTS'; sample: Measurements; annealed: boolean }
   /** The samples so far were dropped: the run measures `annealed` from now on (sent before t > 0 only). */
   | { type: 'SAMPLES_RESET'; annealed: boolean }
+  /** The settings in effect, sent when a change of them was refused (just before its ERROR). */
+  | { type: 'SETTINGS'; settings: RunSettings }
   | { type: 'COMPLETED'; mcs: number }
   | ({ type: 'SNAPSHOT' } & SnapshotPayload)
   | ({ type: 'EXPORT' } & ExportPayload)

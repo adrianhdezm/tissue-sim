@@ -24,6 +24,7 @@ export interface ControllerEvents {
   record: (record: RecordPayload) => void;
   measurement: (sample: Measurements, annealed: boolean) => void;
   samplesReset: (annealed: boolean) => void;
+  settings: (settings: RunSettings) => void;
   completed: (mcs: number) => void;
   error: (message: string, command: string | null) => void;
 }
@@ -49,6 +50,7 @@ export class SimulationController {
     record: [],
     measurement: [],
     samplesReset: [],
+    settings: [],
     completed: [],
     error: [],
   };
@@ -221,6 +223,9 @@ export class SimulationController {
         break;
       case 'SAMPLES_RESET':
         this.emit('samplesReset', message.annealed);
+        break;
+      case 'SETTINGS':
+        this.emit('settings', message.settings);
         break;
       case 'COMPLETED':
         this.emit('completed', message.mcs);

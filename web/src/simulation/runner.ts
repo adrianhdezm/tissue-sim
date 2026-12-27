@@ -377,6 +377,7 @@ export class SimulationRunner {
       const statisticsChanged = next.annealedStatistics !== this.settings.annealedStatistics;
       // One run measures one way: the history must never mix raw and annealed samples.
       if (statisticsChanged && engine?.isReady() && engine.attempts() > 0) {
+        this.post({ type: 'SETTINGS', settings: { ...this.settings } });
         throw new Error('Annealed statistics are fixed once the run has advanced; start the run again to change them.');
       }
       this.settings = next;
